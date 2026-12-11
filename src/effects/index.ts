@@ -5,7 +5,7 @@ export { mountFoilPreview } from "./preview";
 export type { FoilOptions } from "./preview";
 export { renderFoilImage } from "./render";
 export type { FoilImageOptions } from "./render";
-export { findPhotoWindow, surfaceOf } from "./surface";
+export { glossArea, surfaceOf } from "./surface";
 export type { FoilSurface } from "./surface";
 export { detectSignature } from "./signature";
 export type { SignatureResult } from "./signature";

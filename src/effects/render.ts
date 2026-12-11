@@ -3,7 +3,8 @@ import { canvasBlob, createCanvas, loadImage } from "./canvas";
 import { FoilPaint, glossPaints, inkPaints } from "./composition";
 import { FoilLight, REST_LIGHT } from "./light";
 import { TEXTURE_SCALE } from "./patterns";
-import { FoilOptions, hasInkFoil, photoGlossWindow } from "./preview";
+import { FoilOptions, hasInkFoil } from "./preview";
+import { glossArea } from "./surface";
 
 export type FoilImageOptions = FoilOptions & { light?: FoilLight; type?: "image/png" | "image/jpeg"; quality?: number };
 
@@ -28,12 +29,12 @@ function apply(context: CanvasRenderingContext2D, paints: FoilPaint[], light: Fo
 
 export async function renderFoilImage(options: FoilImageOptions) {
   const { base, light = REST_LIGHT, type = "image/png", quality = 0.94 } = options;
-  const [photo, signature, shield, window] = await Promise.all([
+  const [photo, signature, shield] = await Promise.all([
     loadImage(urlFor(base.image)),
     hasInkFoil(options) ? loadImage(urlFor(base.signature!)) : null,
-    base.shield ? loadImage(urlFor(base.shield)) : null,
-    photoGlossWindow(options)
+    base.shield ? loadImage(urlFor(base.shield)) : null
   ]);
+  const window = glossArea(options.surface);
   const { canvas, context } = createCanvas(photo.naturalWidth, photo.naturalHeight);
   const { width, height } = canvas;
   context.drawImage(photo, 0, 0);

@@ -1,4 +1,3 @@
-import { Rect } from "../imaging/innerPhoto";
 import type { SafeBase } from "../safeBase";
 import { urlFor } from "../ui/dom";
 import { loadImage } from "./canvas";
@@ -6,7 +5,7 @@ import { FoilPaint, glossPaints, inkPaints } from "./composition";
 import { injectFoilCss, radialCss } from "./foilCss";
 import { attachTilt, REST_LIGHT } from "./light";
 import { FoilPattern } from "./patterns";
-import { findPhotoWindow, FoilSurface } from "./surface";
+import { FoilSurface, glossArea } from "./surface";
 
 export type FoilOptions = { base: SafeBase; pattern: FoilPattern; surface?: FoilSurface };
 
@@ -17,9 +16,6 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 }
 
 export const hasInkFoil = ({ pattern, base }: FoilOptions) => pattern !== "none" && !!base.signature;
-
-export const photoGlossWindow = ({ base, pattern, surface }: FoilOptions) =>
-  pattern === "none" ? Promise.resolve(null) : findPhotoWindow(urlFor(base.image), surface);
 
 function setMask(node: HTMLElement, url: string) {
   node.style.setProperty("-webkit-mask-image", `url("${url}")`);
@@ -49,8 +45,9 @@ function paintNode(paint: FoilPaint) {
 
 const percent = (value: number) => `${Math.max(0, value) * 100}%`;
 
-export function buildFoilStage(options: FoilOptions, aspect: number, window: Rect | null) {
+export function buildFoilStage(options: FoilOptions, aspect: number) {
   const { image, signature, shield } = options.base;
+  const window = glossArea(options.surface);
   const imageUrl = urlFor(image);
   const inked = hasInkFoil(options);
   const lit = inked || !!window;
@@ -99,10 +96,10 @@ export function mountFoilPreview(container: HTMLElement, options: FoilOptions) {
   let detach: (() => void) | undefined;
   let disposed = false;
 
-  Promise.all([loadImage(urlFor(options.base.image)), photoGlossWindow(options)])
-    .then(([image, window]) => {
+  loadImage(urlFor(options.base.image))
+    .then((image) => {
       if (disposed) return;
-      const stage = buildFoilStage(options, image.naturalWidth / image.naturalHeight, window);
+      const stage = buildFoilStage(options, image.naturalWidth / image.naturalHeight);
       if (stage.tabIndex === 0) detach = attachTilt(stage, REST_LIGHT.x, REST_LIGHT.y);
       mounted.replaceWith(stage);
       mounted = stage;
