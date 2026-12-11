@@ -20,10 +20,11 @@ const ORT_FILES = [
   "ort-wasm-simd-threaded.wasm",
   ...ORT_GPU_FILES
 ];
-const DOWNLOAD_ORDER = ["/opencv/", "/onnxruntime/", "/models/cheki-pose", "/models/item-type", "/models/esrgan", "/models/bromide", "/models/", "/mediapipe/"];
+const DOWNLOAD_ORDER = ["opencv/", "onnxruntime/", "models/cheki-pose", "models/item-type", "models/esrgan", "models/bromide", "models/", "mediapipe/"];
 const STATIC_FOLDERS = [["assets/vendor/opencv", "opencv"], ["assets/vendor/mediapipe", "mediapipe"], ["assets/models", "models"]];
 const RUNTIME_FOLDERS = ["onnxruntime", ...STATIC_FOLDERS.map(([, to]) => to)];
-const SHELL = ["/index.html", "/app.js", "/worker.js", "/face-worker.js", "/tokens.css", "/styles.css", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/assets.json", "/THIRD_PARTY_NOTICES.txt"];
+const SHELL = ["index.html", "app.js", "worker.js", "face-worker.js", "tokens.css", "styles.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "assets.json", "THIRD_PARTY_NOTICES.txt"];
+const { "Cache-Control": _, ...SERVED_HEADERS } = HEADERS;
 
 function inside(path) {
   const real = realpathSync(resolve(root, path));
@@ -83,8 +84,8 @@ export async function build({ offline = true } = {}) {
     bundle("censor/faces.worker.ts", "face-worker.js", { format: "iife" })
   ])).flat();
 
-  const assetUrls = (await Promise.all(RUNTIME_FOLDERS.map(listFiles))).flat().map((file) => `/${file}`);
-  const gpuUrls = ORT_GPU_FILES.map((file) => `/onnxruntime/${file}`);
+  const assetUrls = (await Promise.all(RUNTIME_FOLDERS.map(listFiles))).flat();
+  const gpuUrls = ORT_GPU_FILES.map((file) => `onnxruntime/${file}`);
   const rank = (url) => DOWNLOAD_ORDER.findIndex((prefix) => url.startsWith(prefix));
   const group = async (name, urls) => {
     const { hash, files } = await digest(urls);
@@ -98,7 +99,7 @@ export async function build({ offline = true } = {}) {
   const shellCache = `cheki-camera-shell-${(await digest(SHELL)).hash}`;
   inputs.push(...await bundle("sw.ts", "sw.js", {
     format: "iife",
-    define: { __SHELL__: JSON.stringify(SHELL), __SHELL_CACHE__: JSON.stringify(shellCache), __ASSET_CACHE__: JSON.stringify(core.cache), __GPU_CACHE__: JSON.stringify(gpu.cache), __OFFLINE__: String(offline) }
+    define: { __SHELL__: JSON.stringify(SHELL), __SHELL_CACHE__: JSON.stringify(shellCache), __ASSET_CACHE__: JSON.stringify(core.cache), __GPU_CACHE__: JSON.stringify(gpu.cache), __HEADERS__: JSON.stringify(SERVED_HEADERS), __OFFLINE__: String(offline) }
   }));
 
   const megabytes = ({ assets }) => (assets.reduce((sum, asset) => sum + asset.size, 0) / 1e6).toFixed(1);

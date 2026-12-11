@@ -82,7 +82,7 @@ async function prepare() {
   }
   say("loading", "Preparing offline use…");
   try {
-    const registration = await navigator.serviceWorker.register("/sw.js");
+    const registration = await navigator.serviceWorker.register("sw.js");
     registration.onupdatefound = () => follow(registration);
     follow(registration);
     requestAssets();

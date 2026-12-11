@@ -2,7 +2,7 @@ import type { Face, FaceRequest, FaceResponse } from "./types";
 
 type Pending = { resolve: (faces: Face[]) => void; reject: (error: Error) => void; onProgress: (progress: number) => void };
 
-const WORKER_URL = "/face-worker.js";
+const WORKER_URL = "face-worker.js";
 const pending = new Map<number, Pending>();
 let worker: Worker | null = null;
 let next = 0;

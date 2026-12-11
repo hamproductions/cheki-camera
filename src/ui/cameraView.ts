@@ -22,6 +22,7 @@ const CAMERA_ERRORS: Record<string, string> = {
 };
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const painted = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 const nextFrame = (video: HTMLVideoElement) => new Promise((resolve) => "requestVideoFrameCallback" in video ? video.requestVideoFrameCallback(resolve) : requestAnimationFrame(resolve));
 
 export function createCameraView() {
@@ -241,6 +242,7 @@ export function createCameraView() {
   };
 
   const capture = async (picked?: Picked) => {
+    await painted();
     if (!stream || !video.videoWidth) return;
     const canvas = document.createElement("canvas");
     const { x, y, width, height } = zoom.crop();

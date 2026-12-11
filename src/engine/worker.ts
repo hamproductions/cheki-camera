@@ -1,7 +1,7 @@
 import "./shims";
 import { loadOpenCv } from "../imaging/openCvScan";
 import { warmUpscale } from "../imaging/upscale";
-import { warmPose, warmType } from "../imaging/warm";
+import { warmType } from "../imaging/warm";
 import type { EngineRequest, EngineResponse } from "../types";
 import { ModelError } from "./errors";
 import { hasF16Gpu } from "./gpu";
@@ -31,8 +31,7 @@ async function warmExtras() {
 async function warm(id: number) {
   startTrace((progress) => send({ id, progress }));
   try {
-    await loadOpenCv();
-    await warmPose();
+    await Promise.all([loadOpenCv(), loadSession("pose")]);
   } finally {
     endTrace();
   }

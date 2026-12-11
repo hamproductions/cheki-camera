@@ -9,7 +9,7 @@ import { RGBAImage, rotateQuarterTurns } from "./raster";
 import { nearestKind } from "./scan";
 import { FinishOptions, finishPrint, OUTPUT_QUALITY } from "./finishPrint";
 import { detectChekiPrint } from "./chekiAnalysis";
-import { detectBromides, enclosingPrint, isTinyPrint, withClassicalQuad } from "./bromideModel";
+import { chekiMissed, detectBromides, enclosingPrint, isTinyPrint, withClassicalQuad } from "./bromideModel";
 import { imageBoundsTurn } from "./chekiModel";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { filmShape } from "./filmShape";
@@ -104,8 +104,8 @@ export const AutoCropper = {
       const source = await decodeToRGBA(uri);
       const result = await AutoCropper.detectPrint(source, opts);
       if (!result || opts?.mode === "free") return result;
-      const stray = (opts?.mode ?? "cheki") === "cheki" && (!result.oriented || (!!result.quad && isTinyPrint(result.quad, source)));
-      const print = stray ? enclosingPrint(await detectBromides(source), result.quad, source) : undefined;
+      const cheki = result.oriented ? result.quad : null;
+      const print = (opts?.mode ?? "cheki") === "cheki" && chekiMissed(cheki, source) ? enclosingPrint(await detectBromides(source), cheki, source) : undefined;
       return { ...result, itemType: print ? { type: "bromide", confidence: print.confidence } : await classifyItemType(source, result.quad) };
     } catch (e) {
       rethrowModelError(e);

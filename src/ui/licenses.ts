@@ -7,7 +7,7 @@ export function setUpLicenses() {
     $("licenses-retry").hidden = true;
     text.textContent = "Loading licenses…";
     try {
-      const response = await fetch("/THIRD_PARTY_NOTICES.txt");
+      const response = await fetch("THIRD_PARTY_NOTICES.txt");
       if (!response.ok) throw new Error(`The server returned ${response.status}.`);
       text.textContent = await response.text();
     } catch (error) {

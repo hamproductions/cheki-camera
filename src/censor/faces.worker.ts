@@ -12,7 +12,7 @@ type MpVision = {
   FaceDetector: { createFromOptions: (fileset: unknown, options: object) => Promise<MpDetector> };
 };
 
-const ASSET_BASE = "/mediapipe";
+const ASSET_BASE = "mediapipe";
 const MIN_CONFIDENCE = 0.75;
 const MAX_TILE_SIDE = 640;
 const nativeImport = new Function("u", "return import(u)") as (u: string) => Promise<unknown>;
@@ -22,7 +22,7 @@ let detector: Promise<MpDetector> | null = null;
 
 function getDetector() {
   return detector ??= (async () => {
-    const { FaceDetector, FilesetResolver } = (await nativeImport(new URL(`${ASSET_BASE}/vision_bundle.mjs`, self.location.origin).href)) as MpVision;
+    const { FaceDetector, FilesetResolver } = (await nativeImport(new URL(`${ASSET_BASE}/vision_bundle.mjs`, self.location.href).href)) as MpVision;
     return FaceDetector.createFromOptions(await FilesetResolver.forVisionTasks(ASSET_BASE), {
       baseOptions: { modelAssetPath: `${ASSET_BASE}/blaze_face_short_range.tflite`, delegate: "CPU" },
       runningMode: "IMAGE",

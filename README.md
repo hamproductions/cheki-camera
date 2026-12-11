@@ -20,7 +20,9 @@ bun run start      # build, then serve
 
 ## Static hosting
 
-Upload `dist/` to the root of an origin (asset paths are absolute). The host must:
+Upload `dist/` to any folder of an origin (asset paths are relative). Pushing to `main` deploys to GitHub Pages ([workflow](.github/workflows/pages.yml)).
+
+GitHub Pages cannot set headers, so the service worker adds the isolation and security headers below to everything it serves and reloads the first visit once. Without a service worker the app runs single-threaded. Other hosts should:
 
 - serve over HTTPS (camera, service worker and install require a secure context; `localhost` is exempt);
 - send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them inference still runs, single-threaded;

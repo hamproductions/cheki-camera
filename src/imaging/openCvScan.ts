@@ -13,7 +13,7 @@ let runtime: Promise<unknown> | undefined;
 export function loadOpenCv(): Promise<unknown> {
   if (!runtime) runtime = timed("load", () => new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "/opencv/4.12.0-release.1/opencv.js";
+    script.src = "opencv/4.12.0-release.1/opencv.js";
     script.onload = () => {
       const cv = (window as unknown as { cv: { then?: (ready: (value: unknown) => void) => void } }).cv;
       if (cv.then) cv.then((value) => { delete (value as { then?: unknown }).then; resolve(value); });

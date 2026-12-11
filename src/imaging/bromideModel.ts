@@ -56,9 +56,12 @@ export function withClassicalQuad(quads: Quad[], classical: Quad | null, size: S
   return quads.some((quad) => nests(quad, classical) || nests(classical, quad) || quadOverlap(quad, classical) >= NMS_IOU) ? quads : [...quads, classical];
 }
 
-/** The Bromide around a stray shape: a sticker or a detail inside it that the Cheki path took for a print. */
-export function enclosingPrint(found: BromideDetection[], stray: Quad | null, size: Size) {
-  const center = stray && { x: stray.reduce((sum, p) => sum + p.x, 0) / 4, y: stray.reduce((sum, p) => sum + p.y, 0) / 4 };
+/** The Cheki model saw nothing, or only a tiny shape such as a sticker. Import and the live camera both decide with this. */
+export const chekiMissed = (cheki: Quad | null, size: Size) => !cheki || isTinyPrint(cheki, size);
+
+/** The Bromide that explains a Cheki miss: any print when nothing was seen, otherwise the one around the tiny shape. */
+export function enclosingPrint(found: BromideDetection[], cheki: Quad | null, size: Size) {
+  const center = cheki && { x: cheki.reduce((sum, p) => sum + p.x, 0) / 4, y: cheki.reduce((sum, p) => sum + p.y, 0) / 4 };
   return found.find(({ quad }) => !isTinyPrint(quad, size) && (!center || quadContains(quad, [center, center, center, center])));
 }
 

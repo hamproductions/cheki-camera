@@ -1,16 +1,10 @@
 import type { EngineRequest, EngineResponse, Format, LiveResult, ProcessInput, ProcessResult, SignatureLayer, StageProgress } from "../types";
 import { ModelError } from "./errors";
+import { pageReady } from "../isolation";
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; onProgress?: (progress: StageProgress) => void };
 type Body = EngineRequest extends infer R ? R extends EngineRequest ? Omit<R, "id"> : never : never;
 
-const CONTROL_WAIT_MS = 3000;
-const controlled = new Promise<unknown>((resolve) => {
-  const serviceWorker = navigator.serviceWorker;
-  if (!serviceWorker || serviceWorker.controller) return resolve(null);
-  serviceWorker.addEventListener("controllerchange", resolve, { once: true });
-  setTimeout(resolve, CONTROL_WAIT_MS);
-});
 
 let worker: Worker | null = null;
 let stale = false;
@@ -18,7 +12,7 @@ let next = 0;
 const pending = new Map<number, Pending>();
 
 function start() {
-  const created = new Worker("/worker.js");
+  const created = new Worker("worker.js");
   created.onmessage = ({ data }: MessageEvent<EngineResponse>) => {
     const request = pending.get(data.id);
     if (!request) return;
@@ -39,7 +33,7 @@ function start() {
 }
 
 async function call<T>(body: Body, transfer: Transferable[] = [], onProgress?: Pending["onProgress"]) {
-  await controlled;
+  await pageReady;
   if (stale && !pending.size) {
     worker?.terminate();
     worker = null;

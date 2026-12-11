@@ -1,6 +1,7 @@
 /*
 !/.gitignore
 !/LICENSE
+!/.github/
 !/README.md
 !/design-system.md
 !/package.json

@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const out = join(dist, "qa");
-const APP_TAG = '<script type="module" src="/app.js"></script>';
-const MANIFEST_TAG = '<link rel="manifest" href="/manifest.webmanifest">';
+const APP_TAG = '<script type="module" src="app.js"></script>';
+const MANIFEST_TAG = '<link rel="manifest" href="manifest.webmanifest">';
 
 const html = await readFile(join(dist, "index.html"), "utf8");
 if (!html.includes(APP_TAG) || !html.includes(MANIFEST_TAG)) throw new Error("dist/index.html changed shape; update tools/ui-stress.mjs");

@@ -8,16 +8,16 @@ export type ChekiModelName = "pose" | "bromide" | "ink" | "type" | "upscale";
 export type LiveBackend = "webgpu" | "wasm";
 type Runtime = typeof import("onnxruntime-web");
 
-const ASSET_BASE = "/onnxruntime";
+const ASSET_BASE = "onnxruntime";
 const MAX_THREADS = /Android|Mobi/.test(navigator.userAgent) ? 2 : 4;
 const GPU_ALLOWED = new URLSearchParams(self.name).get("live") !== "wasm";
 
 export const MODEL_FILES: Record<ChekiModelName, string> = {
-  pose: "/models/cheki-pose.onnx",
-  bromide: "/models/bromide-pose.onnx",
-  ink: "/models/cheki-ink-seg.onnx",
-  type: "/models/item-type.onnx",
-  upscale: "/models/esrgan-x4v3-dn02.onnx"
+  pose: "models/cheki-pose.onnx",
+  bromide: "models/bromide-pose.onnx",
+  ink: "models/cheki-ink-seg.onnx",
+  type: "models/item-type.onnx",
+  upscale: "models/esrgan-x4v3-dn02.onnx"
 };
 
 const nativeImport = new Function("u", "return import(u)") as (u: string) => Promise<unknown>;
@@ -30,8 +30,8 @@ const sessions: Partial<Record<ChekiModelName, Promise<InferenceSession>>> = {};
 const gpuSessions: Partial<Record<ChekiModelName, Promise<{ ort: Runtime; session: InferenceSession } | null>>> = {};
 
 async function importRuntime(bundle: string) {
-  const ort = (await nativeImport(new URL(`${ASSET_BASE}/${bundle}`, self.location.origin).href)) as Runtime;
-  ort.env.wasm.wasmPaths = `${ASSET_BASE}/`;
+  const ort = (await nativeImport(new URL(`${ASSET_BASE}/${bundle}`, self.location.href).href)) as Runtime;
+  ort.env.wasm.wasmPaths = new URL(`${ASSET_BASE}/`, self.location.href).href;
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(MAX_THREADS, Math.ceil(navigator.hardwareConcurrency / 2) || 1) : 1;
   ort.env.wasm.proxy = !("importScripts" in self);
   return ort;

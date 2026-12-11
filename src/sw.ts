@@ -4,6 +4,7 @@ declare const __SHELL__: string[];
 declare const __SHELL_CACHE__: string;
 declare const __ASSET_CACHE__: string;
 declare const __GPU_CACHE__: string;
+declare const __HEADERS__: Record<string, string>;
 declare const __OFFLINE__: boolean;
 
 type ExtendableEvent = Event & { waitUntil: (work: Promise<unknown>) => void };
@@ -24,7 +25,7 @@ const worker = self as unknown as {
   addEventListener: <T extends Event>(type: string, listener: (event: T) => void) => void;
 };
 
-const COMPLETE = "/cache-complete";
+const COMPLETE = "cache-complete";
 const CACHES = [__SHELL_CACHE__, __ASSET_CACHE__, __GPU_CACHE__];
 
 const inflight = new Map<string, Promise<void>>();
@@ -108,7 +109,7 @@ let manifest: Promise<Manifest> | null = null;
 
 function readManifest() {
   return manifest ??= caches.open(__SHELL_CACHE__)
-    .then(async (cache) => (await cache.match("/assets.json"))!.json() as Promise<Manifest>)
+    .then(async (cache) => (await cache.match("assets.json"))!.json() as Promise<Manifest>)
     .catch((error) => {
       manifest = null;
       throw error;
@@ -140,18 +141,27 @@ async function fromCache(request: RequestInfo) {
 
 async function respond(event: FetchLikeEvent) {
   const { request } = event;
-  const hit = await fromCache(request.mode === "navigate" ? "/index.html" : request);
+  const hit = await fromCache(request.mode === "navigate" ? "index.html" : request);
   if (hit) return hit;
-  const { pathname } = new URL(request.url);
   const { core, gpu } = await readManifest().catch(() => ({ core: null, gpu: null }));
-  const group = [core, gpu].find((candidate) => candidate?.assets.some((asset) => asset.url === pathname));
+  const requested = request.url.split("?")[0];
+  const matches = (asset: Asset) => new URL(asset.url, worker.location.href).href === requested;
+  const group = [core, gpu].find((candidate) => candidate?.assets.some(matches));
   if (!group) return fetch(request);
-  const pending = inflight.get(pathname);
+  const { url } = group.assets.find(matches)!;
+  const pending = inflight.get(url);
   if (pending) {
     await pending.catch(() => undefined);
-    return await fromCache(pathname) ?? fetch(request);
+    return await fromCache(url) ?? fetch(request);
   }
-  return new Promise<Response>((resolve, reject) => event.waitUntil(save(group.cache, pathname, resolve).catch(reject)));
+  return new Promise<Response>((resolve, reject) => event.waitUntil(save(group.cache, url, resolve).catch(reject)));
+}
+
+function isolated(response: Response) {
+  if (!response.status) return response;
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(__HEADERS__)) headers.set(name, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 worker.addEventListener<ExtendableEvent>("install", (event) => {
@@ -177,5 +187,5 @@ worker.addEventListener<MessageLikeEvent>("message", (event) => {
 worker.addEventListener<FetchLikeEvent>("fetch", (event) => {
   const { request } = event;
   if (!__OFFLINE__ || request.method !== "GET" || new URL(request.url).origin !== worker.location.origin) return;
-  event.respondWith(respond(event));
+  event.respondWith(respond(event).then(isolated));
 });
