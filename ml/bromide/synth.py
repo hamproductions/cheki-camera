@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 import bags
+import held
 import layouts
 import surfaces
 
@@ -17,7 +18,9 @@ MIN_VISIBLE = 0.2
 MEASURED_ASPECT = (1.22, 1.6)
 ARBITRARY_ASPECT = (1.0, 1.85)
 CHEKI_SHARE = 0.25
-MODES = {"scatter": 0.33, "grid": 0.18, "stack": 0.14, "tabletop": 0.15, "sleeved": 0.1, "negative": 0.1}
+MODES = {"scatter": 0.2, "grid": 0.13, "stack": 0.1, "tabletop": 0.09, "sleeved": 0.07, "fan": 0.07, "fill": 0.04, "held": 0.2, "negative": 0.1}
+STICKER_SHARE = 0.12
+CHEKI_ASPECT = 86 / 54
 
 
 class Deck:
@@ -56,9 +59,26 @@ def bromide(deck, rng):
     return card
 
 
+def cheki(deck, rng):
+    card = deck.draw(rng, "cheki")
+    h, w = card.shape[:2]
+    missing = max(0, round(w * CHEKI_ASPECT) - h) if h >= w else 0
+    if rng.random() < 0.3:
+        return card
+    top = round(missing * rng.uniform(0, 0.3))
+    side = round(w * rng.uniform(0, 0.012))
+    return cv2.copyMakeBorder(card, top, missing - top, side, side, cv2.BORDER_REPLICATE)
+
+
 def pick(deck, rng, kind):
-    card = bromide(deck, rng) if kind == "bromide" else deck.draw(rng, "cheki")
-    return surfaces.glare(card, rng) if rng.random() < 0.25 else card
+    card = bromide(deck, rng) if kind == "bromide" else cheki(deck, rng)
+    if kind == "bromide" and rng.random() < STICKER_SHARE:
+        card = held.sticker(card, rng)
+    if rng.random() < 0.25:
+        card = surfaces.glare(card, rng)
+    if kind == "bromide" and rng.random() < 0.12:
+        card = held.hotspots(card, rng) if rng.random() < 0.5 else held.streaks(card, rng)
+    return card
 
 
 def aspect_of(card):
@@ -90,6 +110,23 @@ def plan(deck, rng, window, mode):
         quads = layouts.tabletop(rng, window, aspect)
         size = (600, round(600 / aspect)) if aspect >= 1 else (round(600 * aspect), 600)
         return [("bromide", large_print(deck, rng, size)) for _ in quads], quads
+    if mode == "fill":
+        shared = kind()
+        if shared == "bromide" and rng.random() < 0.5:
+            aspect = rng.uniform(1.25, 1.55)
+            card = large_print(deck, rng, (900, round(900 / aspect)) if rng.random() < 0.5 else (round(900 / aspect), 900))
+        else:
+            card = pick(deck, rng, shared)
+        return [(shared, card)], layouts.fill(rng, window, aspect_of(card))
+    if mode == "held":
+        card = held.borderless(deck.draw(rng, "bromide"), rng)
+        return [("bromide", card)], [held.place(rng, window, aspect_of(card))]
+    if mode == "fan":
+        shared = kind() if rng.random() < 0.5 else "cheki"
+        cards = [(shared, pick(deck, rng, shared)) for _ in range(int(rng.integers(2, 6)))]
+        h, w = cards[0][1].shape[:2]
+        cards = [(k, cv2.resize(c, (w, h), interpolation=cv2.INTER_AREA)) for k, c in cards]
+        return cards, layouts.fan(rng, window, w / h, len(cards))
     if mode == "grid":
         shared = kind()
         first = pick(deck, rng, shared)
@@ -138,19 +175,22 @@ def full_area(quad):
 def compose(rng, deck, photos):
     mode = list(MODES)[rng.choice(len(MODES), p=list(MODES.values()))]
     canvas = surfaces.background(rng, deck.every, photos, 0.95 if mode == "negative" else 0.7)
-    window = layouts.camera_window(rng)
+    window = held.window(rng) if mode == "held" else layouts.camera_window(rng)
     if mode != "negative":
         for _ in range(int(rng.integers(0, 3))):
             canvas = surfaces.distractor(canvas, rng)
     cards, quads = plan(deck, rng, window, mode)
-    if mode != "tabletop":
+    if mode not in ("tabletop", "fill", "held"):
         project = layouts.camera(rng, window)
         quads = [project(q) for q in quads]
     owner = np.full((SIZE, SIZE), -1, np.int16)
-    tight = mode != "tabletop" and rng.random() < 0.25
+    tight = mode not in ("tabletop", "fill", "fan", "held") and rng.random() < 0.25
     sleeves, loose = [], []
+    skin = held.skin(rng)
     for i, ((_, card), quad) in enumerate(zip(cards, quads)):
         canvas = surfaces.shadow(canvas, quad, rng)
+        if mode == "held" and rng.random() < 0.85:
+            canvas = held.behind(canvas, quad, rng, skin)
         outer = None
         if mode == "sleeved":
             for _ in range(int(rng.integers(0, 4))):
@@ -170,7 +210,15 @@ def compose(rng, deck, photos):
     for outer in sleeves:
         if rng.random() < 0.6:
             canvas = surfaces.sleeve_sheen(canvas, outer, rng)
-    if quads and rng.random() < 0.22:
+    if mode == "fan":
+        grip = np.mean([0.41 * (q[2] + q[3]) + 0.18 * q.mean(0) for q in quads], axis=0)
+        canvas, covered = surfaces.hand(canvas, grip, np.linalg.norm(quads[0][3] - quads[0][0]), rng)
+        owner[covered] = -2
+    elif mode == "held":
+        if rng.random() < 0.85:
+            canvas, covered = held.front(canvas, quads[0], rng, skin)
+            owner[covered] = -2
+    elif quads and mode != "fill" and rng.random() < 0.22:
         for _ in range(int(rng.integers(1, 3))):
             canvas, covered = surfaces.finger(canvas, quads[rng.integers(0, len(quads))], rng)
             owner[covered] = -2

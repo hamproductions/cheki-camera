@@ -20,18 +20,22 @@ function enqueue<T>(task: () => Promise<T>) {
   return result;
 }
 
+const EXTRAS_DELAY_MS = 1000;
+
 let extras: Promise<void> | undefined;
 
 const prepareUpscale = async () => await hasF16Gpu().catch(() => false) ? warmUpscale() : loadSession("upscale");
 
 async function warmExtras() {
+  await new Promise((resolve) => setTimeout(resolve, EXTRAS_DELAY_MS));
   for (const step of [warmType, prepareUpscale]) await enqueue<unknown>(step);
 }
 
 async function warm(id: number) {
   startTrace((progress) => send({ id, progress }));
   try {
-    await Promise.all([loadOpenCv(), loadSession("pose")]);
+    await loadOpenCv();
+    await loadSession("pose");
   } finally {
     endTrace();
   }

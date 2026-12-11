@@ -1,10 +1,12 @@
+import { applyAdvanced } from "./controls";
+
 export type Facing = "user" | "environment";
 export type CameraChoice = { deviceId?: string | null; facing?: Facing | null };
 
 const PICTURE = { width: { ideal: 4032 }, height: { ideal: 3024 }, aspectRatio: { ideal: 4 / 3 } };
 const GONE = ["OverconstrainedError", "NotFoundError"];
-
-type TorchSet = MediaTrackConstraintSet & { torch: boolean };
+const BACK = /back|rear|environment|背面/i;
+const SPECIAL_LENS = /ultra|wide|tele|macro|depth|広角|望遠/i;
 
 const open = (camera: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ audio: false, video: { ...PICTURE, zoom: true, ...camera } as MediaTrackConstraints });
 
@@ -20,7 +22,24 @@ export async function openPreferred({ deviceId, facing }: CameraChoice) {
       if (!GONE.includes((error as Error).name)) throw error;
     }
   }
-  return open({ facingMode: { ideal: facing ?? "environment" } });
+  const stream = await open({ facingMode: { ideal: facing ?? "environment" } });
+  return facing === "user" ? stream : preferMainLens(stream);
+}
+
+export function mainBackCamera(cameras: { deviceId: string; label: string }[]) {
+  const back = cameras.filter((camera) => BACK.test(camera.label));
+  const plain = back.filter((camera) => !SPECIAL_LENS.test(camera.label));
+  const number = ({ label }: { label: string }) => Number(/camera2? (\d+)/i.exec(label)?.[1] ?? Infinity);
+  return (plain.length ? plain : back).sort((a, b) => number(a) - number(b))[0]?.deviceId || null;
+}
+
+async function preferMainLens(stream: MediaStream) {
+  const devices = await navigator.mediaDevices.enumerateDevices?.().catch(() => []) ?? [];
+  const main = mainBackCamera(devices.filter((device) => device.kind === "videoinput"));
+  const { deviceId } = stream.getVideoTracks()[0].getSettings();
+  if (!main || main === deviceId) return stream;
+  stopStream(stream);
+  return openExact({ deviceId: main }).catch(() => open({ facingMode: { ideal: "environment" } }));
 }
 
 export function describeTrack(track: MediaStreamTrack): { deviceId: string | null; facing: Facing | null } {
@@ -51,7 +70,7 @@ export function supportsTorch(track: MediaStreamTrack) {
 export const torchIsOn = (track: MediaStreamTrack) => (track.getSettings() as { torch?: boolean }).torch;
 
 export async function applyTorch(track: MediaStreamTrack, enabled: boolean) {
-  await track.applyConstraints({ ...track.getConstraints(), advanced: [{ torch: enabled } as TorchSet] });
+  await applyAdvanced(track, { torch: enabled });
   const actual = torchIsOn(track);
   if (actual !== undefined && actual !== enabled) throw new Error(`The camera didn't turn the flash ${enabled ? "on" : "off"}.`);
 }

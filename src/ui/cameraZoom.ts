@@ -1,3 +1,4 @@
+import { applyAdvanced, capabilities } from "../camera/controls";
 import { $ } from "./dom";
 import { onPinch } from "./pinch";
 
@@ -5,9 +6,7 @@ const MAX_DIGITAL = 5;
 const READOUT_MS = 1200;
 const TAP_MS = 300;
 const TAP_DRIFT = 30;
-
-type ZoomRange = { min: number; max: number };
-type ZoomSet = MediaTrackConstraintSet & { zoom: number };
+const QUICK = 2;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -16,13 +15,16 @@ export function createCameraZoom() {
   const overlay = $<SVGSVGElement>("live-overlay");
   const viewfinder = $("viewfinder");
   const readout = $("camera-zoom");
+  const chips = $("zoom-chips");
+  const quick = Array.from(chips.querySelectorAll<HTMLButtonElement>("[data-zoom]"));
   let track: MediaStreamTrack | null = null;
-  let hardware: ZoomRange & { base: number } | null = null;
+  let hardware: { min: number; max: number; step?: number; base: number } | null = null;
   let level = 1;
-  let pending: Promise<unknown> = Promise.resolve();
   let hideTimer = 0;
 
   const draw = () => {
+    chips.hidden = !hardware || hardware.max / hardware.base < QUICK;
+    for (const chip of quick) chip.setAttribute("aria-pressed", String(Math.abs(level - Number(chip.dataset.zoom)) < 0.05));
     video.style.transform = overlay.style.transform = !hardware && level > 1 ? `scale(${level})` : "";
   };
 
@@ -38,10 +40,11 @@ export function createCameraZoom() {
     if (!target) return;
     if (!hardware) level = clamp(next, 1, MAX_DIGITAL);
     else {
-      const { min, max, base } = hardware;
+      const { min, max, step, base } = hardware;
       level = clamp(next, min / base, max / base);
-      const zoom = base * level;
-      pending = pending.then(() => target.applyConstraints({ ...target.getConstraints(), advanced: [{ zoom } as ZoomSet] })).catch((error) => {
+      const wanted = base * level;
+      const zoom = step ? clamp(min + Math.round((wanted - min) / step) * step, min, max) : wanted;
+      applyAdvanced(target, { zoom }).catch((error) => {
         console.warn("Camera zoom failed, using digital zoom", error);
         if (track !== target) return;
         hardware = null;
@@ -66,6 +69,7 @@ export function createCameraZoom() {
   let multi = false;
 
   onPinch(viewfinder, (ratio) => set(level * ratio));
+  for (const chip of quick) chip.addEventListener("click", () => set(Number(chip.dataset.zoom)));
   viewfinder.addEventListener("pointerdown", (event) => {
     multi = !event.isPrimary;
     if (multi) tap = null;
@@ -81,9 +85,13 @@ export function createCameraZoom() {
     attach: (next: MediaStreamTrack) => {
       reset();
       track = next;
-      const range = (next.getCapabilities?.() as { zoom?: ZoomRange } | undefined)?.zoom;
-      const base = (next.getSettings() as { zoom?: number }).zoom;
-      if (range && base && range.max > range.min) hardware = { min: range.min, max: range.max, base };
+      const range = capabilities(next).zoom;
+      const current = (next.getSettings() as { zoom?: number }).zoom;
+      if (!range || !current || range.max <= range.min) return;
+      const base = clamp(1, range.min, range.max);
+      hardware = { min: range.min, max: range.max, step: range.step, base };
+      level = current / base;
+      draw();
     },
     detach: reset,
     crop: () => {

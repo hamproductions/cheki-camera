@@ -155,3 +155,16 @@ def photometric(im, rng):
     im = np.clip(im, 0, 255).astype(np.uint8)
     _, enc = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, int(rng.integers(40, 95))])
     return cv2.imdecode(enc, cv2.IMREAD_COLOR)
+
+
+def hand(canvas, point, size, rng):
+    skin = np.array([rng.uniform(120, 170), rng.uniform(150, 190), rng.uniform(190, 235)])
+    mask = np.zeros(canvas.shape[:2], np.uint8)
+    palm = point + np.float32([rng.normal(0, 0.1) * size, rng.uniform(0.2, 0.4) * size])
+    cv2.ellipse(mask, ((float(palm[0]), float(palm[1])), (float(size * rng.uniform(0.45, 0.7)), float(size * rng.uniform(0.35, 0.55))), float(rng.uniform(-40, 40))), 255, -1)
+    side = rng.choice([-1, 1])
+    thumb = point + np.float32([side * rng.uniform(0.05, 0.15) * size, rng.uniform(-0.05, 0.12) * size])
+    cv2.ellipse(mask, ((float(thumb[0]), float(thumb[1])), (float(size * rng.uniform(0.3, 0.45)), float(size * rng.uniform(0.11, 0.17))), float(side * rng.uniform(15, 60))), 255, -1)
+    mask = cv2.GaussianBlur(mask, (5, 5), 0)[..., None] / 255.0
+    shade = cv2.GaussianBlur(rng.normal(0, 14, canvas.shape[:2]).astype(np.float32), (21, 21), 0)[..., None]
+    return np.clip(canvas * (1 - mask) + (skin + shade) * mask, 0, 255).astype(np.uint8), mask[..., 0] > 0.5

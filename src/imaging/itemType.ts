@@ -43,12 +43,13 @@ function letterboxPrint(source: RGBAImage, quad: Quad): RGBAImage {
   return { width: SIZE, height: SIZE, data };
 }
 
-export async function classifyItemType(source: RGBAImage, quad: Quad | null): Promise<DetectedItemType | null> {
+/** With `cheki`, the print is already known to be one and the model only chooses between pin and two-shot. */
+export async function classifyItemType(source: RGBAImage, quad: Quad | null, cheki = false): Promise<DetectedItemType | null> {
   try {
     const region: Quad = quad ?? [{ x: 0, y: 0 }, { x: source.width, y: 0 }, { x: source.width, y: source.height }, { x: 0, y: source.height }];
     const output = await runChekiModel("type", packTensor(letterboxPrint(source, region).data, 4, SIZE * SIZE), [1, 3, SIZE, SIZE]);
     const values = Array.from(output, (value) => output instanceof Uint16Array ? fromHalf(value) : value);
-    const max = Math.max(...values), exp = values.map((value) => Math.exp(value - max)), total = exp.reduce((a, b) => a + b, 0);
+    const max = Math.max(...values), exp = values.map((value, i) => cheki && ITEM_TYPE_CLASSES[i] === "bromide" ? 0 : Math.exp(value - max)), total = exp.reduce((a, b) => a + b, 0);
     const best = exp.indexOf(Math.max(...exp));
     return { type: ITEM_TYPE_CLASSES[best], confidence: exp[best] / total };
   } catch (e) {

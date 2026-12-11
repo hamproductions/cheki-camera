@@ -1,14 +1,17 @@
 import { applyTorch, CameraChoice, describeTrack, listCameras, nextCamera, openExact, openPreferred, stopStream, supportsTorch, torchIsOn } from "../camera/device";
+import { useBestSettings } from "../camera/controls";
 import { loadCameraPreferences, saveCameraPreferences } from "../camera/preferences";
 import { CameraState, createCameraState } from "../camera/state";
+import { createStillCamera, StillCamera } from "../camera/stills";
 import { engine } from "../engine/client";
-import { addPhotos, queue } from "../queue";
+import { queue } from "../queue";
 import type { Quad } from "../imaging/geometry";
-import type { Format } from "../types";
+import type { Format, Size } from "../types";
+import { createCameraFocus } from "./cameraFocus";
 import { createCameraZoom } from "./cameraZoom";
-import { $, errorText, notify } from "./dom";
+import { $, errorText } from "./dom";
 import { createLivePicker, Picked } from "./livePicker";
-import { keepUnsaved } from "./unsaved";
+import { createShots } from "./shots";
 
 const LIVE_SIDE = 480;
 const LOG_EVERY_MS = 2000;
@@ -22,7 +25,7 @@ const CAMERA_ERRORS: Record<string, string> = {
 };
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const painted = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+const dimensions = ({ width, height }: Size) => `${width}×${height}`;
 const nextFrame = (video: HTMLVideoElement) => new Promise((resolve) => "requestVideoFrameCallback" in video ? video.requestVideoFrameCallback(resolve) : requestAnimationFrame(resolve));
 
 export function createCameraView() {
@@ -42,6 +45,10 @@ export function createCameraView() {
   const state = createCameraState(preferences.live);
   const remember = (patch: Partial<typeof preferences>) => saveCameraPreferences(Object.assign(preferences, patch));
   const videoTrack = () => stream?.getVideoTracks()[0];
+  const focus = createCameraFocus(videoTrack);
+  let still: StillCamera | null = null;
+  const shots = createShots((size) => { $("camera-photo-size").textContent = dimensions(size); });
+  let closed: Promise<unknown> = Promise.resolve();
   let format: Format | undefined;
   const choices = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-capture]"));
   for (const choice of choices) choice.addEventListener("click", () => {
@@ -81,8 +88,11 @@ export function createCameraView() {
     session++;
     stopLive();
     zoom.detach();
-    if (stream) stopStream(stream);
+    focus.reset();
+    const closing = stream;
+    if (closing) closed = shots.drained().then(() => stopStream(closing));
     stream = null;
+    still = null;
     video.srcObject = null;
     showOff(OFF_MESSAGE);
   };
@@ -116,6 +126,7 @@ export function createCameraView() {
         overlay.setAttribute("viewBox", `0 0 ${imageSize.width} ${imageSize.height}`);
         outline.setAttribute("points", quad?.map((p) => `${p.x},${p.y}`).join(" ") ?? "");
         picker.update(prints, imageSize, detected);
+        if (quad) focus.lock(quad, imageSize);
         if (prints.length > 1) show("found", `${prints.length} prints in view. Tap to select.`);
         else if (quad) show("found", "Print in view");
         else show("searching", "No print in view");
@@ -193,6 +204,8 @@ export function createCameraView() {
       const permission = await navigator.permissions?.query({ name: "camera" as PermissionName }).catch(() => null);
       if (own !== session) return;
       if (permission?.state === "denied") throw new DOMException("Camera access is blocked", "NotAllowedError");
+      await closed;
+      if (own !== session) return;
       const opened = await (target ? openExact(target) : openPreferred(preferences));
       if (own !== session) return stopStream(opened);
       stream = opened;
@@ -201,6 +214,14 @@ export function createCameraView() {
       track.addEventListener("ended", () => { if (own === session) release(); });
       await video.play();
       if (own !== session) return;
+      await useBestSettings(track);
+      if (own !== session) return;
+      still = createStillCamera(track);
+      $("camera-preview-size").textContent = dimensions({ width: video.videoWidth, height: video.videoHeight });
+      $("camera-photo-size").textContent = still ? "Reading…" : "Same as preview";
+      still?.size().then((size) => {
+        if (own === session) $("camera-photo-size").textContent = size ? `Up to ${dimensions(size)}` : "Not reported";
+      });
       $("camera-off").hidden = true;
       showShutter(true);
       zoom.attach(track);
@@ -241,28 +262,13 @@ export function createCameraView() {
     }
   };
 
-  const capture = async (picked?: Picked) => {
-    await painted();
-    if (!stream || !video.videoWidth) return;
-    const canvas = document.createElement("canvas");
-    const { x, y, width, height } = zoom.crop();
-    canvas.width = width;
-    canvas.height = height;
-    canvas.getContext("2d")?.drawImage(video, x, y, width, height, 0, 0, width, height);
-    const quads = picked?.quads.map((quad) => quad.map((point) => ({
-      x: Math.max(0, Math.min(width, point.x * video.videoWidth / picked.frame.width - x)),
-      y: Math.max(0, Math.min(height, point.y * video.videoHeight / picked.frame.height - y))
-    })) as Quad);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
-    if (!blob) return notify("Couldn't capture that frame. Try again.");
-    keepUnsaved(await addPhotos([blob], picked?.format ?? format, quads));
-  };
-
   const snap = (picked?: Picked) => {
     const viewfinder = $("viewfinder");
     viewfinder.classList.add("captured");
     setTimeout(() => viewfinder.classList.remove("captured"), 120);
-    capture(picked).catch((error) => notify(`Couldn't capture that frame: ${errorText(error)}`));
+    if (!stream || !video.videoWidth) return;
+    const quads = picked?.quads.map((quad) => quad.map((point) => ({ x: point.x * video.videoWidth / picked.frame.width, y: point.y * video.videoHeight / picked.frame.height })) as Quad);
+    shots.take({ still, video, view: zoom.crop(), quads, format: picked?.format ?? format, flash: state.get().torch });
   };
   const picker = createLivePicker(snap);
 

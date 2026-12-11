@@ -163,6 +163,11 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .pick-bar { position: absolute; inset: auto var(--space-4) var(--space-6); display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-5); }
 .pick-bar .btn { background: var(--color-scrim); pointer-events: auto; }
 .viewfinder.captured #video { opacity: .35; }
+.focus-ring { position: absolute; width: 72px; height: 72px; margin: -36px 0 0 -36px; border: 2px solid #fff; border-radius: var(--radius-full); pointer-events: none; animation: focus 1s ease-out forwards; }
+@keyframes focus { from { transform: scale(1.4); } 25%, 80% { transform: scale(1); opacity: 1; } to { opacity: 0; } }
+.zoom-chips { position: absolute; right: var(--space-4); bottom: 152px; display: flex; flex-direction: column; gap: var(--space-1); pointer-events: auto; }
+.zoom-chips .btn { background: var(--color-scrim); font-size: var(--text-xs); }
+.zoom-chips .btn[aria-pressed="true"] { background: var(--color-text); color: var(--color-bg); }
 .quad { fill: rgb(255 255 255 / .1); stroke: #fff; stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .camera-hud .progress { position: absolute; inset: 0 var(--space-4) auto; max-width: 320px; margin-inline: auto; border-radius: var(--radius-md); background: var(--color-scrim); }
 .pill { position: absolute; bottom: var(--space-2); left: var(--space-4); max-width: calc(100% - 96px); padding: var(--space-1) var(--space-3); border-radius: var(--radius-full); background: var(--color-scrim); font-size: var(--text-xs); pointer-events: none; }

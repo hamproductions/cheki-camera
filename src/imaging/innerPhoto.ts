@@ -40,7 +40,7 @@ export const scaleInner = ({ rect, quad, bow, source }: InnerPhoto, kx: number, 
 });
 
 /** White margin above the photo, measured on the owner's mini prints: 7.4 mm median over 207 crops, 7.5 mm on 36 hand-labelled ones. */
-const TOP_MARGIN_MM = 7.4;
+export const TOP_MARGIN_MM = 7.4;
 
 /** Expected photo window inside an upright print. */
 export function profilePhotoRect(kind: PrintKind, w: number, h: number): Rect | null {

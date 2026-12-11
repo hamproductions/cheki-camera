@@ -2,7 +2,7 @@
 
 Learned multi-instance detector: one pass returns every print in a camera image with its four corners. YOLO11n-pose, 4 keypoints, 2 classes (`bromide`, `cheki`), warm-started from the Cheki pose weights (`oshi-diary/ml/data/ckpt/pose_ft_best.pt`, which descend from the public Ultralytics `yolo11n-pose.pt` pretrained weights, like the shipped Cheki model).
 
-**Current model (round 2) is rejected: real-photo gates pass, synthetic Bromide recall is 1550/1711 against a required 1568. See `model/PROVENANCE.md`.**
+**The app runs the round 3 model with a selection guard. On two real owner photos it finds the print but places corners inside it (2.6% and 6.7% of the diagonal). Round 4 was rejected: 2.5–3.1% on the second photo against a limit of 2%. See `model/PROVENANCE.md`.**
 
 ## Runtime contract
 
@@ -39,7 +39,7 @@ Bromide mode takes every `kind === "bromide"` detection as a separate editable c
 
 - Textures: the owner's 70 Bromide crops (`oshi-diary/ml/data/types`, `type == "bromide"` in its manifest, pulled owner-only by `pull_prod_images.py`) and 209 Cheki cards from the pose manifest.
 - Split by print identity before synthesis, near-identical designs grouped by perceptual hash: Bromide 54/8/8, Cheki 167/22/20 (train/val/test). `evidence/split_index.json`.
-- Scenes (`synth.py`, `layouts.py`, `surfaces.py`, `bags.py`): scatter 33%, grid 18%, overlapping stack 14%, large bordered prints on a steeply tilted table 15%, prints in loose crinkled bags 10%, pure empty-label background 10% ([0–10% recommended](https://docs.ultralytics.com/yolov5/tutorials/tips_for_best_training_results/)).
+- Scenes (`synth.py`, `layouts.py`, `surfaces.py`, `bags.py`, `held.py`): scatter 20%, one hand-held borderless print with fingers over its edges, sticker, handwriting, specular streaks and hotspots 20%, grid 13%, overlapping stack 10%, large bordered prints on a steeply tilted table 9%, prints in loose crinkled bags 7%, hand-held fan 7%, one print filling the frame 4%, pure empty-label background 10% ([0–10% recommended](https://docs.ultralytics.com/yolov5/tutorials/tips_for_best_training_results/)).
 - Backgrounds and hard negatives (`backgrounds.py`): [COCO 2017](https://cocodataset.org/), 4,000 train2017 and 600 val2017 images, 80% rectangle-rich (tv, laptop, book, table, phone, sign, clock, appliances by category; window, poster, picture frame, painting, screen, shelf by caption). Used for 70% of positive scenes and 95% of negatives; the rest are procedural or blurred owner crops. The owner approved public backgrounds on 2026-12-11, for backgrounds only: every print texture is the owner's.
 
 ## Evaluation sets
@@ -52,7 +52,7 @@ Bromide mode takes every `kind === "bromide"` detection as a separate editable c
 
 Each set is reported separately. The public proxy is never training data.
 
-**There is no real photo of the owner's Bromides in any of these.** The model is a proposal until real multi-Bromide camera photos are labelled and scored.
+Apart from the two single-print photos in `real_owner/`, there is no real photo of the owner's Bromides in any of these, and none with several. The model stays a proposal until real multi-Bromide camera photos are labelled and scored.
 
 Public proxy sources: [WLM Tuscany 2025 table with prints 1](https://commons.wikimedia.org/wiki/File:WLM_Tuscany_2025_table_with_prints_1.jpg), [2](https://commons.wikimedia.org/wiki/File:WLM_Tuscany_2025_table_with_prints_2.jpg), [3](https://commons.wikimedia.org/wiki/File:WLM_Tuscany_2025_table_with_prints_3.jpg) by Lombres (CC BY 4.0); [Wiki Loves Monuments postcards](https://commons.wikimedia.org/wiki/File:Wiki_loves_monuments_2023_winners_postcards_on_exchange_table_at_Wikimania_2024_in_Katowice_by_Rina.sl_03.jpg) by Rina.sl (CC BY-SA 4.0). Evaluation only, never training, images not committed.
 
@@ -67,6 +67,41 @@ Fixed before any code change. `evaluate.py`, confidence 0.5, all three must pass
 | `synthetic_test` (the same 800 scenes, previous generator, seed 2) | Bromide found ≥ 1568/1711 | 1568/1711 | |
 
 The public proxy is a gate only for this retrain. It stays evaluation-only. The new layouts were designed after looking at the rejected model's failures on it, so it is no longer independent evidence.
+
+## Exit criteria, round 3
+
+Same checks and thresholds, fixed before training; the proxy floor is the round 2 result.
+
+| Set | Criterion | Round 2 |
+|---|---|---|
+| `real_cheki_scenes` | false positives ≤ 6 | 0 |
+| `public_proxy_prints` | Bromide found ≥ 9/14 | 9/14 |
+| `synthetic_test` (round 1 generator, `data/v1_code`, seed 2) | Bromide found ≥ 1568/1711 | 1550/1711 |
+
+Also reported, not gated: signed corner offset on the real photos (negative means inside the print). Round 2: median -1.42% of the diagonal on Cheki, -1.76% on the proxy.
+
+## Exit criteria, round 4
+
+Fixed before any round 4 result. `evaluate.py`, confidence 0.5, with the app's selection guard (`decode.py`). All must pass.
+
+| Set | Criterion | Round 3 |
+|---|---|---|
+| `real_cheki_scenes` | false positives ≤ 6 | 3 |
+| `public_proxy_prints` | Bromide found ≥ 10/14 | 10/14 |
+| `synthetic_test` (round 1 generator, seed 2) | Bromide found ≥ 1590/1711 | 1590/1711 |
+| `owner` (`real_owner/`, local only), case 1 | the Bromide found, mean corner error ≤ 2% of the diagonal, no other detection | found, 2.6%, none |
+| `owner`, case 2 | same | found, 6.7%, none |
+
+`owner` is two real camera photos of a held borderless Bromide, rebuilt from app screenshots by `real_owner/prepare.py` (overlay removed) and also scored as captured; both renderings must pass. Both cases must also be found in the app, on import and on the live camera. Two photos are not a population. A signed copy of the case 1 design was in the training textures of rounds 1–3; round 4 removes it.
+
+## Selection guard
+
+Applied after the model, in `src/imaging/bromideModel.ts` and mirrored in `decode.py`:
+
+- A detection covering ≥ 70% of the image with every edge within 16% of the frame means the input is already a tight print: the whole image is returned, so nothing is cut. Owner's 70 tight Bromides keeping ≥ 98% of their area: 18/70 before, 70/70 after (`ml/proportions/harness.ts`).
+- A quad inside a larger one (sticker, name plate) is dropped.
+- If only tiny shapes (< 6% of the frame) are found, the classical single-quad method is offered too.
+- In Auto, when the Cheki model finds nothing, or only a tiny shape inside a detected Bromide, the photo is treated as a Bromide. Import and the live camera share this decision (`chekiMissed`, `enclosingPrint`).
 
 ## Method
 
@@ -91,8 +126,10 @@ python3 synth.py --pack data/pack --out data/synth --split val --count 400 --see
 python3 synth.py --pack data/pack --out data/synth --split test --count 800 --seed 2 --workers 8
 ```
 
+Round 3 trained on 7,500 train and 400 val scenes from this generator (seeds 0, 1) plus 2,500 train and 200 val scenes from the round 1 generator in `data/v1_code` (seeds 7, 8), file names prefixed `old_`, with the round 2 `best.pt` uploaded as `init.pt`.
+
 ```bash
-LIMIT=3h nohup bash code/colab_job.sh --train 8000 --val 400 --test 800 --hours 1.5 --batch 48 --name pose > train.log 2>&1 &
+LIMIT=2h nohup bash code/colab_job.sh --train 10000 --val 600 --test 800 --hours 1.5 --batch 48 --name pose > train.log 2>&1 &
 bash watch_colab.sh <session> data/run1
 ```
 

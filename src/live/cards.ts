@@ -40,8 +40,7 @@ export function createCardFinder(now = () => performance.now()) {
     const cards = await detectChekiQuads(source);
     const first = !shown;
     shown = true;
-    if (first && cards.some((card) => card.confidence >= MIN_CONFIDENCE)) return cards;
-    if (mode || now() - classifiedAt < CLASSIFY_MS) return cards;
+    if (mode || first || now() - classifiedAt < CLASSIFY_MS) return cards;
     classifiedAt = now();
     const found = await detectBromides(source);
     bromide = await looksBromide(source, cards, found);

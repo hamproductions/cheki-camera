@@ -131,3 +131,28 @@ def tabletop(rng, window, aspect):
     scale = fill * min((x1 - x0) / (hi[0] - lo[0]), (y1 - y0) / (hi[1] - lo[1]))
     target = np.float32([(x0 + x1) / 2 + rng.normal(0, 0.05) * (x1 - x0), y0 + (y1 - y0) * rng.uniform(0.4, 0.68)])
     return [((card - (lo + hi) / 2) * scale + target).astype(np.float32) for card in projected]
+
+
+def fill(rng, window, aspect):
+    x0, y0, x1, y1 = window
+    w, h = size_for(aspect, 1.0)
+    scale = rng.uniform(0.8, 1.08) * min((x1 - x0) / w, (y1 - y0) / h)
+    center = np.float32([(x0 + x1) / 2, (y0 + y1) / 2]) + rng.normal(0, 0.02, 2).astype(np.float32) * (x1 - x0)
+    quad = rect(center, w * scale, h * scale, rng.normal(0, 4))
+    return [(quad + rng.normal(0, 0.012 * scale * max(w, h), (4, 2))).astype(np.float32)]
+
+
+def fan(rng, window, aspect, count):
+    x0, y0, x1, y1 = window
+    w, h = size_for(aspect, rng.uniform(0.45, 0.62) * min(y1 - y0, x1 - x0))
+    step = rng.uniform(11, 28)
+    reach = h * rng.uniform(0.5, 0.75)
+    base = rng.normal(0, 15)
+    pivot = np.float32([(x0 + x1) / 2 + rng.normal(0, 0.1) * (x1 - x0), (y0 + y1) / 2 + reach * 0.75])
+    quads = []
+    for i in range(count):
+        angle = base + step * (i - (count - 1) / 2) + rng.normal(0, 2)
+        t = np.deg2rad(angle)
+        center = pivot + np.float32([np.sin(t), -np.cos(t)]) * reach + rng.normal(0, 4, 2)
+        quads.append(rect(center, w, h, angle))
+    return quads

@@ -7,6 +7,8 @@ from pathlib import Path
 
 from synth import CLASSES
 
+OKS_SIGMA = 0.05
+
 
 def log(message):
     print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
@@ -20,7 +22,7 @@ def dataset(root, counts):
             raise SystemExit(f"{split}: {found} scenes uploaded, expected {count}")
     yaml = root / "pose.yaml"
     names = "".join(f"  {i}: {name}\n" for i, name in enumerate(CLASSES))
-    yaml.write_text(f"path: {data}\ntrain: images/train\nval: images/val\nkpt_shape: [4, 3]\nflip_idx: [1, 0, 3, 2]\nnames:\n{names}")
+    yaml.write_text(f"path: {data}\ntrain: images/train\nval: images/val\nkpt_shape: [4, 3]\nflip_idx: [1, 0, 3, 2]\nkpt_oks_sigmas: {[OKS_SIGMA] * 4}\nnames:\n{names}")
     return data, yaml
 
 
@@ -35,6 +37,7 @@ def main():
     parser.add_argument("--batch", type=int, default=48)
     parser.add_argument("--name", default="pose")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--lr", type=float, default=0.001)
     args = parser.parse_args()
     root = Path(args.root)
     data, yaml = dataset(root, {"train": args.train, "val": args.val, "test": args.test})
@@ -66,6 +69,9 @@ def main():
             fliplr=0.5,
             erasing=0.0,
             pose=24,
+            optimizer="AdamW",
+            lr0=args.lr,
+            warmup_epochs=1,
             project=str(root / "runs"),
             name=args.name,
             exist_ok=True,

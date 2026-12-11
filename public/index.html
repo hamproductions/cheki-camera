@@ -56,6 +56,7 @@
   <div id="viewfinder" class="viewfinder">
     <video id="video" playsinline muted></video>
     <svg id="live-overlay" preserveAspectRatio="xMidYMid meet"><polygon id="live-outline" class="quad"/><g id="live-prints"></g></svg>
+    <div id="focus-ring" class="focus-ring" aria-hidden="true" hidden></div>
     <div id="camera-off" class="empty">
       <svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg>
       <p id="camera-message" role="status"></p>
@@ -76,6 +77,10 @@
     </div>
     <p id="live-status" class="pill"></p>
     <p id="camera-zoom" class="pill pill-zoom" role="status" hidden></p>
+    <div id="zoom-chips" class="zoom-chips" role="group" aria-label="Zoom" hidden>
+      <button type="button" class="btn btn-icon" data-zoom="1" aria-pressed="true" translate="no">1×</button>
+      <button type="button" class="btn btn-icon" data-zoom="2" aria-pressed="false" translate="no">2×</button>
+    </div>
     <button type="button" id="camera-stop" class="btn btn-icon" aria-label="Stop camera" hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg></button>
   </div>
   <div class="camera-controls">
@@ -146,6 +151,11 @@
       <button type="button" class="row" data-language="system"><span class="row-label">System</span><svg class="icon row-check" aria-hidden="true"><use href="#i-check"/></svg></button>
       <button type="button" class="row" data-language="en"><span class="row-label" lang="en" translate="no">English</span><svg class="icon row-check" aria-hidden="true"><use href="#i-check"/></svg></button>
       <button type="button" class="row" data-language="ja"><span class="row-label" lang="ja" translate="no">日本語</span><svg class="icon row-check" aria-hidden="true"><use href="#i-check"/></svg></button>
+    </div>
+    <h3 class="list-title">Camera info</h3>
+    <div class="list">
+      <div class="row"><span class="row-label">Preview</span><span id="camera-preview-size" class="row-value">Turn on the camera first</span></div>
+      <div class="row"><span class="row-label">Photo</span><span id="camera-photo-size" class="row-value">Turn on the camera first</span></div>
     </div>
     <h3 class="list-title">Offline</h3>
     <div class="list">

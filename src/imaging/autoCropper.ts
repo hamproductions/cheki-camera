@@ -9,8 +9,10 @@ import { RGBAImage, rotateQuarterTurns } from "./raster";
 import { nearestKind } from "./scan";
 import { FinishOptions, finishPrint, OUTPUT_QUALITY } from "./finishPrint";
 import { detectChekiPrint } from "./chekiAnalysis";
+import { snapDetected } from "./outerSnap";
+import { ChekiFrame, findChekiFrame } from "./chekiFrame";
 import { chekiMissed, detectBromides, enclosingPrint, isTinyPrint, withClassicalQuad } from "./bromideModel";
-import { imageBoundsTurn } from "./chekiModel";
+import { fullImageQuad, imageBoundsTurn } from "./chekiModel";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { filmShape } from "./filmShape";
 import { modelInnerPhoto } from "./innerModel";
@@ -97,16 +99,41 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
   return chekiPrint(opts?.oriented ? r.print : await uprightByFaces(r.print), !!opts?.photoOnly);
 }
 
+const FRAME_CONFIDENCE = 0.9;
+
+/** When only the whole image shows the frame, the photo is an already-cropped cheki: keep all of it, as imported. */
+function framedAnalysis(result: PrintAnalysis, frame: ChekiFrame, source: RGBAImage, chosen: CropOptions["chekiType"]): PrintAnalysis {
+  if (!frame.wholeImage) return result;
+  const quad = fullImageQuad(source);
+  return {
+    ...result,
+    status: "ok",
+    confidence: FRAME_CONFIDENCE,
+    quad,
+    candidates: [quad],
+    selectionCandidates: [quad],
+    kind: chosen && chosen !== "auto" ? chosen : frame.kind,
+    oriented: false
+  };
+}
+
 export const AutoCropper = {
   /** In-house four-corner print detection (runs locally; nothing is uploaded). */
   analyze: async (uri: string, opts?: CropOptions): Promise<PrintAnalysis | null> => {
     try {
       const source = await decodeToRGBA(uri);
-      const result = await AutoCropper.detectPrint(source, opts);
-      if (!result || opts?.mode === "free") return result;
-      const cheki = result.oriented ? result.quad : null;
-      const print = (opts?.mode ?? "cheki") === "cheki" && chekiMissed(cheki, source) ? enclosingPrint(await detectBromides(source), cheki, source) : undefined;
-      return { ...result, itemType: print ? { type: "bromide", confidence: print.confidence } : await classifyItemType(source, result.quad) };
+      const detected = await AutoCropper.detectPrint(source, opts);
+      if (!detected || opts?.mode === "free") return detected;
+      const result = snapDetected(source, detected);
+      const chekiMode = (opts?.mode ?? "cheki") === "cheki";
+      const frame = chekiMode ? findChekiFrame(source, result.quad) : null;
+      if (frame) {
+        const framed = framedAnalysis(result, frame, source, opts?.chekiType);
+        return { ...framed, itemType: await classifyItemType(source, framed.quad, true) };
+      }
+      const cheki = detected.oriented ? detected.quad : null;
+      const print = chekiMode && chekiMissed(cheki, source) ? enclosingPrint(await detectBromides(source), cheki, source) : undefined;
+      return { ...result, itemType: print ? { type: "bromide", confidence: print.confidence } : await classifyItemType(source, detected.quad) };
     } catch (e) {
       rethrowModelError(e);
       console.warn("Print analysis failed", e);
