@@ -4,7 +4,7 @@ import { loadImage } from "./canvas";
 import { FoilPaint, glossPaints, inkPaints } from "./composition";
 import { injectFoilCss, radialCss } from "./foilCss";
 import { attachTilt, REST_LIGHT } from "./light";
-import { FoilPattern } from "./patterns";
+import { FoilPattern, TEXTURE_SCALE } from "./patterns";
 import { FoilSurface, glossArea } from "./surface";
 
 export type FoilOptions = { base: SafeBase; pattern: FoilPattern; surface?: FoilSurface };
@@ -34,7 +34,7 @@ function paintNode(paint: FoilPaint) {
   const node = element("div", paint.texture ? "foil-layer" : "foil-light");
   if (paint.texture) {
     node.style.backgroundImage = `url("${paint.texture.toDataURL("image/png")}")`;
-    node.style.setProperty("--foil-shift", String(paint.shift));
+    node.dataset.drift = String((1 - TEXTURE_SCALE) / TEXTURE_SCALE * paint.shift * 100);
   } else {
     node.style.background = radialCss(paint.stops);
   }
@@ -63,13 +63,10 @@ export function buildFoilStage(options: FoilOptions, aspect: number) {
   stage.tabIndex = 0;
   card.dataset.foil = "metallic";
   if (window) {
-    const clip = `inset(${[window.y, 1 - window.x - window.w, 1 - window.y - window.h, window.x].map(percent).join(" ")})`;
-    for (const paint of glossPaints(aspect)) {
-      const gloss = paintNode(paint);
-      gloss.dataset.material = "gloss";
-      gloss.style.clipPath = clip;
-      card.append(gloss);
-    }
+    const gloss = element("div", "foil-gloss");
+    gloss.style.clipPath = `inset(${[window.y, 1 - window.x - window.w, 1 - window.y - window.h, window.x].map(percent).join(" ")})`;
+    gloss.append(...glossPaints(aspect).map(paintNode));
+    card.append(gloss);
   }
   if (inked) {
     const ink = element("div", "foil-ink");

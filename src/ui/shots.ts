@@ -10,6 +10,30 @@ type Rect = Size & { x: number; y: number };
 export type Shot = { still: StillCamera | null; video: HTMLVideoElement; view: Rect; quads?: Quad[]; format?: Format; flash: boolean };
 
 const BACKUP_SIDE = 2048;
+const PREVIEW_SIDE = 240;
+
+type Capturing = { count: number; preview: string | null };
+let capturing: Capturing = { count: 0, preview: null };
+const watchers = new Set<() => void>();
+const setCapturing = (next: Capturing) => {
+  capturing = next;
+  watchers.forEach((watcher) => watcher());
+};
+
+export const captures = {
+  get: () => capturing,
+  subscribe: (watcher: () => void) => { watchers.add(watcher); }
+};
+
+function previewOf(frame: ImageBitmap, video: Size, { x, y, width, height }: Rect) {
+  const scale = frame.width / video.width;
+  const fit = Math.min(1, PREVIEW_SIDE / Math.max(width, height) / scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale * fit));
+  canvas.height = Math.max(1, Math.round(height * scale * fit));
+  canvas.getContext("2d")?.drawImage(frame, x * scale, y * scale, width * scale, height * scale, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.7);
+}
 
 const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
 
@@ -81,8 +105,12 @@ export function createShots(onSize: (size: Size) => void) {
     take: (shot: Shot) => {
       const preview = { width: shot.video.videoWidth, height: shot.video.videoHeight };
       const frame = grab(shot.video, shot.still ? BACKUP_SIDE : Infinity);
-      frame.catch(() => {});
-      last = last.then(() => save(shot, preview, frame, onSize)).catch((error) => notify(`Couldn't capture that frame: ${errorText(error)}`));
+      setCapturing({ ...capturing, count: capturing.count + 1 });
+      frame.then((bitmap) => { if (capturing.count) setCapturing({ ...capturing, preview: previewOf(bitmap, preview, shot.view) }); }).catch(() => {});
+      last = last.then(() => save(shot, preview, frame, onSize)).catch((error) => notify(`Couldn't capture that frame: ${errorText(error)}`)).finally(() => {
+        const count = capturing.count - 1;
+        setCapturing({ count, preview: count ? capturing.preview : null });
+      });
     },
     drained: () => last
   };

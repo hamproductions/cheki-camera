@@ -4,6 +4,7 @@ import { censoredThumb } from "../safeBase";
 import { censorNeedsReview, censorOf, Photo, photoState } from "../types";
 import { modelDownload } from "../offline";
 import { $, urlFor } from "./dom";
+import { captures } from "./shots";
 import { downloadText } from "./stages";
 
 const LABELS = { pending: "Waiting", corners: "Check", error: "Failed", ready: "" };
@@ -88,15 +89,25 @@ export function watchLatest() {
   const render = () => {
     const photos = store.all();
     const latest = photos[photos.length - 1];
+    const { count, preview } = captures.get();
+    const total = photos.length + count;
     const review = $<HTMLButtonElement>("review");
-    review.hidden = !latest;
-    $("review-empty").hidden = !!latest;
-    if (!latest) return;
-    showPhoto(review.querySelector("img")!, latest);
-    review.querySelector(".badge")!.textContent = String(photos.length);
-    review.setAttribute("aria-label", `Review ${photos.length} ${photos.length === 1 ? "photo" : "photos"}`);
+    const image = review.querySelector("img")!;
+    review.hidden = !total;
+    review.classList.toggle("capturing", !!count);
+    review.toggleAttribute("aria-busy", !!count);
+    $("review-empty").hidden = !!total;
+    if (!total) return;
+    if (preview) {
+      sources.delete(image);
+      image.parentElement?.removeAttribute("data-review");
+      if (image.getAttribute("src") !== preview) image.src = preview;
+    } else if (latest) showPhoto(image, latest);
+    review.querySelector(".badge")!.textContent = String(total);
+    review.setAttribute("aria-label", count ? `Saving photo. Review ${total} ${total === 1 ? "photo" : "photos"}` : `Review ${total} ${total === 1 ? "photo" : "photos"}`);
   };
   store.subscribe(render);
+  captures.subscribe(render);
   render();
 }
 

@@ -11,7 +11,7 @@ import { createCameraFocus } from "./cameraFocus";
 import { createCameraZoom } from "./cameraZoom";
 import { $, errorText } from "./dom";
 import { createLivePicker, Picked } from "./livePicker";
-import { createShots } from "./shots";
+import { captures, createShots } from "./shots";
 
 const LIVE_SIDE = 480;
 const LOG_EVERY_MS = 2000;
@@ -55,6 +55,7 @@ export function createCameraView() {
   const focus = createCameraFocus(() => !!stream);
   let still: StillCamera | null = null;
   const shots = createShots((size) => { $("camera-photo-size").textContent = dimensions(size); });
+  captures.subscribe(() => shutter.classList.toggle("busy", captures.get().count > 0));
   let closed: Promise<unknown> = Promise.resolve();
   let format: Format | undefined;
   const choices = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-capture]"));

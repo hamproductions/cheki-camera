@@ -335,6 +335,8 @@ export const TEMPLATES: [string, string][] = [
   ["{n} failed. Open a photo to retry.", "$1件失敗しました。写真を開いて再試行してください。"],
   ["Review {n} photo", "$1枚の写真を確認"],
   ["Review {n} photos", "$1枚の写真を確認"],
+  ["Saving photo. Review {n} photo", "写真を保存中。$1枚の写真を確認"],
+  ["Saving photo. Review {n} photos", "写真を保存中。$1枚の写真を確認"],
   ["Photo {n}, {x}", "写真$1、$2"],
   ["Result turned {n}°.", "結果を$1°回転しました。"],
   ["Extract all ({n})", "すべて切り出す（$1）"],
