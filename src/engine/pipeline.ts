@@ -5,9 +5,11 @@ import { turnRect } from "../imaging/innerModel";
 import { sampleOrigin } from "../imaging/origin";
 import { rotateQuarterTurns } from "../imaging/raster";
 import { AutoCropper } from "../imaging/autoCropper";
+import { UPSCALE_MAX_SIDE } from "../imaging/upscale";
 import { detectLiveFrame } from "../live/detector";
 import { Analysis, analysisKey, Format, LiveResult, ProcessInput, ProcessResult, Settings, StageProgress } from "../types";
 import { takeSkipped } from "./errors";
+import { hasF16Gpu } from "./gpu";
 import { decodeToRGBA, heldImage, holdBlob, readBitmap, releaseImages, toJpeg, toThumbnail } from "./codec";
 import { endTrace, startTrace, timed } from "./progress";
 
@@ -50,7 +52,7 @@ const hasChekiFrame = async (uri: string, settings: Settings, analysis: Analysis
   analysis.oriented && (analysis.confidence ?? 0) >= CHEKI_FRAME_CONFIDENCE
   && !!(await crop(uri, { ...settings, enhance: false, photoOnly: false }, analysis))?.photoWindow;
 
-export async function processPhoto({ id, original, settings, formatChosen, analyses }: ProcessInput, onProgress: (progress: StageProgress) => void): Promise<ProcessResult> {
+export async function processPhoto({ id, original, settings, formatChosen, analyses, background }: ProcessInput, onProgress: (progress: StageProgress) => void): Promise<ProcessResult> {
   startTrace(onProgress);
   takeSkipped();
   try {
@@ -72,7 +74,8 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
       analysis = { ...await analysisFor(applied), itemType: "bromide" };
       found[analysisKey(applied)] = analysis;
     }
-    const cropped = await crop(uri, applied, analysis);
+    const defer = applied.upscale && !background && !await hasF16Gpu().catch(() => false);
+    const cropped = await crop(uri, defer ? { ...applied, upscale: false } : applied, analysis);
     if (!cropped) return { format: applied.format, analyses: found, plain: null, output: null, thumb: null, photoWindow: null, frame: null, geometry: null, cropReview: false, skipped: takeSkipped(), timings: endTrace() };
     const encoded = await timed("encode", async () => {
       const rotated = (key: string) => rotateQuarterTurns(heldImage(key), applied.turns);
@@ -86,7 +89,9 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
       return { plain, output: outputBlob, thumb, geometry: sampleOrigin(output) };
     });
     const photoWindow = cropped.photoWindow && turnRect(cropped.photoWindow, applied.turns);
-    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, cropReview: cropped.cropReview, skipped: takeSkipped(), timings: endTrace() };
+    const { width, height } = heldImage(cropped.output);
+    const upscaleDue = defer && Math.max(width, height) <= UPSCALE_MAX_SIDE;
+    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, cropReview: cropped.cropReview, skipped: takeSkipped(), timings: endTrace(), upscaleDue };
   } finally {
     endTrace();
     releaseImages();

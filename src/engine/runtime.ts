@@ -1,5 +1,6 @@
 import type { InferenceSession } from "onnxruntime-web";
 import type { ModelOutput } from "../imaging/chekiModel";
+import { checkpoint } from "./background";
 import { ModelError, modelError } from "./errors";
 import { hasF16Gpu } from "./gpu";
 import { report, timed } from "./progress";
@@ -116,6 +117,7 @@ export function loadSession(model: ChekiModelName) {
 }
 
 export async function runChekiModel(model: ChekiModelName, input: Uint16Array, dims: number[]): Promise<ModelOutput> {
+  if (model === "upscale") await checkpoint();
   if (model === "upscale" || (live && model === "pose")) {
     const gpu = await loadGpuSession(model);
     const output = gpu && await run(gpu.ort, gpu.session, input, dims).catch((error) => dropGpu(model, error));

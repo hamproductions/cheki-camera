@@ -66,7 +66,7 @@ MediaPipe's usage logging is removed from the vendored bundle ([patch](assets/ve
 
 ## Offline updates
 
-The service worker installs a version only after its shell and all runtime assets are cached and match the build hashes. An interrupted download resumes on the next visit, and the previous version keeps working until then. A downloaded update applies after every app window is closed. Both versions are stored in the meantime.
+On the first visit the service worker takes control once the shell is cached, then downloads the runtime assets, sharing each download with the app; the WebGPU runtime is fetched only on devices that can use it. An update installs only after its shell and all runtime assets are cached and match the build hashes. An interrupted download resumes on the next visit, and the previous version keeps working until then. A downloaded update applies after every app window is closed. Both versions are stored in the meantime.
 
 Cached files keep the headers they were downloaded with, so a header-only change reaches installed apps only together with a change to a shell file and to a runtime asset.
 
@@ -158,7 +158,7 @@ Inside the photo window the correction stops before the photo's own greys and wh
 
 ## Performance
 
-Upscaling runs on WebGPU when the adapter has `shader-f16`, otherwise on WASM. Everything that decides crop geometry stays on WASM, so corners are the same on every device.
+Upscaling runs on WebGPU when the adapter has `shader-f16`. Otherwise a photo is saved without it first, and a background pass upscales it on WASM while the queue is idle and the camera and editors are closed. Everything that decides crop geometry stays on WASM, so corners are the same on every device.
 
 ## Live outline benchmark
 

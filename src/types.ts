@@ -61,6 +61,7 @@ export type Photo = {
   renderedKey: string;
   error: string;
   skipped?: OptionalStep[];
+  upscaleDue?: boolean;
 };
 
 export type Stage = "load" | "decode" | "detect" | "crop" | "upscale" | "denoise" | "balance" | "sharpen" | "beauty" | "encode" | "save";
@@ -68,8 +69,8 @@ export type Download = { file: string; loaded: number; total: number | null };
 export type StageProgress = { stage: Stage; fraction: number; download?: Download };
 export type Timings = Partial<Record<Stage, number>>;
 
-export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis> };
-export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings };
+export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis>; background?: boolean };
+export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings; upscaleDue?: boolean };
 export type LiveResult = { quad: Quad | null; prints?: Quad[]; format?: Format; imageSize: Size; ms: number };
 
 export type SignatureLayer = { blob: Blob; width: number; height: number; coverage: number };
@@ -78,7 +79,8 @@ export type EngineRequest =
   | { id: number; type: "signature"; image: Blob }
   | { id: number; type: "process"; input: ProcessInput }
   | { id: number; type: "live"; frame: ImageBitmap; mode?: Format }
-  | { id: number; type: "warm" };
+  | { id: number; type: "warm" }
+  | { id: number; type: "cancel" };
 
 export type EngineResponse =
   | { id: number; progress: StageProgress }

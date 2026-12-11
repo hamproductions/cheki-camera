@@ -3,6 +3,7 @@ import { loadOpenCv } from "../imaging/openCvScan";
 import { warmUpscale } from "../imaging/upscale";
 import { warmType } from "../imaging/warm";
 import type { EngineRequest, EngineResponse } from "../types";
+import { cancelBackground, CANCELLED, inBackground, requestBackground } from "./background";
 import { ModelError } from "./errors";
 import { hasF16Gpu } from "./gpu";
 import { detectLive, processPhoto } from "./pipeline";
@@ -42,14 +43,19 @@ async function warm(id: number) {
   return null;
 }
 
-function handle(request: EngineRequest) {
-  if (request.type === "process") return processPhoto(request.input, (progress) => send({ id: request.id, progress }));
+function handle(request: Exclude<EngineRequest, { type: "cancel" }>) {
+  if (request.type === "process") {
+    const process = () => processPhoto(request.input, (progress) => send({ id: request.id, progress }));
+    return request.input.background ? inBackground(process) : process();
+  }
   if (request.type === "live") return detectLive(request.frame, request.mode);
   if (request.type === "signature") return findSignature(request.image);
   return warm(request.id);
 }
 
 self.addEventListener("message", async ({ data }: MessageEvent<EngineRequest>) => {
+  if (data.type === "cancel") return cancelBackground();
+  if (data.type === "process" && data.input.background) requestBackground();
   try {
     send({ id: data.id, result: await enqueue<unknown>(() => handle(data)) });
     if (data.type === "warm") extras ??= warmExtras().catch((error) => {
@@ -57,7 +63,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<EngineRequest>) =
       console.warn("Engine warm-up failed", error);
     });
   } catch (error) {
-    console.warn("Engine request failed", error);
+    if (!(error instanceof Error && error.message === CANCELLED)) console.warn("Engine request failed", error);
     send({ id: data.id, error: error instanceof Error ? error.message : String(error), fault: error instanceof ModelError ? error.fault : undefined });
   }
 });

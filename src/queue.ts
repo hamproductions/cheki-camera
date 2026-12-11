@@ -1,9 +1,11 @@
 import { carryCensor } from "./censor/carry";
+import { CANCELLED } from "./engine/background";
 import { engine } from "./engine/client";
 import type { Quad } from "./imaging/geometry";
 import { store } from "./store";
 import { DEFAULT_SETTINGS, Format, Photo, photoState, ProcessResult, renderKey, Stage, StageProgress, Timings } from "./types";
 import { failureMessage } from "./ui/modelCheck";
+import { nav } from "./ui/nav";
 
 export type Progress = StageProgress & { photoId: string; done: number; total: number; phase: string };
 
@@ -24,6 +26,7 @@ const PHASES: Record<Stage, string> = {
 let progress: Progress | null = null;
 let timings: Timings = {};
 let running = false;
+let upscaling = false;
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((listener) => listener());
@@ -36,6 +39,7 @@ export const queue = {
   timings: () => timings,
   busy: () => running,
   run: async () => {
+    if (upscaling && nextPending()) engine.cancelBackground();
     if (running) return;
     running = true;
     let done = 0;
@@ -55,12 +59,41 @@ export const queue = {
   }
 };
 
-async function processOne({ id, original, settings, formatChosen, analyses }: Photo, report: (progress: StageProgress) => void) {
+const UPSCALE_CHECK_MS = 3000;
+const EDITORS = ["crop-view", "enhance-view", "signature-view", "censor-view"];
+
+const cameraActive = () => !!document.querySelector<HTMLVideoElement>("#video")?.srcObject;
+const mayUpscale = () => !running && !document.hidden && !cameraActive() && !nextPending() && !EDITORS.includes(nav.screen());
+
+async function upscaleWhenIdle() {
+  if (upscaling) {
+    if (!mayUpscale()) engine.cancelBackground();
+    return;
+  }
+  const photo = mayUpscale() && store.all().find((candidate) => candidate.upscaleDue && photoState(candidate) === "ready");
+  if (!photo) return;
+  upscaling = true;
+  try {
+    await processOne(photo, () => {}, true);
+  } finally {
+    upscaling = false;
+  }
+}
+
+setInterval(upscaleWhenIdle, UPSCALE_CHECK_MS);
+document.addEventListener("loadstart", upscaleWhenIdle, true);
+
+async function processOne({ id, original, settings, formatChosen, analyses }: Photo, report: (progress: StageProgress) => void, background = false) {
   const stale = (photo: Photo) => renderKey(photo.settings) !== renderKey(settings);
   let result: ProcessResult;
   try {
-    result = await engine.process({ id, original, settings, formatChosen, analyses }, report);
+    result = await engine.process({ id, original, settings, formatChosen, analyses, background }, report);
   } catch (error) {
+    if (background) {
+      if (error instanceof Error && error.message === CANCELLED) return;
+      console.warn("Background upscale failed", error);
+      return store.update(id, { upscaleDue: false });
+    }
     return store.fail(id, failureMessage(error), (photo) => !stale(photo));
   }
   const applied = { ...settings, format: result.format };
@@ -74,7 +107,7 @@ async function processOne({ id, original, settings, formatChosen, analyses }: Ph
     });
     await store.update(id, (current) => stale(current)
       ? { analyses: { ...current.analyses, ...result.analyses } }
-      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? current.thumb, renderedKey: renderKey(applied), skipped: result.skipped, error: "", ...(current.censor?.mask === before?.censor?.mask ? censoring : current.censor && { censorReview: true }) });
+      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? current.thumb, renderedKey: renderKey(applied), skipped: result.skipped, upscaleDue: result.upscaleDue, error: "", ...(current.censor?.mask === before?.censor?.mask ? censoring : current.censor && { censorReview: true }) });
     timings = { ...result.timings, save: performance.now() - saving };
     report({ stage: "save", fraction: 1 });
     console.info("[timing]", JSON.stringify(timings, (_, value) => typeof value === "number" ? Math.round(value) : value));
