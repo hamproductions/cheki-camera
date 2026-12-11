@@ -2,6 +2,7 @@ import { mayShowOriginal, safeImage } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, Photo, photoState } from "../types";
 import { attachCompare } from "./compare";
+import { needsCropCheck } from "./cropCheck";
 import { isBroken, probe } from "./decodable";
 import { $, urlFor } from "./dom";
 import { explain } from "./errors";
@@ -75,7 +76,9 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
 
     const skipped = state === "ready" || state === "corners" ? photo.skipped ?? [] : [];
     $("skipped").hidden = !skipped.length;
-    $("review-view").toggleAttribute("data-skipped", !!skipped.length);
+    const checkCrop = !skipped.length && needsCropCheck(photo);
+    $("crop-check").hidden = !checkCrop;
+    $("review-view").toggleAttribute("data-notice", !!skipped.length || checkCrop);
     if (skipped.length) $("skipped-message").textContent = SKIPPED[skipped.length > 1 ? "both" : skipped[0]];
     return broken;
   };

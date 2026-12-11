@@ -9,7 +9,7 @@ export type LiveBackend = "webgpu" | "wasm";
 type Runtime = typeof import("onnxruntime-web");
 
 const ASSET_BASE = "/onnxruntime";
-const MAX_THREADS = 4;
+const MAX_THREADS = /Android|Mobi/.test(navigator.userAgent) ? 2 : 4;
 const GPU_ALLOWED = new URLSearchParams(self.name).get("live") !== "wasm";
 
 export const MODEL_FILES: Record<ChekiModelName, string> = {

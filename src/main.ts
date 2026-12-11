@@ -25,7 +25,7 @@ const camera = createCameraView();
 bindCameraControls(camera);
 
 const editor = createEditor();
-createGallery(editor.open);
+createGallery(editor.open, editor.checkCrop);
 watchLatest();
 watchProgress();
 

@@ -1,8 +1,8 @@
-import { fromHalf, Letterbox, letterbox, MIN_CONFIDENCE, ModelOutput, packTensor, POSE_PAD, POSE_SIZE } from "./chekiModel";
+import { fromHalf, fullImageQuad, Letterbox, letterbox, MIN_CONFIDENCE, ModelOutput, packTensor, POSE_PAD, POSE_SIZE } from "./chekiModel";
 import { runChekiModel } from "./chekiRuntime";
 import { resizeCard } from "./chekiVision";
-import { isConvexQuad, Quad } from "./geometry";
-import { quadOverlap } from "./quadOverlap";
+import { dist, isConvexQuad, polygonArea, Quad } from "./geometry";
+import { quadContains, quadOverlap } from "./quadOverlap";
 import { RGBAImage } from "./raster";
 
 export type BromideDetection = { quad: Quad; confidence: number };
@@ -13,6 +13,54 @@ const BROMIDE_ROW = 4;
 const CHEKI_ROW = 5;
 const CORNER_ROW = 6;
 const NMS_IOU = 0.5;
+const TINY_AREA = 0.06;
+const CONTAINER_RATIO = 3;
+/** On the owner's 70 tight Bromide crops the detection reaches within 0.15 of every edge and covers 0.77 or more; in camera photos it covers at most 0.39. */
+const TIGHT = { gap: 0.16, area: 0.7 };
+
+const coverage = (quad: Quad, size: Size) => polygonArea(quad) / (size.width * size.height);
+
+export const isTinyPrint = (quad: Quad, size: Size) => coverage(quad, size) < TINY_AREA;
+
+const nests = (outer: Quad, inner: Quad) => polygonArea(outer) > polygonArea(inner) && quadContains(outer, inner);
+
+function fillsFrame(quad: Quad, size: Size) {
+  const xs = quad.map((p) => p.x), ys = quad.map((p) => p.y);
+  return coverage(quad, size) >= TIGHT.area
+    && Math.min(...xs) <= TIGHT.gap * size.width && Math.max(...xs) >= (1 - TIGHT.gap) * size.width
+    && Math.min(...ys) <= TIGHT.gap * size.height && Math.max(...ys) >= (1 - TIGHT.gap) * size.height;
+}
+
+function wholeImage(like: Quad, size: Size): Quad {
+  const corners = fullImageQuad(size);
+  const turned = [0, 1, 2, 3].map((turn) => corners.map((_, i) => corners[(i + turn) % 4]) as Quad);
+  const spread = (quad: Quad) => quad.reduce((sum, p, i) => sum + dist(p, like[i]), 0);
+  return turned.reduce((best, quad) => spread(quad) < spread(best) ? quad : best);
+}
+
+/** A tight print becomes the whole image so that nothing is cut; otherwise quads inside a larger one (stickers, name plates) are dropped and tiny ones go last. */
+export function selectPrints<T extends BromideDetection>(found: T[], size: Size): T[] {
+  const tight = found.find((detection) => fillsFrame(detection.quad, size));
+  if (tight) return [{ ...tight, quad: wholeImage(tight.quad, size) }];
+  return found
+    .filter((detection) => !found.some((other) => nests(other.quad, detection.quad)))
+    .sort((a, b) => Number(isTinyPrint(a.quad, size)) - Number(isTinyPrint(b.quad, size)));
+}
+
+/** Used when the model found only tiny shapes: a much larger classical quad replaces what it contains, unless it holds several of them and is a tray or table. */
+export function withClassicalQuad(quads: Quad[], classical: Quad | null, size: Size): Quad[] {
+  if (!classical || !quads.every((quad) => isTinyPrint(quad, size))) return quads;
+  const largest = Math.max(0, ...quads.map(polygonArea));
+  const inside = quads.filter((quad) => nests(classical, quad));
+  if (inside.length < 2 && polygonArea(classical) >= CONTAINER_RATIO * largest) return [classical, ...quads.filter((quad) => !inside.includes(quad))];
+  return quads.some((quad) => nests(quad, classical) || nests(classical, quad) || quadOverlap(quad, classical) >= NMS_IOU) ? quads : [...quads, classical];
+}
+
+/** The Bromide around a stray shape: a sticker or a detail inside it that the Cheki path took for a print. */
+export function enclosingPrint(found: BromideDetection[], stray: Quad | null, size: Size) {
+  const center = stray && { x: stray.reduce((sum, p) => sum + p.x, 0) / 4, y: stray.reduce((sum, p) => sum + p.y, 0) / 4 };
+  return found.find(({ quad }) => !isTinyPrint(quad, size) && (!center || quadContains(quad, [center, center, center, center])));
+}
 
 export function decodeBromides(data: ModelOutput, box: Letterbox, size: Size): BromideDetection[] {
   const anchors = data.length / ROWS;
@@ -32,7 +80,7 @@ export function decodeBromides(data: ModelOutput, box: Letterbox, size: Size): B
     })) as Quad;
     if (isConvexQuad(quad) && kept.every((other) => quadOverlap(quad, other.quad) < NMS_IOU)) kept.push({ quad, confidence, bromide });
   }
-  return kept.filter((detection) => detection.bromide).map(({ quad, confidence }) => ({ quad, confidence }));
+  return selectPrints(kept, size).filter((detection) => detection.bromide).map(({ quad, confidence }) => ({ quad, confidence }));
 }
 
 function padded(source: RGBAImage, box: Letterbox) {

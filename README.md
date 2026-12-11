@@ -185,7 +185,7 @@ New viewers, previews and exports take a `SafeBase`; they must not use `photo.ou
 
 ### When the crop changes
 
-The censor belongs to the scene in the original photo, not to one crop. Every crop records where its pixels came from (`src/imaging/origin.ts`, `photo.geometry`). On rotate, new corners, Photo only or a format change, `src/censor/carry.ts` lifts the censor into original-photo space, lays it onto the new crop and holds the photo for review; areas that fall outside a crop are remembered and come back with a wider one. The review screen shows the moved areas and looks for faces that are still uncovered. If a censor can't be moved (for example one saved before this existed), the photo stays blocked until reviewed.
+The censor belongs to the scene in the original photo, not to one crop. Every crop records where its pixels came from (`src/imaging/origin.ts`, `photo.geometry`). On rotate, new corners, Photo only or a format change, `src/censor/carry.ts` lifts the censor into original-photo space, lays it onto the new crop and holds the photo for review; areas that fall outside a crop are remembered and come back with a wider one. When only the app's rendering changed (`PIPELINE_VERSION` in `src/types.ts`), saved photos re-render in the background and the censor moves without asking, unless the new render shows noticeably more of the scene. The review screen shows the moved areas and looks for faces that are still uncovered. If a censor can't be moved (for example one saved before this existed), the photo stays blocked until reviewed.
 
 A new image operation on the crop path must call `derive` from `origin.ts`; without it the crop has no geometry and censored photos are held for review.
 

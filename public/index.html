@@ -180,7 +180,7 @@
 
 <section id="review-view" class="screen viewer" aria-label="Photo" hidden>
   <header class="appbar">
-    <div class="appbar-start"><button type="button" id="done" class="btn btn-icon" aria-label="Back to Gallery"><svg class="icon"><use href="#i-back"/></svg></button></div>
+    <div class="appbar-start"><button type="button" id="done" class="btn btn-icon" aria-label="Back to Gallery"><svg class="icon"><use href="#i-back"/></svg></button><button type="button" id="history-menu" class="btn btn-icon" aria-label="Undo or revert" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg></button></div>
     <h2 id="counter" class="appbar-title"></h2>
     <div class="appbar-end"><button type="button" id="compare-viewer" class="btn btn-icon btn-toggle" aria-label="Show before" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg></button><button type="button" id="mode-save" class="btn btn-primary" aria-haspopup="dialog">Save</button></div>
   </header>
@@ -209,6 +209,10 @@
         <p id="skipped-message" role="status"></p>
         <button type="button" id="skipped-retry" class="btn btn-text">Retry</button>
         <button type="button" id="skipped-dismiss" class="btn btn-icon" aria-label="Dismiss"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div id="crop-check" class="status" hidden>
+        <p role="status">Edges filled. Check the crop.</p>
+        <button type="button" id="check-crop" class="btn btn-text">Check crop</button>
       </div>
       <div class="status viewer-history">
         <button type="button" id="undo" class="btn btn-text" aria-label="Undo last change" hidden>Undo</button>
@@ -378,6 +382,16 @@
       <button type="button" id="export-png" class="row"><span class="row-label">PNG<small>Lossless image</small></span><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg></button>
       <button type="button" id="export-foil-png" class="row"><span class="row-label">Reflection PNG<small>Still image</small></span><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg></button>
       <button type="button" id="export-original" class="row"><span class="row-label">Original<small>Unedited, uncensored</small></span><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg></button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="history-sheet" class="sheet" aria-labelledby="history-title">
+  <div class="sheet-body">
+    <header><h2 id="history-title">Undo or revert</h2><button type="button" class="btn btn-text" data-close>Close</button></header>
+    <div class="list">
+      <button type="button" id="history-undo" class="row"><span class="row-label">Undo last change</span><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg></button>
+      <button type="button" id="history-revert" class="row"><span class="row-label">Revert changes</span></button>
     </div>
   </div>
 </dialog>

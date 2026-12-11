@@ -5,6 +5,7 @@ import { safeImage } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, censorOf, Photo, photoState, Settings } from "../types";
 import { attachCompare } from "./compare";
+import { markCropChecked } from "./cropCheck";
 import { createCropScreen } from "./cropScreen";
 import { $, errorText, notify, urlFor } from "./dom";
 import { createEnhanceScreen } from "./enhanceScreen";
@@ -85,6 +86,7 @@ export function createEditor() {
     if (screen !== "review-view") return;
     review.render(photo);
     $("undo").hidden = $("cancel").hidden = !opened.history.length;
+    $("history-menu").hidden = !opened.history.length || !$("review-view").hasAttribute("data-notice");
   }
 
   function select(id: string) {
@@ -144,6 +146,7 @@ export function createEditor() {
         }
         const after = store.get(target.id);
         if (after && JSON.stringify(after.settings) !== JSON.stringify(before.settings)) target.history.push(before);
+        if (screen === "crop-view") store.update(target.id, markCropChecked);
         store.commit(target.id).then(render, (error) => notify(`Couldn't save to this device: ${errorText(error)}`));
       }
     };
@@ -246,7 +249,7 @@ export function createEditor() {
   $("previous").addEventListener("click", () => step(-1));
   $("next").addEventListener("click", () => step(1));
   $("mode-crop").addEventListener("click", () => nav.open(cropPage, "crop-done"));
-  $("set-corners").addEventListener("click", () => nav.open(cropPage, "crop-done"));
+  for (const id of ["set-corners", "check-crop"]) $(id).addEventListener("click", () => nav.open(cropPage, "crop-done"));
   $("mode-enhance").addEventListener("click", () => nav.open(enhancePage, "enhance-done"));
   $("mode-ink").addEventListener("click", openSignature);
   $("mode-censor").addEventListener("click", () => openCensor());
@@ -294,5 +297,10 @@ export function createEditor() {
   store.subscribe(render);
   queue.subscribe(render);
 
-  return { open };
+  const checkCrop = (id: string) => {
+    open(id);
+    if (opened?.id === id) nav.open(cropPage, "crop-done");
+  };
+
+  return { open, checkCrop };
 }

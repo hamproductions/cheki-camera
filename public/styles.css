@@ -214,9 +214,15 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .invisible { visibility: hidden; }
 #hero > .zoom-content { bottom: calc(var(--touch) + var(--space-5)); }
 #review-view .stage-overlay .status:not(.notice) { flex-wrap: nowrap; }
-#skipped { max-width: 100%; }
-#skipped p { flex: 1 1 0; min-width: 0; text-align: start; line-height: 1.25; }
-#review-view[data-skipped] .viewer-history { display: none; }
+#skipped, #crop-check { max-width: 100%; }
+#skipped p, #crop-check p { flex: 1 1 0; min-width: 0; text-align: start; line-height: 1.25; }
+#crop-check p { white-space: pre-line; }
+#review-view[data-notice] .viewer-history { display: none; }
+.photo-grid li { position: relative; container-type: inline-size; }
+.photo-grid li[data-notice] .photo { padding-bottom: calc(var(--touch) + var(--space-1)); }
+.photo-notice { position: absolute; inset: auto 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; height: var(--touch); padding: 0; border: 0; background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-xs); line-height: 1.25; }
+.photo-notice strong { color: var(--color-text); }
+@container (max-width: 99px) { .photo-notice span { display: none; } .photo-notice strong { font-size: 10px; } }
 .filmstrip .photo[data-review] .photo-label { display: none; }
 .details summary { cursor: pointer; }
 .details p { padding: 0 var(--space-4) var(--space-3); overflow-wrap: anywhere; color: var(--color-text-muted); font-size: var(--text-xs); user-select: text; }

@@ -1,4 +1,4 @@
-import { detectBromides } from "../imaging/bromideModel";
+import { detectBromides, isTinyPrint } from "../imaging/bromideModel";
 import { ChekiDetectionResult } from "../imaging/chekiModel";
 import { detectChekiQuads } from "../imaging/chekiVision";
 import { classifyItemType } from "../imaging/itemType";
@@ -33,7 +33,7 @@ export function createCardFinder(now = () => performance.now()) {
     if (mode || now() - classifiedAt < CLASSIFY_MS) return cards;
     classifiedAt = now();
     const found = await bromideCards(source);
-    bromide = !!found.length && (await classifyItemType(source, found[0].outer))?.type === "bromide";
+    bromide = !!found.length && !isTinyPrint(found[0].outer, source) && (await classifyItemType(source, found[0].outer))?.type === "bromide";
     return bromide ? found : cards;
   };
 

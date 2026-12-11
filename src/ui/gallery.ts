@@ -1,13 +1,14 @@
 import { exportZip } from "../exporting";
 import { store } from "../store";
 import { photoState } from "../types";
+import { needsCropCheck } from "./cropCheck";
 import { $, errorText, notify } from "./dom";
 import { nav, Page } from "./nav";
 import { setUpGalleryColumns } from "./galleryColumns";
 import { confirmDelete } from "./sheets";
 import { createPhotoList } from "./strip";
 
-export function createGallery(onOpen: (id: string) => void) {
+export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: string) => void) {
   let selected: Set<string> | null = null;
 
   const toggle = (id: string) => {
@@ -18,7 +19,25 @@ export function createGallery(onOpen: (id: string) => void) {
   const list = createPhotoList($("photos-grid"), (id) => selected ? toggle(id) : onOpen(id), (button, id) => {
     if (selected) button.setAttribute("aria-pressed", String(selected.has(id)));
     else button.removeAttribute("aria-pressed");
+    flagCrop(button.parentElement!, id);
   });
+
+  function flagCrop(item: HTMLElement, id: string) {
+    const photo = store.get(id);
+    const needed = !!photo && needsCropCheck(photo);
+    let notice = item.querySelector<HTMLButtonElement>(".photo-notice");
+    item.toggleAttribute("data-notice", needed);
+    if (!needed) return notice?.remove();
+    if (!notice) {
+      notice = document.createElement("button");
+      notice.type = "button";
+      notice.className = "photo-notice";
+      notice.innerHTML = "<span>Edges filled</span><strong>Check crop</strong>";
+      notice.addEventListener("click", () => onCheckCrop(id));
+      item.append(notice);
+    }
+    notice.classList.toggle("invisible", !!selected);
+  }
 
   const chosen = () => store.all().filter((photo) => selected?.has(photo.id));
 

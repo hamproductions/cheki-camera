@@ -9,7 +9,7 @@ import { RGBAImage, rotateQuarterTurns } from "./raster";
 import { nearestKind } from "./scan";
 import { FinishOptions, finishPrint, OUTPUT_QUALITY } from "./finishPrint";
 import { detectChekiPrint } from "./chekiAnalysis";
-import { detectBromides } from "./bromideModel";
+import { detectBromides, enclosingPrint, isTinyPrint, withClassicalQuad } from "./bromideModel";
 import { imageBoundsTurn } from "./chekiModel";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { filmShape } from "./filmShape";
@@ -83,7 +83,8 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
   if (opts?.mode && opts.mode !== "cheki") {
     const print = rectifyPhoto(source, quad, opts.mode);
     if (!print) throw new Error("Could not correct the selected corners");
-    return { print: opts.mode === "free" ? print : unsleeve(print, true), inner: null, photoOnly: false };
+    const keep = opts.mode === "free" || imageBoundsTurn(quad, source) !== null;
+    return { print: keep ? print : unsleeve(print, true), inner: null, photoOnly: false };
   }
   const kind = opts?.chekiType && opts.chekiType !== "auto" ? opts.chekiType : nearestKind(quad, source);
   const boundsTurn = imageBoundsTurn(quad, source);
@@ -102,7 +103,10 @@ export const AutoCropper = {
     try {
       const source = await decodeToRGBA(uri);
       const result = await AutoCropper.detectPrint(source, opts);
-      return result && opts?.mode !== "free" ? { ...result, itemType: await classifyItemType(source, result.quad) } : result;
+      if (!result || opts?.mode === "free") return result;
+      const stray = (opts?.mode ?? "cheki") === "cheki" && (!result.oriented || (!!result.quad && isTinyPrint(result.quad, source)));
+      const print = stray ? enclosingPrint(await detectBromides(source), result.quad, source) : undefined;
+      return { ...result, itemType: print ? { type: "bromide", confidence: print.confidence } : await classifyItemType(source, result.quad) };
     } catch (e) {
       rethrowModelError(e);
       console.warn("Print analysis failed", e);
@@ -118,8 +122,12 @@ export const AutoCropper = {
       if (opts?.mode === "bromide") {
         const found = await detectBromides(source);
         if (found.length) {
-          const quads = found.map(({ quad }) => quad);
-          return { status: "ok", confidence: found[0].confidence, quad: quads[0], candidates: quads, selectionCandidates: quads, kind: "unknown", oriented: true, imageSize: { width: source.width, height: source.height } };
+          const detected = found.map(({ quad }) => quad);
+          const quads = detected.every((quad) => isTinyPrint(quad, source))
+            ? withClassicalQuad(detected, detectPhotoQuad(await loadOpenCv(), source, opts.mode), source)
+            : detected;
+          const trusted = quads[0] === detected[0];
+          return { status: trusted ? "ok" : "low-confidence", confidence: trusted ? found[0].confidence : 0, quad: quads[0], candidates: quads, selectionCandidates: quads, kind: "unknown", oriented: true, imageSize: { width: source.width, height: source.height } };
         }
       }
       if (opts?.mode && opts.mode !== "cheki") {

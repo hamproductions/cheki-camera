@@ -34,6 +34,13 @@ export function confirmDelete(title: string, run: () => void) {
   nav.open(confirmPage);
 }
 
+const historyPage: Page = { sheet: sheet("history-sheet") };
+$("history-menu").addEventListener("click", () => nav.open(historyPage));
+for (const [row, control] of [["history-undo", "undo"], ["history-revert", "cancel"]]) $(row).addEventListener("click", async () => {
+  await nav.back();
+  $(control).click();
+});
+
 type Actions = { censor: () => void; corners: () => void; free: () => void };
 
 export function createSaveSheet(current: () => Photo | null, actions: Actions) {

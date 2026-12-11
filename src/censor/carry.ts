@@ -6,6 +6,7 @@ const SCENE_SIDE = 1536;
 const MASK_SIDE = 1280;
 const MARGIN = 0.005;
 const SAME_PLACE = 0.002;
+const NEW_AREA = 0.05;
 const SET = 8;
 
 type Alpha = { data: Uint8Array; width: number; height: number };
@@ -38,6 +39,43 @@ const node = (geometry: number[], i: number, j: number) => {
   const o = (j * GEOMETRY_GRID + i) * 2;
   return { x: geometry[o], y: geometry[o + 1], u: i / (GEOMETRY_GRID - 1), v: j / (GEOMETRY_GRID - 1) };
 };
+
+/** The crop's border in the original photo, clockwise. */
+function outline(geometry: number[]) {
+  const last = GEOMETRY_GRID - 1;
+  const steps = Array.from({ length: last }, (_, i) => i);
+  return [
+    ...steps.map((i) => node(geometry, i, 0)),
+    ...steps.map((j) => node(geometry, last, j)),
+    ...steps.map((i) => node(geometry, last - i, last)),
+    ...steps.map((j) => node(geometry, 0, last - j))
+  ];
+}
+
+type Spot = { x: number; y: number };
+
+function distanceOutside({ x, y }: Spot, polygon: Spot[]) {
+  let inside = false, nearest = Infinity;
+  polygon.forEach((a, i) => {
+    const b = polygon[(i + 1) % polygon.length];
+    if (a.y > y !== b.y > y && x < a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x)) inside = !inside;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    nearest = Math.min(nearest, Math.hypot(x - a.x - dx * t, y - a.y - dy * t));
+  });
+  return inside ? 0 : nearest;
+}
+
+/** Whether the new crop shows noticeably more of the scene than the old one, which nobody has checked for faces. */
+function revealsMore(from: number[], to: number[]) {
+  const before = outline(from);
+  const doubleArea = before.reduce((sum, a, i) => {
+    const b = before[(i + 1) % before.length];
+    return sum + a.x * b.y - b.x * a.y;
+  }, 0);
+  const reach = NEW_AREA * Math.sqrt(Math.abs(doubleArea) / 2);
+  return outline(to).some((spot) => distanceOutside(spot, before) > reach);
+}
 
 /** Writes a mask drawn on a crop onto the scene (the original photo). Inside the crop's footprint the new mask wins. */
 function paintScene(scene: Alpha, mask: Alpha, geometry: number[]) {
@@ -88,9 +126,10 @@ function project(scene: Alpha, geometry: number[], width: number, height: number
 }
 
 /**
- * Moves a photo's censor onto a new crop of the same original, so every censored part of the scene stays
- * censored, and holds the photo for review. When the censor can't be mapped it only asks for review,
- * which blocks the viewer and edited exports.
+ * Moves a photo's censor onto a new render of the same original, so every censored part of the scene stays
+ * censored. The photo is held for review, which blocks the viewer and edited exports, when the crop settings
+ * changed, when the new crop reveals more of the scene, or when the censor can't be mapped. A new pipeline
+ * version re-rendering the same crop settings carries the censor without asking.
  */
 export async function carryCensor(photo: Photo, result: ProcessResult, key: string): Promise<Partial<Photo>> {
   const censor = photo.censor;
@@ -98,9 +137,10 @@ export async function carryCensor(photo: Photo, result: ProcessResult, key: stri
   const geometry = result.geometry;
   const from = censor.geometry ?? (censorOf(photo) ? photo.geometry : undefined);
   if (!geometry || !result.output || !from) return { censorReview: true };
+  const cropEdited = !censorOf({ ...photo, renderedKey: key });
   if (sameGeometry(from, geometry)) {
     const { thumb: _, ...kept } = censor;
-    return censorOf({ ...photo, renderedKey: key }) ? {} : { censor: { ...kept, key, geometry } };
+    return cropEdited ? { censor: { ...kept, key, geometry } } : {};
   }
   const scene: Alpha = censor.scene ? await alphaOf(censor.scene) : { data: new Uint8Array(SCENE_SIDE * SCENE_SIDE), width: SCENE_SIDE, height: SCENE_SIDE };
   if (!censor.carried) paintScene(scene, await alphaOf(censor.mask), from);
@@ -110,6 +150,6 @@ export async function carryCensor(photo: Photo, result: ProcessResult, key: stri
   bitmap.close();
   return {
     censor: { mask: await canvasBlob(mask), style: censor.style, strength: censor.strength, key, geometry, scene: await canvasBlob(canvasOf(scene)), carried: true },
-    censorReview: true
+    ...((cropEdited || revealsMore(from, geometry)) && { censorReview: true })
   };
 }

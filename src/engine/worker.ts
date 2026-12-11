@@ -4,8 +4,10 @@ import { warmUpscale } from "../imaging/upscale";
 import { warmPose, warmType } from "../imaging/warm";
 import type { EngineRequest, EngineResponse } from "../types";
 import { ModelError } from "./errors";
+import { hasF16Gpu } from "./gpu";
 import { detectLive, processPhoto } from "./pipeline";
 import { endTrace, startTrace } from "./progress";
+import { loadSession } from "./runtime";
 import { findSignature } from "./signature";
 
 const send = (response: EngineResponse) => self.postMessage(response);
@@ -20,8 +22,10 @@ function enqueue<T>(task: () => Promise<T>) {
 
 let extras: Promise<void> | undefined;
 
+const prepareUpscale = async () => await hasF16Gpu().catch(() => false) ? warmUpscale() : loadSession("upscale");
+
 async function warmExtras() {
-  for (const step of [warmType, warmUpscale]) await enqueue(step);
+  for (const step of [warmType, prepareUpscale]) await enqueue<unknown>(step);
 }
 
 async function warm(id: number) {
