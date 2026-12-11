@@ -2,7 +2,7 @@ const icon = (name: string) => `<svg class="icon" aria-hidden="true"><use href="
 const tool = (action: string, name: string, label: string) => `<button type="button" class="tool" data-action="${action}">${icon(name)}<span>${label}</span></button>`;
 const choice = (group: string, value: string, label: string) => `<button type="button" data-${group}="${value}">${label}</button>`;
 const segment = (label: string, buttons: string, variant = "") => `<div class="field"><span class="field-label">${label}</span><div class="segmented ${variant}" role="group" aria-label="${label}">${buttons}</div></div>`;
-const slider = (name: string, label: string, range: string) => `<label class="slider-row"><span>${label}</span><input type="range" data-input="${name}" ${range}></label>`;
+const slider = (name: string, label: string, range: string) => `<label class="slider-row" data-row="${name}"><span>${label}</span><input type="range" data-input="${name}" ${range}></label>`;
 
 const TEMPLATE = `
 <header class="appbar">
@@ -27,8 +27,15 @@ const TEMPLATE = `
   </div>
   ${segment("Tool", choice("tool", "circle", "Circle") + choice("tool", "brush", "Brush") + choice("tool", "erase", "Erase"))}
   ${slider("radius", "Radius", 'min="1" max="100" step="0.5"')}
-  ${segment("Effect", choice("style", "blur", "Blur") + choice("style", "pixelate", "Pixelate") + choice("style", "mosaic", "Mosaic"), "segmented-secondary")}
+  ${segment("Effect", choice("style", "blur", "Blur") + choice("style", "pixelate", "Pixelate") + choice("style", "mosaic", "Mosaic") + choice("style", "emoji", "Emoji"), "segmented-secondary")}
   ${slider("strength", "Strength", 'min="0" max="100" step="1"')}
+  <div class="field" data-row="emoji" hidden>
+    <span class="field-label">Emoji</span>
+    <div class="emoji-picker">
+      <input type="text" class="emoji-input" data-input="emoji" aria-label="Type any emoji" placeholder="Other" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+      <div class="emoji-list" role="group" aria-label="Emoji"></div>
+    </div>
+  </div>
 </div>
 `;
 
@@ -44,6 +51,10 @@ export function createView(host: HTMLElement) {
     status: find<HTMLElement>('[role="status"]'),
     radius: find<HTMLInputElement>('[data-input="radius"]'),
     strength: find<HTMLInputElement>('[data-input="strength"]'),
+    strengthRow: find<HTMLElement>('[data-row="strength"]'),
+    emojiRow: find<HTMLElement>('[data-row="emoji"]'),
+    emojiInput: find<HTMLInputElement>('[data-input="emoji"]'),
+    emojiList: find<HTMLElement>(".emoji-list"),
     button: (action: string) => find<HTMLButtonElement>(`[data-action="${action}"]`),
     choices: (group: "tool" | "style") => Array.from(root.querySelectorAll<HTMLButtonElement>(`[data-${group}]`))
   };

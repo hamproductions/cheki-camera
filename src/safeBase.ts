@@ -20,7 +20,7 @@ const CACHE_LIMIT = 4;
 const SHIELD_MARGIN = 0.003;
 const cache = new Map<Blob, Entry>();
 
-const sameEdit = (a: Edit | null, b: Edit | null) => a?.mask === b?.mask && a?.style === b?.style && a?.strength === b?.strength;
+const sameEdit = (a: Edit | null, b: Edit | null) => a?.mask === b?.mask && a?.style === b?.style && a?.strength === b?.strength && a?.emoji === b?.emoji && a?.marks === b?.marks;
 
 /** The censored area, grown by a hair so that resampling cannot let an effect touch it. */
 async function shieldCanvas(mask: Blob, width: number, height: number) {

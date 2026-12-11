@@ -29,7 +29,7 @@ export function createResultPreview(host: HTMLElement) {
       const signature = signatureOf(photo);
       const censor = censorOf(photo);
       const surface = surfaceOf(photo);
-      const key = `${urlFor(photo.output)}|${signature && urlFor(signature)}|${JSON.stringify(surface)}|${censor ? `${urlFor(censor.mask)}:${censor.style}:${censor.strength}` : ""}`;
+      const key = `${urlFor(photo.output)}|${signature && urlFor(signature)}|${JSON.stringify(surface)}|${censor ? `${urlFor(censor.mask)}:${censor.style}:${censor.strength}:${censor.emoji ?? ""}` : ""}`;
       if (key === shown) return;
       reset();
       shown = key;

@@ -61,7 +61,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     const needsReview = censorNeedsReview(photo);
     const censor = censorOf(photo);
     $<HTMLButtonElement>("export-zip").disabled = !store.all().some((other) => photoState(other) === "ready");
-    const key = JSON.stringify([photo.id, photo.renderedKey, photo.output && urlFor(photo.output), censor && [urlFor(censor.mask), censor.style, censor.strength], ready, needsReview]);
+    const key = JSON.stringify([photo.id, photo.renderedKey, photo.output && urlFor(photo.output), censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview]);
     if (key === shown) return;
     shown = key;
     const preview = $<HTMLImageElement>("save-preview");

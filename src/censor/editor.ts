@@ -1,8 +1,10 @@
 import { canvasBlob, createCanvas, loadImage } from "../effects/canvas";
+import { firstEmoji } from "./emoji";
 import { detectFaces } from "./faces";
+import { emojiChoices, loadCensorPreferences, saveCensorPreferences, withRecent } from "./preferences";
 import { Circle, circles, circlesForFaces, createCircle, isCovered, isMaskEmpty, paintMask, Point, putCircle, Regions, removeCircle, restoreRegions, Stroke } from "./regions";
-import { clampStrength, drawMasked, effectLayer } from "./render";
-import type { CensorEdit, CensorStyle } from "./types";
+import { clampStrength, drawMasked, effectLayer, withEmoji } from "./render";
+import type { CensorEdit, CensorStyle, Mark } from "./types";
 import { createView } from "./view";
 
 export type CensorEditorOptions = {
@@ -50,7 +52,10 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
   let regions: Regions = initial?.regions && initial.regionSize ? restoreRegions(initial.regions, initial.regionSize, width, height) : { base: !!base, items: [] };
   const history: Regions[] = [];
   let tool: Tool = "circle";
-  let style: CensorStyle = initial?.style ?? "pixelate";
+  let preferences = loadCensorPreferences();
+  let style: CensorStyle = initial?.style ?? preferences.style ?? "pixelate";
+  let emoji = initial?.emoji ?? preferences.emoji;
+  const baseMarks = (initial?.regions ? initial.baseMarks : initial?.marks) ?? [];
   let strength = clampStrength(initial?.strength ?? 0.5);
   const radius = { circle: circles(regions)[0]?.r ?? long * 0.09, brush: long * 0.04 };
   let selected: number | null = null;
@@ -69,6 +74,10 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
 
   const say = (text: string) => { view.status.textContent = text; };
   const selection = () => circles(regions).find((circle) => circle.id === selected);
+  const marksOf = (): Mark[] => [
+    ...(regions.base ? baseMarks : []),
+    ...circles(regions).map((circle) => ({ x: circle.x / width, y: circle.y / height, r: circle.r / long }))
+  ];
   const cssPixel = () => width / (canvas.getBoundingClientRect().width || width);
 
   const draw = () => {
@@ -76,6 +85,7 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
     paintMask(mask.context, base, regions);
     context.drawImage(photo.canvas, 0, 0);
     drawMasked(context, effect, mask.canvas, scratch);
+    withEmoji(context, { style, emoji, marks: marksOf() });
     if (tool !== "circle") return;
     const unit = cssPixel();
     for (const circle of circles(regions)) {
@@ -98,6 +108,9 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
     for (const button of view.choices("style")) button.setAttribute("aria-pressed", String(button.dataset.style === style));
     const current = tool === "circle" ? selection()?.r ?? radius.circle : radius.brush;
     view.radius.value = String((current / long) * 100);
+    view.strengthRow.hidden = style === "emoji";
+    view.emojiRow.hidden = style !== "emoji";
+    for (const button of view.emojiList.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.emoji === emoji));
     view.button("find").disabled = finding;
     view.button("remove").disabled = tool !== "circle" || !selection();
     view.button("undo").disabled = !history.length;
@@ -107,6 +120,26 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
     view.button("remove-protection").hidden = !requireMask;
     view.button("remove-protection").disabled = saving || finding;
     redraw();
+  };
+
+  const renderEmojiChoices = () => {
+    view.emojiList.replaceChildren(...emojiChoices(preferences.recents).map((choice) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "emoji-choice";
+      button.dataset.emoji = choice;
+      button.textContent = choice;
+      button.addEventListener("click", () => pick(choice), listen);
+      return button;
+    }));
+  };
+
+  const pick = (choice: string) => {
+    emoji = choice;
+    preferences = { ...preferences, style, emoji, recents: withRecent(preferences.recents, choice) };
+    saveCensorPreferences(preferences);
+    renderEmojiChoices();
+    sync();
   };
 
   const remember = () => {
@@ -240,9 +273,20 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
 
   for (const button of view.choices("style")) button.addEventListener("click", () => {
     style = button.dataset.style as CensorStyle;
+    preferences = { ...preferences, style };
+    saveCensorPreferences(preferences);
     refreshEffect(0);
     sync();
   }, listen);
+  view.emojiInput.addEventListener("input", (event) => {
+    if ((event as InputEvent).isComposing) return;
+    const typed = firstEmoji(view.emojiInput.value);
+    if (typed) {
+      view.emojiInput.value = "";
+      pick(typed);
+    }
+  }, listen);
+  view.emojiInput.addEventListener("change", () => { view.emojiInput.value = ""; }, listen);
   for (const button of view.choices("tool")) button.addEventListener("click", () => {
     tool = button.dataset.tool as Tool;
     say(HINTS[tool]);
@@ -289,7 +333,7 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
       paintMask(mask.context, base, regions);
       const empty = isMaskEmpty(mask.context);
       if (requireMask && empty && !allowEmpty) throw new Error("Mark areas to hide, or choose Save without censor.");
-      await onSave(empty ? null : { mask: await canvasBlob(mask.canvas), style, strength, regions, regionSize: { width, height }, baseMask: regions.base ? baseMask : null });
+      await onSave(empty ? null : { mask: await canvasBlob(mask.canvas), style, strength, emoji, marks: marksOf(), baseMarks: regions.base ? baseMarks : undefined, regions, regionSize: { width, height }, baseMask: regions.base ? baseMask : null });
     } catch (error) {
       if (alive) say(`Couldn't save: ${errorText(error)}`);
     }
@@ -320,6 +364,7 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
     sync();
   }, listen);
 
+  renderEmojiChoices();
   const resize = new ResizeObserver(redraw);
   resize.observe(canvas);
 

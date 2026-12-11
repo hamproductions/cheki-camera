@@ -1,4 +1,5 @@
 import { canvasBlob, createCanvas, loadImage } from "../effects/canvas";
+import { drawMarks } from "./emoji";
 import { boxBlur, hexMosaic, pixelate } from "./pixels";
 import type { CensorEdit, CensorStyle } from "./types";
 
@@ -10,7 +11,9 @@ const MOSAIC_PER_CELL = 1.15;
 
 export const clampStrength = (strength: number) => Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 0.5;
 
-export function effectLayer(source: CanvasImageSource, width: number, height: number, style: CensorStyle, strength: number) {
+export function effectLayer(source: CanvasImageSource, width: number, height: number, requested: CensorStyle, requestedStrength: number) {
+  const style = requested === "emoji" ? "pixelate" : requested;
+  const strength = requested === "emoji" ? 1 : requestedStrength;
   const cell = Math.max(width, height) * (MIN_CELL + (MAX_CELL - MIN_CELL) * clampStrength(strength));
   const radius = cell * BLUR_PER_CELL;
   const scale = style === "blur" ? Math.min(1, BLUR_WORK_RADIUS / radius) : 1;
@@ -40,12 +43,18 @@ export function drawMasked(target: CanvasRenderingContext2D, effect: CanvasImage
   target.drawImage(scratch.canvas, 0, 0);
 }
 
-export async function renderCensoredImage(imageUrl: string, { mask, style, strength }: CensorEdit): Promise<Blob> {
+export const withEmoji = (context: CanvasRenderingContext2D, { style, emoji, marks }: Pick<CensorEdit, "style" | "emoji" | "marks">) => {
+  if (style === "emoji" && emoji && marks?.length) drawMarks(context, emoji, marks, context.canvas.width, context.canvas.height);
+};
+
+export async function renderCensoredImage(imageUrl: string, edit: CensorEdit): Promise<Blob> {
+  const { mask, style, strength } = edit;
   const [image, bitmap] = await Promise.all([loadImage(imageUrl), createImageBitmap(mask)]);
   const output = createCanvas(image.naturalWidth, image.naturalHeight);
   const { width, height } = output.canvas;
   output.context.drawImage(image, 0, 0);
   drawMasked(output.context, effectLayer(image, width, height, style, strength), bitmap, createCanvas(width, height));
+  withEmoji(output.context, edit);
   bitmap.close();
   return canvasBlob(output.canvas);
 }

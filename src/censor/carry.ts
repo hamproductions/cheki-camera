@@ -1,6 +1,7 @@
 import { canvasBlob, createCanvas } from "../effects/canvas";
 import { GEOMETRY_GRID } from "../imaging/origin";
 import { censorOf, Photo, ProcessResult } from "../types";
+import { carryMarks } from "./marks";
 
 const SCENE_SIDE = 1536;
 const MASK_SIDE = 1280;
@@ -143,13 +144,15 @@ export async function carryCensor(photo: Photo, result: ProcessResult, key: stri
     return cropEdited ? { censor: { ...kept, key, geometry } } : {};
   }
   const scene: Alpha = censor.scene ? await alphaOf(censor.scene) : { data: new Uint8Array(SCENE_SIDE * SCENE_SIDE), width: SCENE_SIDE, height: SCENE_SIDE };
-  if (!censor.carried) paintScene(scene, await alphaOf(censor.mask), from);
+  const old = await alphaOf(censor.mask);
+  if (!censor.carried) paintScene(scene, old, from);
   const bitmap = await createImageBitmap(result.output);
   const scale = Math.min(1, MASK_SIDE / Math.max(bitmap.width, bitmap.height));
   const mask = project(scene, geometry, Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
   bitmap.close();
+  const marks = censor.marks && carryMarks(censor.marks, from, geometry, old, mask);
   return {
-    censor: { mask: await canvasBlob(mask), style: censor.style, strength: censor.strength, key, geometry, scene: await canvasBlob(canvasOf(scene)), carried: true },
+    censor: { mask: await canvasBlob(mask), style: censor.style, strength: censor.strength, emoji: censor.emoji, marks, key, geometry, scene: await canvasBlob(canvasOf(scene)), carried: true },
     ...((cropEdited || revealsMore(from, geometry)) && { censorReview: true })
   };
 }

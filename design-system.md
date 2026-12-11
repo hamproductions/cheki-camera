@@ -50,6 +50,7 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 | Segmented control | `.segmented` | 4px inset track, no gap, equal segments with 8px side padding, 1px divider between unselected neighbours, selected pill radius = track radius minus inset. `aria-pressed` marks the choice. `fitSegments()` measures labels: `.segmented-tight` drops to 13px, then `.segmented-loose` sizes segments to their text. |
 | Secondary segmented | `.segmented.segmented-secondary` | A dependent choice (Size under Print type, Effect under Tool): darker track, ringed selection. |
 | Field | `.field`, `.field-label` | 64px muted label plus a control. Use whenever two segmented controls share a panel. Under 360px the label sits above (hidden visually in Censor to save height). |
+| Emoji picker | `.emoji-picker`, `.emoji-input`, `.emoji-choice` | Censor, Emoji effect only (replaces the Strength row): a 64px text field that takes any one emoji, then a horizontally scrolling row of 44px emoji buttons, last used first (max 8) followed by the default set. `aria-pressed` marks the choice. The last effect and emoji are remembered and open the next censor. |
 | Switch | `.switch[role="switch"]` | On/off settings with `aria-checked`. Outlined track when off. |
 | List | `.list-title`, `.list`, `.row`, `.row-label`, `.row-value`, `.row-check` | Settings, sheet menus, switch rows. A row shows a label plus a value, check, chevron or switch. |
 | Slider row | `.slider-row` | Same 64px label column as `.field`. |
