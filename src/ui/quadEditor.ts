@@ -11,6 +11,7 @@ const HIT_RADIUS = 24;
 const KEY_STEP = 0.004;
 const LOUPE_ZOOM = 2.5;
 const LOUPE_CENTER = 53;
+const TOUCH_GAIN = 0.45;
 
 type Multi = { prints: Quad[]; selected: (print: Quad) => boolean; toggle: (print: Quad) => void };
 type View = { url: string; size: Size; quad: Quad; candidates: Quad[]; multi?: Multi };
@@ -31,6 +32,14 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
   let dragging: number | null = null;
   let picked: Quad | null = null;
   let keyboard = false;
+  let drag: { pointer: number; origin: Point; corner: Point; gain: number } | null = null;
+  let pending: Point | null = null;
+  let frame = 0;
+
+  image.draggable = false;
+  for (const type of ["contextmenu", "dragstart", "selectstart"]) {
+    $("corners-stage").addEventListener(type, (event) => event.preventDefault());
+  }
 
   const outlines = createPrintOutlines($<SVGGElement>("quad-prints"), (print) => view?.multi?.toggle(print));
 
@@ -102,6 +111,12 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
     const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix);
     return { x, y };
   };
+  const flush = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (pending && dragging !== null) move(dragging, pending);
+    pending = null;
+  };
   const commit = () => {
     loupe.hidden = true;
     if (!view || !quad || JSON.stringify(quad) === JSON.stringify(view.quad)) return;
@@ -126,14 +141,19 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
     }
     event.preventDefault();
     dragging = Number(index);
+    drag = { pointer: event.pointerId, origin: local(event), corner: { ...quad![dragging] }, gain: event.pointerType === "touch" ? TOUCH_GAIN : 1 };
     overlay.setPointerCapture(event.pointerId);
     magnify(dragging);
   });
   overlay.addEventListener("pointermove", (event) => {
-    if (dragging !== null) move(dragging, local(event));
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const point = local(event);
+    pending = { x: drag.corner.x + (point.x - drag.origin.x) * drag.gain, y: drag.corner.y + (point.y - drag.origin.y) * drag.gain };
+    if (!frame) frame = requestAnimationFrame(flush);
   });
   for (const type of ["pointerup", "pointercancel"] as const) {
-    overlay.addEventListener(type, () => {
+    overlay.addEventListener(type, (event) => {
+      if (drag && event.pointerId !== drag.pointer) return;
       if (picked && type === "pointerup") {
         quad = picked;
         draw();
@@ -141,6 +161,8 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
       }
       picked = null;
       if (dragging === null) return;
+      flush();
+      drag = null;
       dragging = null;
       commit();
     });
@@ -148,6 +170,10 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
   overlay.addEventListener("zoomtakeover", () => {
     picked = null;
     if (dragging === null || !view) return;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    pending = null;
+    drag = null;
     dragging = null;
     quad = view.quad;
     loupe.hidden = true;

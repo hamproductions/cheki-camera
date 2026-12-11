@@ -276,6 +276,8 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 
 #corners-stage { position: relative; width: 100%; height: 100%; }
 #source-image, #quad-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#source-image { pointer-events: none; -webkit-user-drag: none; }
+#corners-stage, #corners-stage * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #quad-overlay { overflow: visible; }
 .shade { fill: rgb(0 0 0 / .5); fill-rule: evenodd; pointer-events: none; }
 #quad-candidates polygon { fill: transparent; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; cursor: pointer; }
