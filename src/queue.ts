@@ -3,7 +3,7 @@ import { CANCELLED } from "./engine/background";
 import { engine } from "./engine/client";
 import type { Quad } from "./imaging/geometry";
 import { store } from "./store";
-import { DEFAULT_SETTINGS, Format, Photo, photoState, ProcessResult, renderKey, Stage, StageProgress, Timings } from "./types";
+import { DEFAULT_SETTINGS, Format, Photo, photoState, ProcessResult, renderKey, signatureKey, signatureOf, Stage, StageProgress, Timings } from "./types";
 import { failureMessage } from "./ui/modelCheck";
 import { nav } from "./ui/nav";
 
@@ -70,8 +70,9 @@ async function upscaleWhenIdle() {
     if (!mayUpscale()) engine.cancelBackground();
     return;
   }
-  const photo = mayUpscale() && store.all().find((candidate) => candidate.upscaleDue && photoState(candidate) === "ready");
-  if (!photo) return;
+  if (!mayUpscale()) return;
+  const photo = store.all().find((candidate) => candidate.upscaleDue && photoState(candidate) === "ready");
+  if (!photo) return inkBacklog();
   upscaling = true;
   try {
     await processOne(photo, () => {}, true);
@@ -111,10 +112,39 @@ async function processOne({ id, original, settings, formatChosen, analyses }: Ph
     timings = { ...result.timings, save: performance.now() - saving };
     report({ stage: "save", fraction: 1 });
     console.info("[timing]", JSON.stringify(timings, (_, value) => typeof value === "number" ? Math.round(value) : value));
+    if (!background) void findInk(id);
   } catch (error) {
     console.warn("Could not save the processed photo", error);
     await store.fail(id, "Couldn't save to this device. Free some storage, then retry.");
   }
+}
+
+const needsInk = (photo: Photo | undefined): photo is Photo & { output: Blob } =>
+  !!photo?.output && photoState(photo) === "ready" && photo.settings.format === "cheki" && photo.inkChecked !== signatureKey(photo.settings) && !signatureOf(photo);
+
+let inking = false;
+
+async function inkBacklog() {
+  const photo = !inking && store.all().find(needsInk);
+  if (!photo) return;
+  inking = true;
+  try {
+    await findInk(photo.id);
+  } finally {
+    inking = false;
+  }
+}
+
+async function findInk(id: string) {
+  const photo = store.get(id);
+  if (!needsInk(photo)) return;
+  const found = await engine.signature(photo.output).catch((error) => {
+    console.warn("Ink detection failed", error);
+    return null;
+  });
+  await store.update(id, (current) => current.renderedKey !== photo.renderedKey || !needsInk(current)
+    ? {}
+    : { inkChecked: signatureKey(current.settings), ...(found && { signature: { key: current.renderedKey, blob: found.blob } }) });
 }
 
 async function thumbnail(blob: Blob) {

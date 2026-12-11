@@ -58,6 +58,7 @@ export type Photo = {
   } | null;
   geometry?: number[];
   signature: { key: string; blob: Blob } | null;
+  inkChecked?: string;
   renderedKey: string;
   error: string;
   skipped?: OptionalStep[];
