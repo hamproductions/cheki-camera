@@ -4,10 +4,10 @@ export type GradientStops = [offset: number, color: string][];
 export const REST_LIGHT: FoilLight = { x: 0.32, y: 0.28 };
 
 export const GLOSS_STOPS: GradientStops = [
-  [0, "rgba(255,255,255,0.34)"],
-  [0.09, "rgba(255,255,255,0.2)"],
-  [0.24, "rgba(255,255,255,0.05)"],
-  [0.4, "rgba(255,255,255,0)"]
+  [0, "rgba(255,255,255,0.85)"],
+  [0.04, "rgba(255,255,255,0.6)"],
+  [0.12, "rgba(255,255,255,0.2)"],
+  [0.28, "rgba(255,255,255,0)"]
 ];
 
 export const SPECULAR_STOPS: GradientStops = [
