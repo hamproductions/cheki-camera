@@ -112,7 +112,9 @@ progress::-moz-progress-bar { background: var(--color-text); }
 .broken { position: absolute; inset: 0; }
 body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { display: none; }
 .license-text { margin: 0; padding: var(--space-4); overflow-wrap: anywhere; white-space: pre-wrap; color: var(--color-text-muted); font: var(--text-xs) / 1.5 var(--font); user-select: text; }
-.compare-image { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; object-fit: contain; background: var(--color-bg); -webkit-touch-callout: none; }
+.compare-image { position: absolute; inset: 0; z-index: 2; display: block; width: 100%; height: 100%; object-fit: contain; -webkit-touch-callout: none; }
+.zoom-content > .compare-image { background: var(--color-bg); }
+.foil-card > .compare-image { object-fit: fill; }
 .compare-tag { position: absolute; top: var(--space-2); left: var(--space-2); z-index: 3; padding: var(--space-1) var(--space-3); border-radius: var(--radius-full); background: var(--color-scrim); font-size: var(--text-xs); font-weight: 700; pointer-events: none; }
 .toast { position: fixed; inset: calc(var(--bar) + var(--space-2) + var(--safe-top)) var(--space-3) auto; width: auto; max-width: 440px; height: fit-content; margin: 0 auto; padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-md); background: var(--color-text); color: var(--color-bg); font-size: var(--text-sm); pointer-events: none; }
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); height: 100%; padding: var(--space-6); text-align: center; }
@@ -196,7 +198,20 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .actionbar { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); flex-shrink: 0; padding: var(--space-3) var(--space-4) calc(var(--space-3) + var(--safe-bottom)); border-top: 1px solid var(--color-surface-2); background: var(--color-surface); }
 
 .stage { position: relative; flex: 1; min-height: 0; }
-.viewer-history { flex-shrink: 0; }
+.stage-overlay { position: absolute; inset: auto var(--space-4) var(--space-2); z-index: 3; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); pointer-events: none; }
+.stage-overlay > .status { padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--color-scrim); color: var(--color-text); }
+.stage-overlay > .status p { padding-block: var(--space-1); }
+.stage-overlay > .progress { width: min(100%, 320px); border-radius: var(--radius-md); background: var(--color-surface-2); }
+.stage-overlay > .pair { width: min(100%, 420px); }
+.stage-overlay > .notice { position: static; max-height: 40dvh; }
+.stage-overlay button, .stage-overlay > .notice { pointer-events: auto; }
+.stage-banner { position: absolute; inset: var(--space-2) var(--space-4) auto; z-index: 2; max-width: 320px; margin-inline: auto; border-radius: var(--radius-md); background: var(--color-scrim); pointer-events: none; }
+.overlay-anchor { position: relative; z-index: 2; height: 0; }
+.stage[aria-busy="true"] .zoom { opacity: .6; }
+.status-reserved.status { display: flex; flex-wrap: nowrap; height: 36px; overflow: hidden; line-height: 18px; }
+.invisible { visibility: hidden; }
+.offline-row { position: relative; height: 64px; overflow: hidden; }
+#offline-download { position: absolute; inset: auto var(--space-4) var(--space-1); display: flex; }
 .filmstrip-row { touch-action: pan-x; display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; padding: var(--space-1) var(--space-2); }
 .filmstrip { touch-action: pan-x; display: flex; flex: 1; gap: var(--space-2); min-width: 0; overflow-x: auto; padding: var(--space-1); scrollbar-width: none; }
 .filmstrip li { flex-shrink: 0; }
@@ -213,7 +228,7 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .panel { grid-area: panel; display: flex; flex-direction: column; gap: var(--space-2); max-height: 54dvh; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) var(--space-4) calc(var(--space-2) + var(--safe-bottom)); }
 .panel > * { flex-shrink: 0; }
 .panel .list { margin: 0; }
-.editor .zoom-content.roomy { inset: var(--space-5); }
+.editor .zoom-content.roomy { inset: var(--space-5) var(--space-5) calc(var(--touch) + var(--space-5)); }
 
 #corners-stage { position: relative; width: 100%; height: 100%; }
 #source-image, #quad-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

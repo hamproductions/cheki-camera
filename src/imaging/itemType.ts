@@ -3,7 +3,7 @@ import { runChekiModel } from "./chekiRuntime";
 import { warpCard } from "./chekiVision";
 import { Quad, quadSides } from "./geometry";
 import { RGBAImage } from "./raster";
-import { rethrowModelError } from "../engine/errors";
+import { ModelError, skipStep } from "../engine/errors";
 
 export const ITEM_TYPE_CLASSES = ["cheki_pin", "cheki_2shot", "bromide"] as const;
 export type DetectedItemType = { type: (typeof ITEM_TYPE_CLASSES)[number]; confidence: number };
@@ -52,8 +52,8 @@ export async function classifyItemType(source: RGBAImage, quad: Quad | null): Pr
     const best = exp.indexOf(Math.max(...exp));
     return { type: ITEM_TYPE_CLASSES[best], confidence: exp[best] / total };
   } catch (e) {
-    rethrowModelError(e);
-    console.warn("Item type classification failed", e);
+    if (e instanceof ModelError) skipStep("type", e);
+    else console.warn("Item type classification failed", e);
     return null;
   }
 }

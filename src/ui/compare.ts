@@ -5,29 +5,40 @@ const HOLD_MS = 400;
 const MOVE_SLOP = 8;
 const KEY = "\\";
 
-export function attachCompare(button: HTMLButtonElement, surface: HTMLElement, source: () => Blob | null | undefined, { longPress = false } = {}) {
+type Options = { longPress?: boolean; frame?: () => Element | null | undefined };
+
+export function attachCompare(button: HTMLButtonElement, surface: HTMLElement, before: () => Blob | null | undefined, { longPress = false, frame }: Options = {}) {
   const image = new Image();
   const tag = document.createElement("span");
+  const content = surface.firstElementChild!;
   image.className = "compare-image";
-  image.alt = "Original photo";
+  image.alt = "Before";
   tag.className = "compare-tag";
-  tag.textContent = "Original";
   image.hidden = tag.hidden = true;
-  surface.firstElementChild!.append(image);
+  content.append(image);
   surface.append(tag);
 
   const abort = new AbortController();
   const listen = { signal: abort.signal };
   let sticky = false;
   let held = false;
+  let used = false;
   let pressedAt = 0;
   let timer = 0;
   let from = { x: 0, y: 0 };
 
   const apply = () => {
-    const blob = sticky || held ? source() : null;
-    if (blob && image.getAttribute("src") !== urlFor(blob)) image.src = urlFor(blob);
-    image.hidden = tag.hidden = !blob;
+    const blob = sticky || held ? before() : null;
+    if (blob) {
+      const target = frame?.() ?? content;
+      if (image.parentElement !== target) target.append(image);
+      if (image.getAttribute("src") !== urlFor(blob)) image.src = urlFor(blob);
+      used = true;
+    }
+    image.hidden = !blob;
+    tag.hidden = !used;
+    const label = blob ? "Before" : "After";
+    if (tag.textContent !== label) tag.textContent = label;
     button.setAttribute("aria-pressed", String(!!blob));
   };
   const hold = (value: boolean) => {
@@ -78,12 +89,22 @@ export function attachCompare(button: HTMLButtonElement, surface: HTMLElement, s
   }, listen);
   document.addEventListener("keyup", (event) => { if (event.key === KEY && held) hold(false); }, listen);
 
+  const remount = new MutationObserver(() => {
+    const target = frame?.();
+    if ((sticky || held) && target && image.parentElement !== target) apply();
+  });
+  remount.observe(surface, { childList: true, subtree: true });
+
   return {
+    refresh: () => { if (sticky || held) apply(); },
     reset: () => {
       clearTimeout(timer);
-      sticky = held = false;
+      sticky = held = used = false;
       apply();
     },
-    destroy: () => abort.abort()
+    destroy: () => {
+      abort.abort();
+      remount.disconnect();
+    }
   };
 }

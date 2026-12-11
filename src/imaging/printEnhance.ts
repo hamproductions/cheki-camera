@@ -1,4 +1,6 @@
+import { frameSample, InkAt } from "./frameColor";
 import { Rect } from "./innerPhoto";
+import { colorStrength, photoNeutrals, scaleColor } from "./photoNeutral";
 import { RGBAImage } from "./raster";
 
 export type GainGrid = { cols: number; rows: number; data: Float32Array };
@@ -6,8 +8,9 @@ export type GainGrid = { cols: number; rows: number; data: Float32Array };
 export const DENOISE = { diameter: 5, sigmaColor: 30, sigmaSpace: 3 };
 export const SHARPEN = { sigma: 2, amount: 0.25 };
 
-const GRID = 17;
-const SAMPLE_SIDE = 240;
+const GRID = 129;
+const PEAK_GRID = 17;
+const FEATHER = 0.04;
 const TARGET = 0.86;
 const MIN_GAIN = 0.8;
 const MAX_GAIN = 2.5;
@@ -26,24 +29,16 @@ const percentile = (values: number[], p: number) => {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
 };
 
-function frameSamples(print: RGBAImage, photo: Rect): Samples {
-  const { width: w, height: h, data } = print;
-  const step = Math.max(1, Math.round(Math.max(w, h) / SAMPLE_SIDE));
-  const inset = Math.round(Math.max(w, h) * 0.012);
+function frameSamples(print: RGBAImage, photo: Rect, isInk?: InkAt): Samples {
   const s: Samples = { x: [], y: [], r: [], g: [], b: [], lum: [] };
-  for (let y = inset; y < h - inset; y += step) {
-    for (let x = inset; x < w - inset; x += step) {
-      const inPhoto = x > photo.x - inset && x < photo.x + photo.w + inset && y > photo.y - inset && y < photo.y + photo.h + inset;
-      if (inPhoto) continue;
-      const o = (y * w + x) * 4;
-      const r = LINEAR[data[o]], g = LINEAR[data[o + 1]], b = LINEAR[data[o + 2]];
-      s.x.push(x / w);
-      s.y.push(y / h);
-      s.r.push(r);
-      s.g.push(g);
-      s.b.push(b);
-      s.lum.push((r + g + b) / 3);
-    }
+  for (const { x, y, rgb } of frameSample(print, photo, isInk).paper) {
+    const [r, g, b] = rgb.map((value) => LINEAR[value]);
+    s.x.push(x);
+    s.y.push(y);
+    s.r.push(r);
+    s.g.push(g);
+    s.b.push(b);
+    s.lum.push((r + g + b) / 3);
   }
   return s;
 }
@@ -80,9 +75,9 @@ function fitBilinear(s: Samples, values: number[], keep: boolean[]): number[] | 
 
 const evaluate = (k: number[], x: number, y: number) => k[0] + k[1] * x + k[2] * y + k[3] * x * y;
 
-export function frameGainGrid(print: RGBAImage, photo: Rect | null): GainGrid | null {
+export function frameGainGrid(print: RGBAImage, photo: Rect | null, isInk?: InkAt): GainGrid | null {
   if (!photo) return null;
-  const s = frameSamples(print, photo);
+  const s = frameSamples(print, photo, isInk);
   if (s.lum.length < MIN_SAMPLES) return null;
   const ratio = (c: number[], i: number) => c[i] / Math.max(s.lum[i], 1e-4);
   const ref = [s.r, s.g, s.b].map((c) => percentile(c.map((_, i) => ratio(c, i)), 0.5));
@@ -105,17 +100,57 @@ export function frameGainGrid(print: RGBAImage, photo: Rect | null): GainGrid | 
   const fits = [s.r, s.g, s.b].map((c) => fitBilinear(s, c, keep));
   if (fits.some((f) => !f)) return null;
   const [fr, fg, fb] = fits as number[][];
-  const fields = new Float32Array(GRID * GRID * 3);
+  const observed = [s.r, s.g, s.b].map((c) => {
+    const ratios = c.map((_, i) => ratio(c, i)).filter((_, i) => keep[i]);
+    return [percentile(ratios, 0.02), percentile(ratios, 0.98)];
+  });
+  const fieldAt = (x: number, y: number) => {
+    const raw = [fr, fg, fb].map((k) => Math.max(evaluate(k, x, y), 1e-3));
+    const brightness = (raw[0] + raw[1] + raw[2]) / 3;
+    return raw.map((f, c) => brightness * Math.min(observed[c][1], Math.max(observed[c][0], f / brightness)));
+  };
   let peak = [0, 0, 0];
-  for (let gy = 0; gy < GRID; gy++) {
-    for (let gx = 0; gx < GRID; gx++) {
-      const x = gx / (GRID - 1), y = gy / (GRID - 1);
-      const field = [fr, fg, fb].map((k) => Math.max(evaluate(k, x, y), 1e-3));
-      field.forEach((f, c) => { fields[(gy * GRID + gx) * 3 + c] = f; });
+  for (let gy = 0; gy < PEAK_GRID; gy++) {
+    for (let gx = 0; gx < PEAK_GRID; gx++) {
+      const field = fieldAt(gx / (PEAK_GRID - 1), gy / (PEAK_GRID - 1));
       peak = peak.map((p, c) => Math.max(p, field[c]));
     }
   }
   const level = Math.max(TARGET, (peak[0] + peak[1] + peak[2]) / 3);
-  const data = fields.map((f) => Math.min(MAX_GAIN, Math.max(MIN_GAIN, level / f)) ** (1 / 2.2));
-  return { cols: GRID, rows: GRID, data };
+  const gainsAt = (x: number, y: number) => {
+    const gains = fieldAt(x, y).map((f) => level / f);
+    const scale = Math.min(1, MAX_GAIN / Math.max(...gains));
+    return gains.map((gain) => Math.max(MIN_GAIN, gain * scale) ** (1 / 2.2));
+  };
+  return { cols: GRID, rows: GRID, data: blendedGains(print, photo, smoothed(gainsAt)) };
+}
+
+/** Samples on a coarse grid and interpolates, so the limits above leave no visible edges. */
+function smoothed(gainsAt: (x: number, y: number) => number[]) {
+  const last = PEAK_GRID - 1;
+  const grid = Array.from({ length: PEAK_GRID * PEAK_GRID }, (_, i) => gainsAt(i % PEAK_GRID / last, Math.floor(i / PEAK_GRID) / last));
+  return (x: number, y: number) => {
+    const gx = Math.max(0, Math.min(last, x * last)), gy = Math.max(0, Math.min(last, y * last));
+    const x0 = Math.min(last - 1, Math.floor(gx)), y0 = Math.min(last - 1, Math.floor(gy)), fx = gx - x0, fy = gy - y0;
+    const at = (dx: number, dy: number, c: number) => grid[(y0 + dy) * PEAK_GRID + x0 + dx][c];
+    return [0, 1, 2].map((c) => (at(0, 0, c) * (1 - fx) + at(1, 0, c) * fx) * (1 - fy) + (at(0, 1, c) * (1 - fx) + at(1, 1, c) * fx) * fy);
+  };
+}
+
+/** Full correction on the frame, fading inside the photo window to what the photo's own neutrals allow. */
+function blendedGains(print: RGBAImage, photo: Rect, frameAt: (x: number, y: number) => number[]) {
+  const { width, height } = print;
+  const feather = Math.max(width, height) * FEATHER;
+  const strength = colorStrength(photoNeutrals(print, photo, feather), frameAt);
+  const data = new Float32Array(GRID * GRID * 3);
+  for (let gy = 0; gy < GRID; gy++) {
+    for (let gx = 0; gx < GRID; gx++) {
+      const x = (gx + 0.5) / GRID, y = (gy + 0.5) / GRID;
+      const depth = Math.min(x * width - photo.x, photo.x + photo.w - x * width, y * height - photo.y, photo.y + photo.h - y * height);
+      const t = Math.max(0, Math.min(1, depth / feather)), weight = t * t * (3 - 2 * t);
+      const frame = frameAt(x, y), inside = weight ? scaleColor(frame, strength) : frame;
+      frame.forEach((gain, c) => { data[(gy * GRID + gx) * 3 + c] = gain + (inside[c] - gain) * weight; });
+    }
+  }
+  return data;
 }

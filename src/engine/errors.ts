@@ -13,3 +13,19 @@ export const modelError = (reason: ModelFault["reason"], file: string, cause: un
 export function rethrowModelError(error: unknown) {
   if (error instanceof ModelError) throw error;
 }
+
+export type OptionalStep = "upscale" | "type";
+
+const skipped = new Set<OptionalStep>();
+
+export function skipStep(step: OptionalStep, error: unknown) {
+  if (!(error instanceof ModelError)) throw error;
+  console.warn(`Skipped the optional ${step} step`, error);
+  skipped.add(step);
+}
+
+export const takeSkipped = () => {
+  const steps = [...skipped];
+  skipped.clear();
+  return steps;
+};

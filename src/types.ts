@@ -1,5 +1,6 @@
 import type { CensorEdit } from "./censor/types";
-import type { ModelFault } from "./engine/errors";
+import type { FrameCall } from "./imaging/frameDecision";
+import type { ModelFault, OptionalStep } from "./engine/errors";
 import type { ChekiTypeSetting } from "./imaging/cropState";
 import type { Quad } from "./imaging/geometry";
 import type { Rect } from "./imaging/innerPhoto";
@@ -27,6 +28,7 @@ export type Analysis = {
   selectionCandidates?: Quad[];
   kind: PrintKind;
   oriented: boolean;
+  confidence?: number;
   itemType: string | null;
   imageSize: Size;
 };
@@ -43,11 +45,13 @@ export type Photo = {
   plain: Blob | null;
   output: Blob | null;
   photoWindow?: Rect | null;
+  frame?: FrameCall | null;
   censorReview?: boolean;
   censor?: CensorEdit & { key: string; thumb?: { key: string; blob: Blob } } | null;
   signature: { key: string; blob: Blob } | null;
   renderedKey: string;
   error: string;
+  skipped?: OptionalStep[];
 };
 
 export type Stage = "load" | "decode" | "detect" | "crop" | "upscale" | "denoise" | "balance" | "sharpen" | "beauty" | "encode" | "save";
@@ -56,7 +60,7 @@ export type StageProgress = { stage: Stage; fraction: number; download?: Downloa
 export type Timings = Partial<Record<Stage, number>>;
 
 export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis> };
-export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; timings: Timings };
+export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; skipped: OptionalStep[]; timings: Timings };
 export type LiveResult = { quad: Quad | null; prints?: Quad[]; imageSize: Size; ms: number };
 
 export type SignatureLayer = { blob: Blob; width: number; height: number; coverage: number };
@@ -76,7 +80,9 @@ export const DEFAULT_SETTINGS: Settings = { format: "cheki", chekiType: "auto", 
 
 export const analysisKey = ({ format, chekiType }: Settings) => format === "cheki" ? `cheki:${chekiType}` : format;
 
-export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2 });
+const PIPELINE_VERSION = 3;
+
+export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2, pipeline: PIPELINE_VERSION });
 
 export const signatureKey = ({ format, chekiType, quad, turns, photoOnly }: Settings) => JSON.stringify([format, chekiType, quad, turns, photoOnly]);
 

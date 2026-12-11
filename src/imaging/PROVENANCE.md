@@ -57,3 +57,16 @@ Copied on 2026-12-10 from the Oshi Diary repository: commit `14e2c05b4dc067cec61
 - `autoCropper.ts`: removed the unused `detect`, `detectQuad`, `warpCrop`, `cropQuad`, `enhanceImage` and `crop`.
 - `chekiVision.ts`: no extra pixel copy. `openCvScan.ts`, `finishPrint.ts`: stage timing hooks.
 - `warm.ts`: local file, not a copy.
+
+2026-12-11, red cast on dim prints:
+
+- `printEnhance.ts`: when a gain exceeds 2.5, all three channels are scaled together instead of clipping each one, and the fitted frame colour is limited to the colours observed on the frame. Over 209 cheki crops given a red cast and dimmed, median frame chroma went from 16.5 to 0.63; on the untouched crops the 90th percentile went from 1.26 to 0.61.
+- `innerModel.ts`: a second window pass with a 15% margin when the first finds nothing. Windows found: 207 to 208 of 209, and 199 to 206 with the cast.
+- `engine/pipeline.ts`: automatic format stays Cheki when the pose model scores the print at 0.85 or more and finds its photo window, whatever the item-type model says. Highest score on 70 Bromide crops: 0.83.
+
+2026-12-11, white or coloured frame:
+
+- `frameColor.ts`, `frameDecision.ts` (local files): coloured frames get no white balance. 209 real cheki are all judged white; painted solid, dark and multicolour frames 72 of 72 coloured; two-tone checks 11 of 16.
+- `photoNeutral.ts` (local): inside the photo window the correction stops before the photo's neutrals cross grey. Prints overshooting by more than 1 Lab unit: 120 of 209 before, 0 now.
+- `highlights.ts` (local): soft shoulder from 230 to 252 after the gain. Mean share of clipped pixels over the 209: 12.96% before, 0.06% now.
+- `printEnhance.ts`: the frame sample excludes pen strokes; gains are blended into the photo window.

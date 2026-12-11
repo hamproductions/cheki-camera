@@ -19,7 +19,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
   const zoom = attachZoom($("signature-stage"), { editing: true });
   let session: Session | null = null;
   let finding = false;
-  const compare = attachCompare($<HTMLButtonElement>("compare-signature"), $("signature-stage"), () => session?.output);
+  const compare = attachCompare($<HTMLButtonElement>("compare-signature"), $("signature-stage"), () => session?.output, { frame: () => host.firstElementChild });
 
   const say = (text: string) => { $("signature-status").textContent = text; };
 

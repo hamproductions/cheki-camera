@@ -5,8 +5,11 @@ import { rotateQuarterTurns } from "../imaging/raster";
 import { AutoCropper } from "../imaging/autoCropper";
 import { detectLiveFrame } from "../live/detector";
 import { Analysis, analysisKey, LiveResult, ProcessInput, ProcessResult, Settings, StageProgress } from "../types";
+import { takeSkipped } from "./errors";
 import { decodeToRGBA, heldImage, holdBlob, readBitmap, releaseImages, toJpeg, toThumbnail } from "./codec";
 import { endTrace, startTrace, timed } from "./progress";
+
+const CHEKI_FRAME_CONFIDENCE = 0.85;
 
 async function analyze(uri: string, { format, chekiType }: Settings): Promise<Analysis> {
   if (format === "free") {
@@ -16,7 +19,7 @@ async function analyze(uri: string, { format, chekiType }: Settings): Promise<An
   await decodeToRGBA(uri);
   const result = await AutoCropper.analyze(uri, { mode: format, chekiType });
   if (!result) throw new Error("Couldn't analyse this photo.");
-  return { quad: result.quad, candidates: result.candidates ?? [], selectionCandidates: result.selectionCandidates ?? result.candidates ?? [], kind: result.kind, oriented: !!result.oriented, itemType: result.itemType?.type ?? null, imageSize: result.imageSize };
+  return { quad: result.quad, candidates: result.candidates ?? [], selectionCandidates: result.selectionCandidates ?? result.candidates ?? [], kind: result.kind, oriented: !!result.oriented, confidence: result.confidence, itemType: result.itemType?.type ?? null, imageSize: result.imageSize };
 }
 
 async function crop(uri: string, settings: Settings, analysis: Analysis) {
@@ -35,31 +38,37 @@ async function crop(uri: string, settings: Settings, analysis: Analysis) {
   const variants = await AutoCropper.cropVariants(uri, quad, { ...options, enhance });
   if (!variants) throw new Error("Couldn't crop with these corners. Adjust them and try again.");
   if (options.photoOnly && !variants.photoWindow) throw new Error("Couldn't find the photo edge inside this print. Turn off Photo only to keep the whole print.");
-  return { plain: variants.plain, output: variants.enhanced, photoWindow: variants.photoWindow };
+  return { plain: variants.plain, output: variants.enhanced, photoWindow: variants.photoWindow, frame: variants.frame };
 }
+
+const hasChekiFrame = async (uri: string, settings: Settings, analysis: Analysis) =>
+  analysis.oriented && (analysis.confidence ?? 0) >= CHEKI_FRAME_CONFIDENCE
+  && !!(await crop(uri, { ...settings, enhance: false, photoOnly: false }, analysis))?.photoWindow;
 
 export async function processPhoto({ id, original, settings, formatChosen, analyses }: ProcessInput, onProgress: (progress: StageProgress) => void): Promise<ProcessResult> {
   startTrace(onProgress);
+  takeSkipped();
   try {
     const uri = holdBlob(id, original);
     const found = { ...analyses };
     const analysisFor = async (next: Settings) => {
       const key = analysisKey(next);
-      if (!found[key] || (next.format !== "free" && !found[key].selectionCandidates)) {
+      if (!found[key] || (next.format !== "free" && (!found[key].selectionCandidates || found[key].confidence === undefined))) {
         await decodeToRGBA(uri);
         found[key] = await timed("detect", () => analyze(uri, next));
       }
       return found[key];
     };
-    let applied = settings;
+    const automatic = !formatChosen && !settings.quad;
+    let applied: Settings = automatic ? { ...settings, format: "cheki" } : settings;
     let analysis = await analysisFor(applied);
-    if (!formatChosen && applied.format === "cheki" && !applied.quad && analysis.itemType === "bromide") {
+    if (automatic && analysis.itemType === "bromide" && !await hasChekiFrame(uri, applied, analysis)) {
       applied = { ...applied, format: "bromide" };
       analysis = { ...await analysisFor(applied), itemType: "bromide" };
       found[analysisKey(applied)] = analysis;
     }
     const cropped = await crop(uri, applied, analysis);
-    if (!cropped) return { format: applied.format, analyses: found, plain: null, output: null, thumb: null, photoWindow: null, timings: endTrace() };
+    if (!cropped) return { format: applied.format, analyses: found, plain: null, output: null, thumb: null, photoWindow: null, frame: null, skipped: takeSkipped(), timings: endTrace() };
     const encoded = await timed("encode", async () => {
       const rotated = (key: string) => rotateQuarterTurns(heldImage(key), applied.turns);
       const output = rotated(cropped.output);
@@ -72,7 +81,7 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
       return { plain, output: outputBlob, thumb };
     });
     const photoWindow = cropped.photoWindow && turnRect(cropped.photoWindow, applied.turns);
-    return { format: applied.format, analyses: found, ...encoded, photoWindow, timings: endTrace() };
+    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, skipped: takeSkipped(), timings: endTrace() };
   } finally {
     endTrace();
     releaseImages();

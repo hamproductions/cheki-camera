@@ -110,7 +110,7 @@
       <button type="button" id="gallery-settings" class="btn btn-icon" data-settings aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
     </div>
   </header>
-  <div class="progress" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+  <div class="overlay-anchor"><div class="progress stage-banner" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div></div>
   <div id="gallery-body" class="screen-body">
     <ul id="photos-grid" class="photo-grid" aria-label="Photos"></ul>
     <div id="gallery-empty" class="empty">
@@ -148,9 +148,12 @@
     </div>
     <h3 class="list-title">Offline</h3>
     <div class="list">
-      <div class="row"><span class="row-label">Offline use</span><span id="offline-status" class="row-value" role="status"></span></div>
-      <div class="row" id="offline-download" hidden><progress id="offline-progress" max="1" value="0" aria-label="Model download" hidden></progress></div>
-      <button type="button" id="offline-retry" class="row" hidden><span class="row-label">Retry</span><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg></button>
+      <div class="row offline-row">
+        <span class="row-label">Offline use</span>
+        <span id="offline-status" class="row-value" role="status"></span>
+        <button type="button" id="offline-retry" class="btn btn-text" hidden>Retry</button>
+        <span id="offline-download" hidden><progress id="offline-progress" max="1" value="0" aria-label="Model download" hidden></progress></span>
+      </div>
       <button type="button" id="install" class="row" hidden><span class="row-label">Install app</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
     </div>
     <h3 class="list-title">About</h3>
@@ -178,9 +181,8 @@
   <header class="appbar">
     <div class="appbar-start"><button type="button" id="done" class="btn btn-icon" aria-label="Back to Gallery"><svg class="icon"><use href="#i-back"/></svg></button></div>
     <h2 id="counter" class="appbar-title"></h2>
-    <div class="appbar-end"><button type="button" id="compare-viewer" class="btn btn-icon btn-toggle" aria-label="Show original" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg></button><button type="button" id="mode-save" class="btn btn-primary" aria-haspopup="dialog">Save</button></div>
+    <div class="appbar-end"><button type="button" id="compare-viewer" class="btn btn-icon btn-toggle" aria-label="Show before" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg></button><button type="button" id="mode-save" class="btn btn-primary" aria-haspopup="dialog">Save</button></div>
   </header>
-  <div class="progress" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div>
   <div class="stage">
     <div id="hero" class="zoom">
       <div>
@@ -188,25 +190,31 @@
         <img id="pending-image" class="fill-image pending" alt="Original photo">
       </div>
     </div>
-    <div id="hero-progress" class="progress notice" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
     <div id="hero-broken" class="empty broken" hidden>
       <svg class="icon" aria-hidden="true"><use href="#i-photo"/></svg>
       <h3>This photo can't be opened</h3>
       <p>The file is damaged or isn't a supported image. Delete it, then import a JPEG or PNG.</p>
       <button type="button" id="broken-delete" class="btn btn-tonal">Delete photo</button>
     </div>
-    <div id="hero-card" class="notice">
-      <p id="hero-message" role="status"></p>
-      <div>
-        <button type="button" id="retry" class="btn btn-tonal">Try again</button>
-        <button type="button" id="set-corners" class="btn btn-tonal">Set corners</button>
+    <div class="progress stage-banner" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+    <div class="stage-overlay">
+      <div id="skipped" class="status" hidden>
+        <p id="skipped-message" role="status"></p>
+        <button type="button" id="skipped-retry" class="btn btn-text">Retry</button>
+      </div>
+      <div class="status">
+        <button type="button" id="undo" class="btn btn-text" aria-label="Undo last change" hidden>Undo</button>
+        <button type="button" id="cancel" class="btn btn-text" hidden>Revert changes</button>
+      </div>
+      <div id="hero-progress" class="progress" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+      <div id="hero-card" class="notice">
+        <p id="hero-message" role="status"></p>
+        <div>
+          <button type="button" id="retry" class="btn btn-tonal">Try again</button>
+          <button type="button" id="set-corners" class="btn btn-tonal">Set corners</button>
+        </div>
       </div>
     </div>
-  </div>
-  <div class="status viewer-history">
-    <p id="editor-status" role="status"></p>
-    <button type="button" id="undo" class="btn btn-text" aria-label="Undo last change" hidden>Undo</button>
-    <button type="button" id="cancel" class="btn btn-text" hidden>Revert changes</button>
   </div>
   <div id="filmstrip-row" class="filmstrip-row">
     <button type="button" id="previous" class="btn btn-icon" aria-label="Previous photo"><svg class="icon"><use href="#i-previous"/></svg></button>
@@ -243,14 +251,16 @@
       </div>
     </div>
     <div id="loupe" aria-hidden="true" hidden></div>
+    <div class="stage-overlay">
+      <div class="status"><p id="crop-status" role="status"></p><button type="button" id="crop-retry" class="btn btn-text" hidden>Retry</button></div>
+      <div id="crop-progress" class="progress" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+      <div id="extract-row" class="pair" hidden>
+        <button type="button" id="use-selected" class="btn btn-tonal">Use selected</button>
+        <button type="button" id="extract-all" class="btn btn-tonal">Extract all prints</button>
+      </div>
+    </div>
   </div>
   <div class="panel">
-    <div class="status"><p id="crop-status" role="status"></p><button type="button" id="crop-retry" class="btn btn-text" hidden>Retry</button></div>
-    <div id="crop-progress" class="progress" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
-    <div id="extract-row" class="pair" hidden>
-      <button type="button" id="use-selected" class="btn btn-tonal">Use selected</button>
-      <button type="button" id="extract-all" class="btn btn-tonal">Extract all prints</button>
-    </div>
     <div class="field">
       <span id="format-label" class="field-label">Print type</span>
       <div class="segmented" role="group" aria-labelledby="format-label">
@@ -281,7 +291,7 @@
   <header class="appbar">
     <div class="appbar-start"><button type="button" id="enhance-cancel" class="btn btn-text">Cancel</button></div>
     <h2 class="appbar-title">Enhance</h2>
-    <div class="appbar-end"><button type="button" id="compare-enhance" class="btn btn-icon btn-toggle" aria-label="Show original" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg></button><button type="button" id="enhance-done" class="btn btn-primary">Done</button></div>
+    <div class="appbar-end"><button type="button" id="compare-enhance" class="btn btn-icon btn-toggle" aria-label="Show before" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg></button><button type="button" id="enhance-done" class="btn btn-primary">Done</button></div>
   </header>
   <div class="stage">
     <div id="enhance-stage" class="zoom">
@@ -290,11 +300,13 @@
         <img id="enhance-pending" class="fill-image pending" alt="Original photo">
       </div>
     </div>
+    <div class="stage-overlay">
+      <div id="enhance-progress" class="progress" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+      <div class="status"><p id="enhance-status" role="status"></p><button type="button" id="enhance-retry" class="btn btn-text" hidden>Retry</button></div>
+    </div>
   </div>
   <div class="panel">
-    <div id="enhance-progress" class="progress" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
-    <div class="status"><p id="enhance-status" role="status"></p><button type="button" id="enhance-retry" class="btn btn-text" hidden>Retry</button></div>
-    <div class="list" role="group" aria-label="Enhance">
+    <div id="enhance-switches" class="list" role="group" aria-label="Enhance">
       <button type="button" id="enhance" class="row switch" role="switch"><span class="row-label">Enhance<small>White balance, noise, sharpness</small></span></button>
       <button type="button" id="beauty" class="row switch" role="switch"><span class="row-label">Beauty<small>Smooth skin</small></span></button>
       <button type="button" id="upscale" class="row switch" role="switch"><span class="row-label">Upscale small<small>Only for small prints</small></span></button>
@@ -306,13 +318,13 @@
   <header class="appbar">
     <div class="appbar-start"><button type="button" id="signature-discard" class="btn btn-text">Cancel</button></div>
     <h2 class="appbar-title">Signature</h2>
-    <div class="appbar-end"><button type="button" id="compare-signature" class="btn btn-icon btn-toggle" aria-label="Show original" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg></button><button type="button" id="signature-save" class="btn btn-primary">Done</button></div>
+    <div class="appbar-end"><button type="button" id="compare-signature" class="btn btn-icon btn-toggle" aria-label="Show before" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg></button><button type="button" id="signature-save" class="btn btn-primary">Done</button></div>
   </header>
   <div class="stage">
     <div id="signature-stage" class="zoom"><div><div id="signature-host" class="fitbox"></div></div></div>
   </div>
   <div class="panel">
-    <div class="status"><p id="signature-status" role="status"></p></div>
+    <div class="status status-reserved"><p id="signature-status" role="status"></p></div>
     <div class="toolbar" role="group" aria-label="Signature tools">
       <button type="button" id="signature-find" class="tool"><svg class="icon" aria-hidden="true"><use href="#i-find"/></svg><span>Find</span></button>
       <button type="button" id="signature-undo" class="tool"><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg><span>Undo</span></button>
@@ -338,7 +350,7 @@
   <div class="sheet-body">
     <header><h2 id="save-title">Save</h2><button type="button" class="btn btn-text" data-close>Close</button></header>
     <div id="save-zoom" class="zoom save-preview"><div><img id="save-preview" class="fill-image" alt="Save preview" hidden></div></div>
-    <div class="status"><p id="save-censor-state" role="status"></p></div>
+    <div class="status status-reserved"><p id="save-censor-state" role="status"></p></div>
     <button type="button" id="export-jpeg" class="btn btn-primary btn-block">Save photo</button>
     <button type="button" id="save-censor" class="btn btn-tonal btn-block">Censor before saving</button>
     <div class="list">

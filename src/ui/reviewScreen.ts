@@ -6,11 +6,14 @@ import { $, urlFor } from "./dom";
 import { explain } from "./errors";
 import { onPinch } from "./pinch";
 import { createResultPreview } from "./resultPreview";
+import { ensurePlain } from "./plainCrop";
 import { renderStage } from "./stages";
 import { attachZoom } from "./zoom";
 
 const SWIPE = 60;
 const SWIPE_MS = 500;
+const SAVE_BLOCKED = "You can save when processing finishes.";
+const SKIPPED = { upscale: "Upscale skipped: model unavailable.", type: "Item type check skipped: model unavailable.", both: "Upscale and item type check skipped: model unavailable." };
 
 export function createReviewScreen(onStep: (offset: number) => void, onChange: () => void) {
   const preview = createResultPreview($("result-preview"));
@@ -19,7 +22,11 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
   const zoom = attachZoom(hero);
   onPinch($("filmstrip-row"), zoom.zoomBy);
   let shown: Photo | null = null;
-  const compare = attachCompare($<HTMLButtonElement>("compare-viewer"), hero, () => shown?.original, { longPress: true });
+  const compare = attachCompare($<HTMLButtonElement>("compare-viewer"), hero, () => {
+    const photo = shown && store.get(shown.id);
+    if (photo && !photo.plain) ensurePlain(photo);
+    return photo?.plain;
+  }, { longPress: true, frame: () => $("result-preview").querySelector(".foil-card") });
   pending.addEventListener("error", () => { pending.hidden = true; });
   $("broken-delete").addEventListener("click", () => $("delete").click());
   let swipe: { x: number; y: number; at: number } | null = null;
@@ -59,9 +66,11 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     $("hero-message").textContent = message;
     $("retry").hidden = state !== "error";
     if (broken) $("hero-progress").hidden = true;
-    else renderStage($("hero-progress"), photo);
+    else renderStage($("hero-progress"), photo, SAVE_BLOCKED);
 
-    $("editor-status").textContent = state === "pending" && photo.output ? "Updating…" : "";
+    const skipped = state === "ready" || state === "corners" ? photo.skipped ?? [] : [];
+    $("skipped").hidden = !skipped.length;
+    if (skipped.length) $("skipped-message").textContent = SKIPPED[skipped.length > 1 ? "both" : skipped[0]];
     return broken;
   };
 
@@ -77,9 +86,16 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
       $<HTMLButtonElement>("mode-enhance").disabled = broken;
       $<HTMLButtonElement>("mode-ink").disabled = broken || photoState(photo) !== "ready";
       $<HTMLButtonElement>("mode-censor").disabled = broken || photoState(photo) !== "ready";
-      $<HTMLButtonElement>("mode-save").disabled = broken;
+      const processing = !broken && photoState(photo) === "pending";
+      const save = $<HTMLButtonElement>("mode-save");
+      save.disabled = broken || processing;
+      if (processing) save.setAttribute("aria-describedby", "hero-progress");
+      else save.removeAttribute("aria-describedby");
+      save.title = processing ? SAVE_BLOCKED : "";
       $<HTMLButtonElement>("compare-viewer").disabled = !photo.output;
       $("review-view").toggleAttribute("data-failed", !!photo.error);
+      $("review-view").querySelector(".stage")!.setAttribute("aria-busy", String(processing));
+      compare.refresh();
     },
     hide: () => {
       compare.reset();

@@ -1,10 +1,11 @@
+import { rollOff } from "./highlights";
 import { loadOpenCv } from "./openCvScan";
 import { DENOISE, GainGrid, SHARPEN } from "./printEnhance";
 import { RGBAImage } from "./raster";
 import { BEAUTY, SkinMask } from "./skinMask";
 import { timedSync } from "../engine/progress";
 
-type Mat = { delete(): void; convertTo(dst: Mat, type: number, alpha?: number): void; data: Uint8Array };
+type Mat = { delete(): void; convertTo(dst: Mat, type: number, alpha?: number): void; data: Uint8Array; data32F: Float32Array };
 type Cv = {
   Mat: new () => Mat;
   Size: new (width: number, height: number) => unknown;
@@ -57,6 +58,7 @@ export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid |
     cv.subtract(soft, sharpF, diff);
     cv.multiply(upsample(mask), diff, weighted, 1);
     cv.add(sharpF, weighted, blended);
+    rollOff(blended.data32F);
     blended.convertTo(output, cv.CV_8U);
     return output;
   };
@@ -72,6 +74,7 @@ export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid |
       const scaled = mat();
       balanced = mat();
       cv.multiply(toFloat(denoised), upsample(gain), scaled, 1);
+      rollOff(scaled.data32F);
       scaled.convertTo(balanced, cv.CV_8U);
     });
     const blurred = mat(), sharpened = mat(), output = mat();

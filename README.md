@@ -119,6 +119,8 @@ type Stage = "load" | "decode" | "detect" | "crop" | "upscale" | "beauty" | "den
 
 A model or runtime that cannot be used makes the engine request reject with `ModelError` (`src/engine/errors.ts`). No fallback crop is produced.
 
+The item-type and upscale models are optional. Without them the photo is still saved: `ProcessResult.skipped` and `Photo.skipped` list `"type"` and/or `"upscale"`, and the viewer shows the skipped step with Retry, which analyses and renders the photo again.
+
 ```ts
 class ModelError extends Error {
   fault: { reason: "unavailable" | "load"; file: string; detail: string };
@@ -131,6 +133,26 @@ class ModelError extends Error {
 | `load` | The file arrived but could not be started; `detail` is the cause. Face detection failures report this reason |
 
 `src/ui/modelCheck.ts` turns it into the message stored on the photo. Retry processes the photo again in a fresh worker. A WebGPU failure other than a missing file falls back to WASM without an error. Face detection used only to turn a print upright stays optional.
+
+## Frame colour
+
+Every Cheki print is judged before Enhance: is the frame white? A white frame under coloured light counts as white.
+
+```ts
+photo.frame?: { kind: "white" | "coloured"; confidence: number } | null  // src/imaging/frameDecision.ts
+```
+
+| `frame` | Enhance does |
+|---|---|
+| `white` | White balance from the frame, plus noise reduction and sharpening |
+| `coloured` | Noise reduction and sharpening only; colours are left as photographed |
+| `null` or missing | No photo window (Bromide, Free, not found), or a photo rendered before this field existed. No white balance |
+
+`confidence` runs from 0.5 (at a limit) to 1. The decision is stored even when Enhance is off.
+
+The decision looks at the frame without ink, glare and clipped pixels (the signature model runs only when pen strokes could change the answer). A frame is `coloured` when it is dark next to the rest of the print, when its colour is far from any plausible light (daylight warm to cool, cyan, pink) after allowing for the cast seen in the photo itself, or when its colour varies like a printed pattern. One image cannot tell pale pink paper from white paper under pink light, so pale tints count as white. Checked patterns on a white base can also count as white.
+
+Inside the photo window the correction stops before the photo's own greys and whites would turn into the opposite colour. Highlights roll off softly above 90% instead of clipping.
 
 ## Performance
 

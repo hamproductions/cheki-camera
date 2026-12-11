@@ -103,17 +103,22 @@ export function watchProgress() {
     const progress = queue.progress();
     const download = progress?.download ? { done: progress.download.loaded, total: progress.download.total } : modelDownload.get();
     const failed = store.all().filter((photo) => photo.error).length;
+    const queued = progress ? Math.max(progress.total, progress.done + store.all().filter((photo) => photoState(photo) === "pending").length) : 0;
+    const batch = progress && queued > 1 ? `Processing ${progress.done + 1} of ${queued}` : "";
     const text = download ? downloadText(download)
-      : progress ? `Processing ${progress.done + 1} of ${progress.total}: ${progress.phase.toLowerCase()}`
+      : progress ? `Processing ${progress.done + 1} of ${queued}: ${progress.phase.toLowerCase()}`
         : failed ? `${failed} failed. Open a photo to retry.` : "";
     const value = download ? download.total ? download.done / download.total : 0
-      : progress ? (progress.done + progress.fraction) / progress.total : 0;
+      : progress ? (progress.done + progress.fraction) / queued : 0;
+    const idle = !progress && !download;
     document.querySelectorAll<HTMLElement>("[data-queue]").forEach((element) => {
-      element.hidden = !text;
-      element.toggleAttribute("data-idle", !progress && !download);
-      element.querySelector("p")!.textContent = text;
+      const viewer = !!element.closest("#review-view");
+      const shown = viewer ? batch || (idle ? text : "") : text;
+      element.hidden = !shown;
+      element.toggleAttribute("data-idle", idle);
+      element.querySelector("p")!.textContent = shown;
       const bar = element.querySelector("progress")!;
-      bar.hidden = !progress && !download;
+      bar.hidden = viewer || idle;
       bar.value = value;
     });
   };

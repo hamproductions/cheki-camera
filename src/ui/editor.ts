@@ -258,6 +258,7 @@ export function createEditor() {
     render();
   });
   for (const id of ["retry", "crop-retry", "enhance-retry"]) $(id).addEventListener("click", () => opened && save(opened.id, () => ({})));
+  $("skipped-retry").addEventListener("click", () => opened && save(opened.id, () => ({ renderedKey: "", analyses: {}, skipped: [] })));
   $("delete").addEventListener("click", () => {
     const id = opened?.id;
     if (!id) return;

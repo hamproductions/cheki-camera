@@ -9,7 +9,7 @@ const TEMPLATE = `
   <div class="appbar-start"><button type="button" class="btn btn-text" data-action="cancel">Cancel</button></div>
   <h2 class="appbar-title">Censor</h2>
   <div class="appbar-end">
-    <button type="button" class="btn btn-icon btn-toggle" data-compare aria-label="Show original" aria-pressed="false">${icon("compare")}</button>
+    <button type="button" class="btn btn-icon btn-toggle" data-compare aria-label="Show before" aria-pressed="false">${icon("compare")}</button>
     <button type="button" class="btn btn-primary" data-action="save">Done</button>
   </div>
 </header>
@@ -17,7 +17,7 @@ const TEMPLATE = `
   <div class="zoom"><div><div class="fitbox"><canvas tabindex="0" aria-label="Censored areas. Tap or press Enter to add a circle, drag or use arrow keys to move it, press Delete to remove it."></canvas></div></div></div>
 </div>
 <div class="panel">
-  <div class="status"><p role="status"></p></div>
+  <div class="status status-reserved"><p role="status"></p></div>
   <button type="button" class="btn btn-tonal btn-block" data-action="remove-protection" hidden>Save without censor</button>
   <div class="toolbar">
     ${tool("find", "face", "Find faces")}

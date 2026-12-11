@@ -92,12 +92,13 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
 
       for (const format of FORMATS) $(`format-${format}`).setAttribute("aria-pressed", String(settings.format === format));
       for (const button of sizes) button.setAttribute("aria-pressed", String(settings.chekiType === button.dataset.size));
-      $("cheki-options").hidden = settings.format !== "cheki";
+      $("cheki-options").classList.toggle("invisible", settings.format !== "cheki");
+      for (const part of document.querySelectorAll("#crop-view .stage, #crop-view .panel")) part.setAttribute("aria-busy", String(state === "pending"));
       const photoOnly = $<HTMLButtonElement>("photoOnly");
       photoOnly.disabled = settings.format !== "cheki";
       photoOnly.setAttribute("aria-pressed", String(settings.photoOnly));
       $<HTMLButtonElement>("auto-corners").disabled = !settings.quad || !!found && JSON.stringify(found.quad) === JSON.stringify(found.detected);
-      $("other-print").hidden = !found || !nextCandidate(found);
+      $("other-print").classList.toggle("invisible", !found || !nextCandidate(found));
 
       const rotated = settings.turns ? `Result turned ${settings.turns * 90}°.` : "";
       $("crop-status").textContent = {
