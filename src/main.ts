@@ -1,0 +1,56 @@
+import { processedBlobs } from "./processedPhoto";
+import { setUpOffline } from "./offline";
+import { addPhotos } from "./queue";
+import { store } from "./store";
+import { bindCameraControls } from "./ui/cameraControls";
+import { createCameraView } from "./ui/cameraView";
+import { $, notify, pruneUrls } from "./ui/dom";
+import { createEditor } from "./ui/editor";
+import { catchAll } from "./ui/errors";
+import { fitSegments } from "./ui/fitSegments";
+import { setUpLicenses } from "./ui/licenses";
+import { loadPhotos } from "./ui/loadPhotos";
+import { setUpUnsaved } from "./ui/unsaved";
+import { createGallery } from "./ui/gallery";
+import { nav, Page } from "./ui/nav";
+import { setupSettings } from "./ui/settings";
+import { watchLatest, watchProgress } from "./ui/strip";
+
+catchAll();
+setupSettings();
+setUpLicenses();
+setUpUnsaved();
+
+const camera = createCameraView();
+bindCameraControls(camera);
+
+const editor = createEditor();
+createGallery(editor.open);
+watchLatest();
+watchProgress();
+
+nav.subscribe((tab) => tab === "camera" ? camera.resume() : camera.pause());
+nav.show("camera");
+for (const id of ["review", "review-empty"]) $(id).addEventListener("click", () => nav.show("gallery"));
+
+const settings: Page = {
+  screen: "settings-view",
+  enter: camera.pause,
+  exit: () => { if (nav.screen() === "camera-view") camera.resume(); }
+};
+document.querySelectorAll("[data-settings]").forEach((button) => button.addEventListener("click", () => nav.open(settings, "settings-back")));
+$("settings-back").addEventListener("click", nav.back);
+
+for (const files of ["import", "empty-import"].map((id) => $<HTMLInputElement>(id))) files.addEventListener("change", async () => {
+  const selected = Array.from(files.files ?? []);
+  files.value = "";
+  const failed = await addPhotos(selected, camera.format());
+  if (failed.some((shot) => shot.full)) notify("Storage is full. Delete some photos or free space, then try again.");
+  else if (failed.length) notify(`Couldn't add ${failed.length} of ${selected.length}. Use JPEG or PNG.`);
+});
+
+store.subscribe(() => pruneUrls(new Set(store.all().flatMap((p) => [p.original, p.thumb, p.output, p.plain, p.signature?.blob, p.censor?.mask].filter((blob): blob is Blob => !!blob)).concat(processedBlobs(store.all())))));
+
+loadPhotos();
+fitSegments();
+setUpOffline();

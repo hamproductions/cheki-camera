@@ -1,0 +1,102 @@
+import { $, errorText, notify } from "./ui/dom";
+
+type InstallEvent = Event & { prompt: () => Promise<void> };
+type WorkerMessage = { type: "offline-progress"; done: number; total: number } | { type: "offline-error"; message: string };
+
+const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(0);
+
+let failure = "download interrupted";
+let progress: { done: number; total: number } | null = null;
+const listeners = new Set<() => void>();
+
+export const modelDownload = {
+  get: () => progress,
+  subscribe: (listener: () => void) => { listeners.add(listener); }
+};
+
+function track(next: typeof progress) {
+  progress = next;
+  listeners.forEach((listener) => listener());
+}
+
+function say(state: "loading" | "ready" | "update" | "failed", text: string) {
+  if (state !== "loading") track(null);
+  const status = $("offline-status");
+  status.dataset.state = state;
+  status.textContent = text;
+  $("offline-progress").hidden = $("offline-download").hidden = true;
+  $("offline-retry").hidden = state !== "failed";
+}
+
+function failed(registration?: ServiceWorkerRegistration) {
+  if (!registration?.active) return say("failed", `Not ready offline: ${failure}`);
+  say("failed", "Ready offline. Update failed; retry the download.");
+}
+
+function follow(registration: ServiceWorkerRegistration) {
+  const next = registration.installing ?? registration.waiting;
+  if (!next) return registration.active ? say("ready", "Ready offline") : failed();
+  const update = () => {
+    if (next.state === "redundant") failed(registration);
+    else if (next.state === "activated") say("ready", "Ready offline");
+    else if (next.state === "installed" && registration.active && registration.active !== next) say("update", "Update downloaded. Close all app windows to apply.");
+    else say("loading", "Preparing offline use…");
+  };
+  next.onstatechange = update;
+  update();
+}
+
+function showProgress({ data }: MessageEvent<WorkerMessage>) {
+  if (data.type === "offline-error") {
+    failure = data.message;
+    track(null);
+    notify(`Offline download failed: ${failure}. Open Settings to retry.`);
+    return;
+  }
+  say("loading", `Downloading models ${megabytes(data.done)} of ${megabytes(data.total)} MB`);
+  const bar = $<HTMLProgressElement>("offline-progress");
+  bar.value = data.done / data.total;
+  bar.hidden = $("offline-download").hidden = false;
+  track(data.done < data.total ? { done: data.done, total: data.total } : null);
+}
+
+async function prepare() {
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) {
+    say("failed", "Offline use needs HTTPS or localhost.");
+    $("offline-retry").hidden = true;
+    return;
+  }
+  say("loading", "Preparing offline use…");
+  try {
+    const registration = await navigator.serviceWorker.register("/sw.js");
+    registration.onupdatefound = () => follow(registration);
+    follow(registration);
+    if (registration.active && !registration.installing) registration.update().catch((error) => console.warn("Update check failed", error));
+  } catch (error) {
+    console.warn("Offline preparation failed", error);
+    failure = errorText(error);
+    failed();
+  }
+}
+
+export function setUpOffline() {
+  const install = $<HTMLButtonElement>("install");
+  let prompt: InstallEvent | null = null;
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    prompt = event as InstallEvent;
+    install.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => { install.hidden = true; });
+  install.addEventListener("click", async () => {
+    install.hidden = true;
+    await prompt?.prompt();
+    prompt = null;
+  });
+  $("offline-retry").addEventListener("click", prepare);
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", showProgress);
+    navigator.serviceWorker.startMessages();
+  }
+  prepare();
+}

@@ -1,0 +1,87 @@
+import { loadOpenCv } from "./openCvScan";
+import { DENOISE, GainGrid, SHARPEN } from "./printEnhance";
+import { RGBAImage } from "./raster";
+import { BEAUTY, SkinMask } from "./skinMask";
+import { timedSync } from "../engine/progress";
+
+type Mat = { delete(): void; convertTo(dst: Mat, type: number, alpha?: number): void; data: Uint8Array };
+type Cv = {
+  Mat: new () => Mat;
+  Size: new (width: number, height: number) => unknown;
+  CV_8U: number;
+  CV_32F: number;
+  CV_32FC3: number;
+  COLOR_RGBA2RGB: number;
+  COLOR_RGB2RGBA: number;
+  BORDER_DEFAULT: number;
+  INTER_LINEAR: number;
+  INTER_AREA: number;
+  matFromImageData(image: ImageData): Mat;
+  matFromArray(rows: number, cols: number, type: number, data: ArrayLike<number>): Mat;
+  cvtColor(src: Mat, dst: Mat, code: number): void;
+  bilateralFilter(src: Mat, dst: Mat, d: number, sigmaColor: number, sigmaSpace: number, border: number): void;
+  resize(src: Mat, dst: Mat, size: unknown, fx: number, fy: number, interpolation: number): void;
+  multiply(a: Mat, b: Mat, dst: Mat, scale: number): void;
+  add(a: Mat, b: Mat, dst: Mat): void;
+  subtract(a: Mat, b: Mat, dst: Mat): void;
+  GaussianBlur(src: Mat, dst: Mat, size: unknown, sigmaX: number, sigmaY: number, border: number): void;
+  addWeighted(a: Mat, alpha: number, b: Mat, beta: number, gamma: number, dst: Mat): void;
+};
+
+export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid | null, skin: SkinMask | null = null): Promise<RGBAImage> {
+  const cv = await loadOpenCv() as Cv;
+  const { width, height } = print;
+  const mats: Mat[] = [];
+  const mat = (m: Mat = new cv.Mat()) => { mats.push(m); return m; };
+  const upsample = (grid: { cols: number; rows: number; data: Float32Array }) => {
+    const field = mat();
+    cv.resize(mat(cv.matFromArray(grid.rows, grid.cols, cv.CV_32FC3, grid.data)), field, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
+    return field;
+  };
+  const toFloat = (src: Mat, scale = 1) => {
+    const out = mat();
+    src.convertTo(out, cv.CV_32F, scale);
+    return out;
+  };
+  const smoothSkin = (base: Mat, sharpened: Mat, mask: SkinMask) => {
+    const smooth = mat(), blurred = mat(), detail = mat(), soft = mat(), diff = mat(), weighted = mat(), blended = mat(), output = mat();
+    const baseF = toFloat(base), sharpF = toFloat(sharpened);
+    const k = Math.min(1, BEAUTY.workSide / Math.max(width, height));
+    const small = mat(), smoothed = mat();
+    cv.resize(base, small, new cv.Size(Math.round(width * k), Math.round(height * k)), 0, 0, cv.INTER_AREA);
+    cv.bilateralFilter(small, smoothed, BEAUTY.diameter, BEAUTY.sigmaColor, BEAUTY.sigmaSpace, cv.BORDER_DEFAULT);
+    cv.resize(smoothed, smooth, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
+    cv.GaussianBlur(baseF, blurred, new cv.Size(0, 0), 1, 1, cv.BORDER_DEFAULT);
+    cv.subtract(baseF, blurred, detail);
+    cv.addWeighted(toFloat(smooth), BEAUTY.glow, detail, BEAUTY.texture * BEAUTY.glow, 0, soft);
+    cv.subtract(soft, sharpF, diff);
+    cv.multiply(upsample(mask), diff, weighted, 1);
+    cv.add(sharpF, weighted, blended);
+    blended.convertTo(output, cv.CV_8U);
+    return output;
+  };
+  try {
+    const rgba = mat(cv.matFromImageData(new ImageData(new Uint8ClampedArray(print.data), width, height)));
+    const rgb = mat(), denoised = mat();
+    cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
+    timedSync("denoise", () => cv.bilateralFilter(rgb, denoised, DENOISE.diameter, DENOISE.sigmaColor, DENOISE.sigmaSpace, cv.BORDER_DEFAULT));
+    let balanced = denoised;
+    timedSync("balance", () => {
+      const gain = frameGain();
+      if (!gain) return;
+      const scaled = mat();
+      balanced = mat();
+      cv.multiply(toFloat(denoised), upsample(gain), scaled, 1);
+      scaled.convertTo(balanced, cv.CV_8U);
+    });
+    const blurred = mat(), sharpened = mat(), output = mat();
+    timedSync("sharpen", () => {
+      cv.GaussianBlur(balanced, blurred, new cv.Size(0, 0), SHARPEN.sigma, SHARPEN.sigma, cv.BORDER_DEFAULT);
+      cv.addWeighted(balanced, 1 + SHARPEN.amount, blurred, -SHARPEN.amount, 0, sharpened);
+    });
+    cv.cvtColor(skin ? timedSync("beauty", () => smoothSkin(balanced, sharpened, skin)) : sharpened, output, cv.COLOR_RGB2RGBA);
+    return { width, height, data: new Uint8ClampedArray(output.data) };
+  } finally {
+    mats.forEach((m) => m.delete());
+  }
+}

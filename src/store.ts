@@ -1,0 +1,106 @@
+import { DEFAULT_SETTINGS, Photo } from "./types";
+
+type Change = Partial<Photo> | ((photo: Photo) => Partial<Photo>);
+
+const DB_NAME = "cheki-camera";
+const STORE = "photos";
+
+let database: Promise<IDBDatabase> | undefined;
+let photos: Photo[] = [];
+let pending: Promise<unknown> = Promise.resolve();
+const listeners = new Set<() => void>();
+
+function open() {
+  return database ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "id" });
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = db.onversionchange = () => {
+        db.close();
+        database = undefined;
+      };
+      resolve(db);
+    };
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("Close other Cheki Camera tabs, then reload."));
+  }).catch((error) => {
+    database = undefined;
+    throw error;
+  });
+}
+
+async function begin(mode: IDBTransactionMode) {
+  try {
+    return (await open()).transaction(STORE, mode);
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== "InvalidStateError") throw error;
+    database = undefined;
+    return (await open()).transaction(STORE, mode);
+  }
+}
+
+async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) {
+  const transaction = await begin(mode);
+  return new Promise<T>((resolve, reject) => {
+    const request = run(transaction.objectStore(STORE));
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onabort = () => reject(transaction.error ?? new Error("Storage write failed"));
+  });
+}
+
+function serialize(task: () => Promise<void> | void) {
+  const result = pending.then(task);
+  pending = result.catch(() => undefined);
+  return result;
+}
+
+function publish(next: Photo[]) {
+  photos = next;
+  listeners.forEach((listener) => listener());
+}
+
+const replaced = (updated: Photo) => photos.map((photo) => photo.id === updated.id ? updated : photo);
+
+export const store = {
+  subscribe: (listener: () => void) => { listeners.add(listener); },
+  all: () => photos,
+  get: (id: string) => photos.find((photo) => photo.id === id),
+  load: () => serialize(async () => {
+    const saved = await transact<Photo[]>("readonly", (s) => s.getAll());
+    publish(saved.map((photo) => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings }, error: "" })).sort((a, b) => a.createdAt - b.createdAt));
+  }),
+  add: (photo: Photo) => serialize(async () => {
+    await transact("readwrite", (s) => s.put(photo));
+    publish([...photos, photo]);
+  }),
+  expand: (id: string, build: (photo: Photo) => Photo[]) => serialize(async () => {
+    const current = store.get(id);
+    if (!current) throw new Error("This photo is no longer available.");
+    const expanded = build(current);
+    if (!expanded.length || expanded[0].id !== id) throw new Error("The original photo must be retained.");
+    const ids = new Set(expanded.map((photo) => photo.id));
+    if (ids.size !== expanded.length || photos.some((photo) => photo.id !== id && ids.has(photo.id))) throw new Error("Duplicate photo identifier.");
+    await transact("readwrite", (s) => {
+      let request = s.put(expanded[0]);
+      for (const photo of expanded.slice(1)) request = s.put(photo);
+      return request;
+    });
+    publish(photos.flatMap((photo) => photo.id === id ? expanded : [photo]));
+  }),
+  update: (id: string, change: Change) => serialize(async () => {
+    const current = store.get(id);
+    if (!current) return;
+    const updated = { ...current, ...(typeof change === "function" ? change(current) : change) };
+    await transact("readwrite", (s) => s.put(updated));
+    publish(replaced(updated));
+  }),
+  fail: (id: string, error: string, applies: (photo: Photo) => boolean = () => true) => serialize(() => {
+    const current = store.get(id);
+    if (current && applies(current)) publish(replaced({ ...current, error }));
+  }),
+  remove: (id: string) => serialize(async () => {
+    await transact("readwrite", (s) => s.delete(id));
+    publish(photos.filter((photo) => photo.id !== id));
+  })
+};

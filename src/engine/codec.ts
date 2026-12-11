@@ -1,0 +1,81 @@
+import type { RGBAImage } from "../imaging/raster";
+import { downscale } from "../imaging/raster";
+import { timed } from "./progress";
+
+const MAX_DECODE_SIDE = 4096;
+
+const sources = new Map<string, Blob>();
+const images = new Map<string, RGBAImage>();
+let decoded: { uri: string; image: Promise<RGBAImage> } | null = null;
+let next = 0;
+
+export function holdBlob(id: string, blob: Blob) {
+  const uri = `photo:${id}`;
+  sources.set(uri, blob);
+  return uri;
+}
+
+export function releaseImages() {
+  images.clear();
+  sources.clear();
+  decoded = null;
+}
+
+export function readBitmap(bitmap: ImageBitmap, width = bitmap.width, height = bitmap.height): RGBAImage {
+  const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Canvas unavailable");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, width, height);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  return { width, height, data: context.getImageData(0, 0, width, height).data };
+}
+
+async function decodeBlob(blob: Blob) {
+  const bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" }).catch(() => {
+    throw new Error("This browser can't open that image format. Try a JPEG or PNG.");
+  });
+  const scale = Math.min(1, MAX_DECODE_SIDE / Math.max(bitmap.width, bitmap.height));
+  return readBitmap(bitmap, Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
+}
+
+export function decodeToRGBA(uri: string): Promise<RGBAImage> {
+  const held = images.get(uri);
+  if (held) return Promise.resolve(held);
+  if (decoded?.uri === uri) return decoded.image;
+  const blob = sources.get(uri);
+  if (!blob) return Promise.reject(new Error("Image is no longer available"));
+  const image = timed("decode", () => decodeBlob(blob));
+  decoded = { uri, image };
+  image.catch(() => { decoded = null; });
+  return image;
+}
+
+export function encodeJpegDataUrl(image: RGBAImage, _quality?: number): string {
+  const key = `rgba:${++next}`;
+  images.set(key, image);
+  return key;
+}
+
+export function heldImage(key: string) {
+  const image = images.get(key);
+  if (!image) throw new Error("Rendered image is no longer available");
+  return image;
+}
+
+function canvasOf(image: RGBAImage) {
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas unavailable");
+  context.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0);
+  return canvas;
+}
+
+export function toJpeg(image: RGBAImage, quality: number) {
+  return canvasOf(image).convertToBlob({ type: "image/jpeg", quality });
+}
+
+export function toThumbnail(image: RGBAImage) {
+  return toJpeg(downscale(image, 240).image, 0.8);
+}

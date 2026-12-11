@@ -1,0 +1,152 @@
+# Cheki Camera
+
+Scan cheki and bromides in the browser: capture or import, correct, enhance, export. Everything runs and stays on the device. No account, no backend.
+
+## Requirements
+
+Node 22 and Bun 1.3 (package install and script runner).
+
+## Commands
+
+```sh
+bun install --frozen-lockfile
+bun run dev        # watch, rebuild, serve on http://localhost:3200 (offline serving disabled)
+bun run build      # typecheck, then static output in dist/
+bun run serve      # serve dist/
+bun run start      # build, then serve
+```
+
+`PORT` and `HOST` override `3200` and `127.0.0.1`.
+
+## Static hosting
+
+Upload `dist/` to the root of an origin (asset paths are absolute). The host must:
+
+- serve over HTTPS (camera, service worker and install require a secure context; `localhost` is exempt);
+- send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them inference still runs, single-threaded;
+- send the `Content-Security-Policy` from `scripts/headers.mjs` on every file, worker scripts included. Without it nothing stops a dependency from contacting another origin;
+- send these MIME types: `.js` and `.mjs` as `text/javascript`, `.wasm` as `application/wasm`, `.webmanifest` as `application/manifest+json`;
+- not cache files as immutable, because file names are not hashed (`Cache-Control: no-cache`).
+
+`dist/_headers` carries the headers for hosts that read it ([Netlify](https://docs.netlify.com/manage/routing/headers/), [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/headers/)). Cloudflare Pages caps a file at [25 MiB](https://developers.cloudflare.com/pages/platform/limits/), and the WebGPU runtime `ort-wasm-simd-threaded.asyncify.wasm` is 27.4 MiB, so it cannot be hosted there unchanged.
+
+nginx:
+
+```nginx
+location / {
+  root /srv/cheki-camera;
+  add_header Cross-Origin-Opener-Policy same-origin always;
+  add_header Cross-Origin-Embedder-Policy require-corp always;
+  add_header Cache-Control no-cache always;
+  add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'" always;
+  types {
+    text/html html;
+    text/css css;
+    text/javascript js mjs;
+    application/json json;
+    application/manifest+json webmanifest;
+    application/wasm wasm;
+    image/png png;
+    application/octet-stream onnx tflite;
+  }
+}
+```
+
+## Local only
+
+The Content Security Policy limits network connections to the app's own origin. A worker takes its policy from the headers of its own script ([MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy#csp_in_workers)), so the headers must cover `worker.js`, `sw.js` and `onnxruntime/*.mjs`. The policy has to allow:
+
+- `'unsafe-eval'`: WebAssembly, and the `Function()` calls in the OpenCV and ONNX Runtime builds and in the app's runtime imports;
+- `blob:` and `data:`: photos, textures, the OpenCV WebAssembly payload and runtime workers;
+- inline styles: the foil effect injects a `<style>` element.
+
+MediaPipe's usage logging is removed from the vendored bundle ([patch](assets/vendor/mediapipe/README.md)).
+
+## Offline updates
+
+The service worker installs a version only after its shell and all runtime assets are cached and match the build hashes. An interrupted download resumes on the next visit, and the previous version keeps working until then. A downloaded update applies after every app window is closed. Both versions are stored in the meantime.
+
+Cached files keep the headers they were downloaded with, so a header-only change reaches installed apps only together with a change to a shell file and to a runtime asset.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/imaging/` | Imaging algorithms, a maintained source snapshot ([provenance](src/imaging/PROVENANCE.md)) |
+| `src/engine/` | Image worker and its browser adapters (codec, model runtime, face detector) |
+| `src/live/` | Live outline: model detection plus optical-flow tracking |
+| `src/effects/` | Photo gloss, original-color metallic signature reflection and mask editing |
+| `src/censor/` | Local face detection, editable circles and brushes, blur/pixelate/mosaic |
+| `src/ui/` | Camera, gallery, viewer and editor screens, navigation stack and zoom ([design system](design-system.md)) |
+| `assets/models/` | ONNX models |
+| `assets/vendor/` | OpenCV.js and MediaPipe browser runtimes |
+| `public/` | HTML, CSS, manifest, icons |
+
+ONNX Runtime files are copied from `node_modules/onnxruntime-web` at build time. The build fails if any source or asset resolves outside this folder.
+
+## Data
+
+Photos live in IndexedDB (`cheki-camera`): original, plain crop, finished output, settings, signature mask and editable censor regions. A change appears in the app only after it has been written. Browsers can still evict site storage, so export anything you want to keep.
+
+## Processing progress
+
+`queue` (`src/queue.ts`) is the only API the UI needs.
+
+```ts
+queue.subscribe(listener: () => void)   // called on every change
+queue.progress(): Progress | null       // null when idle
+queue.timings(): Timings                // ms per stage of the last saved photo
+queue.busy(): boolean
+
+type Progress = {
+  stage: Stage;
+  phase: string;     // English label for the stage
+  fraction: number;  // 0–1 for the current photo, never decreases
+  photoId: string;
+  done: number;      // photos finished in this batch
+  total: number;     // photos in this batch, grows when more are added
+  download?: { file: string; loaded: number; total: number | null }; // bytes, model files only
+};
+type Stage = "load" | "decode" | "detect" | "crop" | "upscale" | "beauty" | "denoise" | "balance" | "sharpen" | "encode" | "save";
+```
+
+- Overall batch fraction is `(done + fraction) / total`.
+- Stages that do not apply are skipped, so `fraction` can jump. `upscale` advances per tile.
+- `load` appears when a model or runtime is first needed. `download` is set on model file events; `total` is null if the server sends no `Content-Length`. The OpenCV, MediaPipe and ONNX Runtime files report no bytes.
+- The engine preloads OpenCV, the pose, item-type and upscale models when the app is idle. A photo added during preload waits for at most the step in flight.
+
+## Model errors
+
+A model or runtime that cannot be used makes the engine request reject with `ModelError` (`src/engine/errors.ts`). No fallback crop is produced.
+
+```ts
+class ModelError extends Error {
+  fault: { reason: "unavailable" | "load"; file: string; detail: string };
+}
+```
+
+| `reason` | Meaning |
+|---|---|
+| `unavailable` | The file could not be downloaded (network error or HTTP status in `detail`): ONNX models, `opencv.js`, the ONNX Runtime module |
+| `load` | The file arrived but could not be started; `detail` is the cause. Face detection failures report this reason |
+
+`src/ui/modelCheck.ts` turns it into the message stored on the photo. Retry processes the photo again in a fresh worker. A WebGPU failure other than a missing file falls back to WASM without an error. Face detection used only to turn a print upright stays optional.
+
+## Performance
+
+Upscaling runs on WebGPU when the adapter has `shader-f16`, otherwise on WASM. Everything that decides crop geometry stays on WASM, so corners are the same on every device.
+
+## Live outline benchmark
+
+```sh
+bun run build
+node tools/stageBenchmark.mjs <folder of .jpg scene photos>
+```
+
+Then, in the running app's console: `(await import('/bench/live.js')).run()`.
+
+## Censoring
+
+Save shows a preview and a Censor before saving entry. Face detection runs locally in a worker; each circle follows the detected face size, with adjustable radius. Circles remain editable after saving. Add, move, remove, brush and erase are available with Blur, Pixelate and Mosaic.
+
+Censor edits apply to previews, JPEG/PNG, batch ZIP and reflection exports. Original downloads are explicitly unedited and uncensored. A changed crop invalidates the mask and blocks edited exports until censoring is reviewed. Detection can miss faces; inspect the preview before exporting.

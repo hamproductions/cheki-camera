@@ -1,0 +1,21 @@
+{
+  "name": "cheki-camera",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "typecheck": "tsc",
+    "build": "tsc && node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "start": "bun run build && bun run serve"
+  },
+  "dependencies": {
+    "fflate": "0.8.2",
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
+  }
+}

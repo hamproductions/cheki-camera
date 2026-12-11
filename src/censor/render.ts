@@ -1,0 +1,51 @@
+import { canvasBlob, createCanvas, loadImage } from "../effects/canvas";
+import { boxBlur, hexMosaic, pixelate } from "./pixels";
+import type { CensorEdit, CensorStyle } from "./types";
+
+const MIN_CELL = 0.015;
+const MAX_CELL = 0.07;
+const BLUR_PER_CELL = 0.8;
+const BLUR_WORK_RADIUS = 4;
+const MOSAIC_PER_CELL = 1.15;
+
+export const clampStrength = (strength: number) => Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 0.5;
+
+export function effectLayer(source: CanvasImageSource, width: number, height: number, style: CensorStyle, strength: number) {
+  const cell = Math.max(width, height) * (MIN_CELL + (MAX_CELL - MIN_CELL) * clampStrength(strength));
+  const radius = cell * BLUR_PER_CELL;
+  const scale = style === "blur" ? Math.min(1, BLUR_WORK_RADIUS / radius) : 1;
+  const work = createCanvas(width * scale, height * scale);
+  const w = work.canvas.width, h = work.canvas.height;
+  work.context.imageSmoothingQuality = "high";
+  work.context.drawImage(source, 0, 0, w, h);
+  const image = work.context.getImageData(0, 0, w, h);
+  if (style === "blur") boxBlur(image.data, w, h, Math.max(1, Math.round(radius * scale)));
+  else if (style === "mosaic") hexMosaic(image.data, w, h, cell * MOSAIC_PER_CELL);
+  else pixelate(image.data, w, h, cell);
+  work.context.putImageData(image, 0, 0);
+  if (scale === 1) return work.canvas;
+  const full = createCanvas(width, height);
+  full.context.imageSmoothingQuality = "high";
+  full.context.drawImage(work.canvas, 0, 0, full.canvas.width, full.canvas.height);
+  return full.canvas;
+}
+
+export function drawMasked(target: CanvasRenderingContext2D, effect: CanvasImageSource, mask: CanvasImageSource, scratch: ReturnType<typeof createCanvas>) {
+  const { width, height } = scratch.canvas;
+  scratch.context.globalCompositeOperation = "copy";
+  scratch.context.drawImage(effect, 0, 0, width, height);
+  scratch.context.globalCompositeOperation = "destination-in";
+  scratch.context.drawImage(mask, 0, 0, width, height);
+  scratch.context.globalCompositeOperation = "source-over";
+  target.drawImage(scratch.canvas, 0, 0);
+}
+
+export async function renderCensoredImage(imageUrl: string, { mask, style, strength }: CensorEdit): Promise<Blob> {
+  const [image, bitmap] = await Promise.all([loadImage(imageUrl), createImageBitmap(mask)]);
+  const output = createCanvas(image.naturalWidth, image.naturalHeight);
+  const { width, height } = output.canvas;
+  output.context.drawImage(image, 0, 0);
+  drawMasked(output.context, effectLayer(image, width, height, style, strength), bitmap, createCanvas(width, height));
+  bitmap.close();
+  return canvasBlob(output.canvas);
+}

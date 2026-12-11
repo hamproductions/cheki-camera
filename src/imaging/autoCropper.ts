@@ -1,0 +1,162 @@
+import { scanOpenCvPrint, rectifyOpenCvQuad, loadOpenCv } from "./openCvScan";
+import { CropOptions, rectifyPhoto } from "./cropModes";
+import { detectPhotoQuad } from "./photoDetect";
+import { Quad, polygonArea } from "./geometry";
+import { quadContains } from "./quadOverlap";
+import { DetectionStatus } from "./printDetect";
+import { PrintKind } from "./profiles";
+import { RGBAImage, rotateQuarterTurns } from "./raster";
+import { nearestKind } from "./scan";
+import { FinishOptions, finishPrint, OUTPUT_QUALITY } from "./finishPrint";
+import { detectChekiPrint } from "./chekiAnalysis";
+import { imageBoundsTurn } from "./chekiModel";
+import { InnerPhoto, Rect } from "./innerPhoto";
+import { modelInnerPhoto } from "./innerModel";
+import { warpCard } from "./chekiVision";
+import { sleeveQuad, trimEdges } from "./edgeTrim";
+import { classifyItemType, DetectedItemType } from "./itemType";
+import { decodeToRGBA, encodeJpegDataUrl } from "../engine/codec";
+import FaceDetector from "../engine/faces";
+import { timed } from "../engine/progress";
+import { rethrowModelError } from "../engine/errors";
+
+export type PrintAnalysis = {
+  status: DetectionStatus;
+  confidence: number;
+  quad: Quad | null;
+  candidates?: Quad[];
+  selectionCandidates?: Quad[];
+  kind: PrintKind;
+  itemType?: DetectedItemType | null;
+  oriented?: boolean;
+  /** Source-image size the quad is expressed in. */
+  imageSize: { width: number; height: number };
+  reason?: string;
+};
+
+async function faceCount(image: RGBAImage) {
+  try {
+    return (await FaceDetector.detect(encodeJpegDataUrl(image))).length;
+  } catch {
+    return null;
+  }
+}
+
+async function findFaces(image: RGBAImage): Promise<Rect[]> {
+  const faces = await FaceDetector.detect(encodeJpegDataUrl(image));
+  return faces.map(({ frame }) => ({ x: frame?.left ?? 0, y: frame?.top ?? 0, w: frame?.width ?? 0, h: frame?.height ?? 0 }));
+}
+
+async function uprightByFaces(image: RGBAImage) {
+  if (await faceCount(image) !== 0) return image;
+  const flipped = rotateQuarterTurns(image, 2);
+  return (await faceCount(flipped) ?? 0) > 0 ? flipped : image;
+}
+
+export type CropVariants = { plain: string; enhanced: string; photoWindow: Rect | null };
+type PreparedPrint = { print: RGBAImage; inner: InnerPhoto | null; photoOnly: boolean };
+
+const unsleeve = (print: RGBAImage) => {
+  const sleeve = sleeveQuad(print);
+  return trimEdges(sleeve ? warpCard(print, sleeve.quad, sleeve.width, sleeve.height) : print);
+};
+
+const chekiPrint = async (print: RGBAImage, photoOnly: boolean): Promise<PreparedPrint> => {
+  const trimmed = unsleeve(print);
+  return { print: trimmed, inner: await modelInnerPhoto(trimmed), photoOnly };
+};
+
+const normalizedWindow = ({ print, inner }: PreparedPrint): Rect | null => inner && { x: inner.rect.x / print.width, y: inner.rect.y / print.height, w: inner.rect.w / print.width, h: inner.rect.h / print.height };
+
+const encodePrint = (print: RGBAImage) => encodeJpegDataUrl(print, OUTPUT_QUALITY / 100);
+
+const finishOptions = (opts: CropOptions | undefined, photoOnly: boolean): FinishOptions => ({ photoOnly, enhance: opts?.enhance, beauty: opts?.beauty, upscale: opts?.upscale, findFaces });
+
+async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promise<PreparedPrint | null> {
+  const source = await decodeToRGBA(uri);
+  if (opts?.mode && opts.mode !== "cheki") {
+    const print = rectifyPhoto(source, quad, opts.mode);
+    if (!print) throw new Error("Could not correct the selected corners");
+    return { print: opts.mode === "free" ? print : unsleeve(print), inner: null, photoOnly: false };
+  }
+  const kind = opts?.chekiType && opts.chekiType !== "auto" ? opts.chekiType : nearestKind(quad, source);
+  const boundsTurn = imageBoundsTurn(quad, source);
+  if (boundsTurn !== null) {
+    const whole = rotateQuarterTurns(source, opts?.oriented ? (4 - boundsTurn) % 4 : 0);
+    return chekiPrint(whole, !!opts?.photoOnly);
+  }
+  const r = rectifyOpenCvQuad(source, quad, kind, opts?.oriented);
+  if (!r.print) return null;
+  return chekiPrint(opts?.oriented ? r.print : await uprightByFaces(r.print), !!opts?.photoOnly);
+}
+
+export const AutoCropper = {
+  /** In-house four-corner print detection (runs locally; nothing is uploaded). */
+  analyze: async (uri: string, opts?: CropOptions): Promise<PrintAnalysis | null> => {
+    try {
+      const source = await decodeToRGBA(uri);
+      const result = await AutoCropper.detectPrint(source, opts);
+      return result && opts?.mode !== "free" ? { ...result, itemType: await classifyItemType(source, result.quad) } : result;
+    } catch (e) {
+      rethrowModelError(e);
+      console.warn("Print analysis failed", e);
+      return null;
+    }
+  },
+
+  detectPrint: async (source: RGBAImage, opts?: CropOptions): Promise<PrintAnalysis | null> => {
+    try {
+      if (opts?.mode === "free") {
+        return { status: "none", confidence: 0, quad: null, candidates: [], kind: "unknown", imageSize: { width: source.width, height: source.height } };
+      }
+      if (opts?.mode && opts.mode !== "cheki") {
+        const quad = detectPhotoQuad(await loadOpenCv(), source, opts.mode);
+        return { status: quad ? "low-confidence" : "none", confidence: 0, quad, candidates: quad ? [quad] : [], kind: "unknown", imageSize: { width: source.width, height: source.height }, reason: "Check the photo's four outer corners" };
+      }
+      const model = await detectChekiPrint(source, opts?.chekiType);
+      if (model) return model;
+      const types = opts?.chekiType === "auto" ? ["mini", "square", "wide"] as const : [opts?.chekiType ?? "mini"] as const;
+      let r = await scanOpenCvPrint(source, types[0]);
+      const scans = [r];
+      for (const type of types.slice(1)) {
+        const next = await scanOpenCvPrint(source, type);
+        scans.push(next);
+        if (next.detection.quad && (!r.detection.quad || next.detection.confidence > r.detection.confidence)) r = next;
+      }
+      const best = r;
+      for (const next of scans) {
+        if (best.kind !== "mini" && next.detection.quad && best.detection.quad && r.detection.quad && next.detection.confidence >= best.detection.confidence * .75 && quadContains(next.detection.quad, best.detection.quad) && polygonArea(next.detection.quad) > polygonArea(r.detection.quad)) r = next;
+      }
+      return {
+        status: r.detection.status,
+        confidence: r.detection.confidence,
+        quad: r.detection.quad,
+        candidates: r.detection.candidates,
+        selectionCandidates: r.detection.selectionCandidates,
+        kind: r.kind,
+        imageSize: { width: source.width, height: source.height },
+        reason: r.detection.reason
+      };
+    } catch (e) {
+      rethrowModelError(e);
+      console.warn("Print analysis failed", e);
+      return null;
+    }
+  },
+
+  /** Encodes the plain crop and its enhanced copy (the plain one again when enhance is off) from one decode. Returns null on failure. */
+  cropVariants: async (uri: string, quad: Quad, opts?: CropOptions): Promise<CropVariants | null> => {
+    try {
+      const prepared = await timed("crop", () => preparePrint(uri, quad, opts));
+      if (!prepared) return null;
+      const finish = finishOptions(opts, prepared.photoOnly);
+      const plain = encodePrint(await finishPrint(prepared.print, prepared.inner, { ...finish, enhance: false }));
+      const enhanced = opts?.enhance === false ? plain : encodePrint(await finishPrint(prepared.print, prepared.inner, { ...finish, enhance: true }));
+      return { plain, enhanced, photoWindow: normalizedWindow(prepared) };
+    } catch (e) {
+      rethrowModelError(e);
+      console.warn("Quad crop failed", e);
+      return null;
+    }
+  }
+};

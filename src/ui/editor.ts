@@ -1,0 +1,283 @@
+import { mountCensorEditor } from "../censor";
+import { extractPrints } from "../extractPrints";
+import { queue } from "../queue";
+import { store } from "../store";
+import { censorNeedsReview, censorOf, Photo, photoState, Settings } from "../types";
+import { attachCompare } from "./compare";
+import { createCropScreen } from "./cropScreen";
+import { $, errorText, notify, urlFor } from "./dom";
+import { createEnhanceScreen } from "./enhanceScreen";
+import type { Quad } from "../imaging/geometry";
+import { nav, Page } from "./nav";
+import { createReviewScreen } from "./reviewScreen";
+import { confirmDelete, createSaveSheet } from "./sheets";
+import { createSignatureScreen } from "./signatureScreen";
+import { createPhotoList } from "./strip";
+import { attachZoom } from "./zoom";
+
+type Initial = Pick<Photo, "settings" | "formatChosen" | "signature" | "censor" | "censorReview">;
+type Opened = { id: string; initial: Initial; history: Initial[] };
+
+const OPENING_CENSOR = `
+<div class="editor">
+  <header class="appbar">
+    <div class="appbar-start"><button type="button" class="btn btn-text">Cancel</button></div>
+    <h2 class="appbar-title">Censor</h2>
+  </header>
+  <div class="empty"><p role="status">Opening censor…</p></div>
+</div>
+`;
+
+export function createEditor() {
+  let opened: Opened | null = null;
+  let extracting = false;
+  let commit = () => {};
+  const initialOf = ({ settings, formatChosen, signature, censor, censorReview }: Photo): Initial => ({ settings, formatChosen, signature, censor, censorReview });
+  const remember = (photo: Photo) => {
+    if (opened?.id === photo.id) opened.history.push(initialOf(photo));
+  };
+  const current = () => opened && store.get(opened.id) || null;
+
+  const save = async (id: string, patch: (photo: Photo) => Partial<Photo>) => {
+    try {
+      await store.update(id, (photo) => ({ error: "", ...patch(photo) }));
+      queue.run();
+      return true;
+    } catch (error) {
+      notify(`Couldn't save to this device: ${errorText(error)}`);
+      render();
+      return false;
+    }
+  };
+
+  const change = async (patch: Partial<Settings> | ((settings: Settings) => Partial<Settings>), formatChosen = false) => {
+    const target = opened;
+    if (!target) return;
+    let previous: Initial | undefined;
+    const saved = await save(target.id, (photo) => {
+      previous = initialOf(photo);
+      return { settings: { ...photo.settings, ...(typeof patch === "function" ? patch(photo.settings) : patch) }, formatChosen: photo.formatChosen || formatChosen };
+    });
+    if (!saved || !previous) return;
+    target.history.push(previous);
+    render();
+  };
+
+  const review = createReviewScreen((offset) => step(offset), () => render());
+  const crop = createCropScreen(current, change, (picked) => extract(picked));
+  const enhance = createEnhanceScreen(current, change);
+  const signature = createSignatureScreen(remember);
+  const saveSheet = createSaveSheet(current, () => openCensor(true));
+  const filmstrip = createPhotoList($("strip"), (id) => select(id) && render(), (button, id) => button.setAttribute("aria-current", String(opened?.id === id)));
+
+  function render() {
+    const photo = current();
+    if (!photo || !opened) return;
+    const screen = nav.screen();
+    if (screen === "crop-view") crop.render(photo);
+    if (screen === "enhance-view") enhance.render(photo);
+    saveSheet.render();
+    if (screen !== "review-view") return;
+    review.render(photo);
+    $("undo").hidden = $("cancel").hidden = !opened.history.length;
+  }
+
+  function select(id: string) {
+    const photo = store.get(id);
+    if (!photo) return false;
+    opened = { id, initial: initialOf(photo), history: [] };
+    review.reset();
+    filmstrip.render();
+    filmstrip.reveal(id);
+    return true;
+  }
+
+  const viewer: Page = {
+    screen: "review-view",
+    enter: () => { render(); if (opened) filmstrip.reveal(opened.id); },
+    resume: render,
+    exit: () => {
+      review.hide();
+      opened = null;
+    }
+  };
+
+  const open = (id: string) => {
+    if (select(id)) nav.open(viewer, "done");
+  };
+
+  function step(offset: number) {
+    const all = store.all();
+    const next = all[all.findIndex((p) => p.id === opened?.id) + offset];
+    if (next && select(next.id)) render();
+  }
+
+  const restoring = (screen: string, view: { open: () => void; hide?: () => void }): Page => {
+    let start: (Initial & { depth: number }) | null = null;
+    let done = false;
+    return {
+      screen,
+      enter: () => {
+        const photo = current();
+        if (!photo || !opened) return;
+        start = { ...initialOf(photo), depth: opened.history.length };
+        done = false;
+        commit = () => { done = true; };
+        review.hide();
+        view.open();
+        render();
+      },
+      exit: () => {
+        view.hide?.();
+        const target = opened;
+        if (done || !target || !start || target.history.length <= start.depth) return;
+        const { settings, formatChosen, depth } = start;
+        save(target.id, () => ({ settings, formatChosen })).then((saved) => { if (saved) target.history.length = depth; });
+      }
+    };
+  };
+
+  const cropPage = restoring("crop-view", crop);
+  const enhancePage = restoring("enhance-view", enhance);
+
+  const signaturePage: Page = {
+    screen: "signature-view",
+    enter: () => {
+      const photo = current();
+      review.hide();
+      if (photo) signature.open(photo);
+    },
+    exit: signature.close
+  };
+
+  function openSignature() {
+    const photo = current();
+    if (photo?.output && photoState(photo) === "ready") nav.open(signaturePage, "signature-discard");
+  }
+
+  function openCensor(fromSave = false) {
+    const photo = current();
+    if (!photo?.output || photoState(photo) !== "ready") return;
+    let mounted: Awaited<ReturnType<typeof mountCensorEditor>> | null = null;
+    let compare: ReturnType<typeof attachCompare> | null = null;
+    let closed = false;
+    const mount = async (output: Blob) => {
+      const host = $("censor-view");
+      host.innerHTML = OPENING_CENSOR;
+      host.querySelector("button")!.addEventListener("click", () => nav.back());
+      try {
+        const editor = await mountCensorEditor(host, {
+          imageUrl: urlFor(output),
+          initial: censorOf(photo),
+          requireMask: censorNeedsReview(photo),
+          onCancel: () => nav.back(),
+          onSave: async (edit) => {
+            if (closed || opened?.id !== photo.id) return;
+            let before: Photo | undefined;
+            const saved = await save(photo.id, (current) => {
+              if (current.output !== photo.output || current.renderedKey !== photo.renderedKey || photoState(current) !== "ready") throw new Error("Crop changed. Reopen Censor.");
+              before = current;
+              return { censor: edit ? { ...edit, key: photo.renderedKey } : null, censorReview: false };
+            });
+            if (!saved) throw new Error("Censor wasn't saved. Try again.");
+            if (before) remember(before);
+            if (!closed) nav.back();
+          }
+        });
+        if (closed) return editor.destroy();
+        mounted = editor;
+        const surface = host.querySelector<HTMLElement>(".zoom")!;
+        attachZoom(surface, { editing: true });
+        compare = attachCompare(host.querySelector<HTMLButtonElement>("[data-compare]")!, surface, () => output);
+        if (fromSave && !censorOf(photo)) host.querySelector<HTMLButtonElement>('[data-action="find"]')?.click();
+      } catch (error) {
+        if (closed) return;
+        notify(`Couldn't open censor: ${errorText(error)}`);
+        nav.back();
+      }
+    };
+    nav.open({
+      screen: "censor-view",
+      enter: () => {
+        review.hide();
+        mount(photo.output!);
+      },
+      exit: () => {
+        closed = true;
+        mounted?.destroy();
+        compare?.destroy();
+        $("censor-view").replaceChildren();
+      }
+    });
+  }
+
+  async function extract(picked?: Quad[]) {
+    if (!opened || extracting) return;
+    const id = opened.id;
+    extracting = true;
+    try {
+      const count = await extractPrints(id, picked);
+      if (opened?.id === id && nav.screen() === "crop-view") {
+        commit();
+        await nav.back();
+        if (select(id)) render();
+      }
+      notify(`Extracted ${count} prints. Each keeps the original photo.`);
+    } catch (error) {
+      notify(errorText(error));
+    } finally {
+      extracting = false;
+    }
+  }
+
+  $("done").addEventListener("click", nav.back);
+  $("previous").addEventListener("click", () => step(-1));
+  $("next").addEventListener("click", () => step(1));
+  $("mode-crop").addEventListener("click", () => nav.open(cropPage, "crop-done"));
+  $("set-corners").addEventListener("click", () => nav.open(cropPage, "crop-done"));
+  $("mode-enhance").addEventListener("click", () => nav.open(enhancePage, "enhance-done"));
+  $("mode-ink").addEventListener("click", openSignature);
+  $("mode-censor").addEventListener("click", () => openCensor());
+  $("mode-save").addEventListener("click", saveSheet.open);
+  for (const id of ["crop-done", "enhance-done"]) $(id).addEventListener("click", () => {
+    commit();
+    nav.back();
+  });
+  for (const id of ["crop-cancel", "enhance-cancel", "signature-discard"]) $(id).addEventListener("click", nav.back);
+  $("undo").addEventListener("click", async () => {
+    const target = opened;
+    const previous = target?.history.pop();
+    if (!target || !previous) return;
+    if (!await save(target.id, () => previous)) target.history.push(previous);
+    render();
+  });
+  $("cancel").addEventListener("click", async () => {
+    const target = opened;
+    if (!target || !await save(target.id, () => target.initial)) return;
+    target.history = [];
+    render();
+  });
+  for (const id of ["retry", "crop-retry", "enhance-retry"]) $(id).addEventListener("click", () => opened && save(opened.id, () => ({})));
+  $("delete").addEventListener("click", () => {
+    const id = opened?.id;
+    if (!id) return;
+    confirmDelete("Delete this photo?", async () => {
+      const index = store.all().findIndex((p) => p.id === id);
+      review.hide();
+      try {
+        await store.remove(id);
+      } catch (error) {
+        render();
+        return notify(`Couldn't delete: ${errorText(error)}`);
+      }
+      const next = store.all()[Math.min(index, store.all().length - 1)];
+      if (next && select(next.id)) render();
+      else nav.back();
+    });
+  });
+
+  store.subscribe(render);
+  queue.subscribe(render);
+
+  return { open };
+}

@@ -1,0 +1,110 @@
+import type { CensorEdit } from "./censor/types";
+import type { ModelFault } from "./engine/errors";
+import type { ChekiTypeSetting } from "./imaging/cropState";
+import type { Quad } from "./imaging/geometry";
+import type { Rect } from "./imaging/innerPhoto";
+import type { PrintKind } from "./imaging/profiles";
+import type { FoilPattern } from "./effects/patterns";
+
+export type Format = "cheki" | "bromide" | "free";
+export type Size = { width: number; height: number };
+
+export type Settings = {
+  format: Format;
+  chekiType: ChekiTypeSetting;
+  quad: Quad | null;
+  turns: number;
+  photoOnly: boolean;
+  enhance: boolean;
+  beauty: boolean;
+  upscale: boolean;
+  foil: FoilPattern;
+};
+
+export type Analysis = {
+  quad: Quad | null;
+  candidates: Quad[];
+  selectionCandidates?: Quad[];
+  kind: PrintKind;
+  oriented: boolean;
+  itemType: string | null;
+  imageSize: Size;
+};
+
+export type Photo = {
+  id: string;
+  createdAt: number;
+  original: Blob;
+  thumb: Blob;
+  settings: Settings;
+  formatChosen: boolean;
+  extracted?: boolean;
+  analyses: Record<string, Analysis>;
+  plain: Blob | null;
+  output: Blob | null;
+  photoWindow?: Rect | null;
+  censorReview?: boolean;
+  censor?: CensorEdit & { key: string; thumb?: { key: string; blob: Blob } } | null;
+  signature: { key: string; blob: Blob } | null;
+  renderedKey: string;
+  error: string;
+};
+
+export type Stage = "load" | "decode" | "detect" | "crop" | "upscale" | "denoise" | "balance" | "sharpen" | "beauty" | "encode" | "save";
+export type Download = { file: string; loaded: number; total: number | null };
+export type StageProgress = { stage: Stage; fraction: number; download?: Download };
+export type Timings = Partial<Record<Stage, number>>;
+
+export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis> };
+export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; timings: Timings };
+export type LiveResult = { quad: Quad | null; prints?: Quad[]; imageSize: Size; ms: number };
+
+export type SignatureLayer = { blob: Blob; width: number; height: number; coverage: number };
+
+export type EngineRequest =
+  | { id: number; type: "signature"; image: Blob }
+  | { id: number; type: "process"; input: ProcessInput }
+  | { id: number; type: "live"; frame: ImageBitmap }
+  | { id: number; type: "warm" };
+
+export type EngineResponse =
+  | { id: number; progress: StageProgress }
+  | { id: number; result: unknown }
+  | { id: number; error: string; fault?: ModelFault };
+
+export const DEFAULT_SETTINGS: Settings = { format: "cheki", chekiType: "auto", quad: null, turns: 0, photoOnly: false, enhance: true, beauty: false, upscale: true, foil: "none" };
+
+export const analysisKey = ({ format, chekiType }: Settings) => format === "cheki" ? `cheki:${chekiType}` : format;
+
+export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2 });
+
+export const signatureKey = ({ format, chekiType, quad, turns, photoOnly }: Settings) => JSON.stringify([format, chekiType, quad, turns, photoOnly]);
+
+function savedSignatureKey(key: string) {
+  try {
+    const parsed = JSON.parse(key);
+    return Array.isArray(parsed) ? JSON.stringify(parsed) : signatureKey(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function signatureOf({ signature, renderedKey }: Photo) {
+  const key = savedSignatureKey(renderedKey);
+  return key && signature && savedSignatureKey(signature.key) === key ? signature.blob : null;
+}
+
+export function censorOf({ censor, renderedKey }: Photo) {
+  const key = savedSignatureKey(renderedKey);
+  return key && censor && savedSignatureKey(censor.key) === key ? censor : null;
+}
+
+export const CENSOR_REVIEW = "Review censor for this crop before saving.";
+
+export const censorNeedsReview = (photo: Photo) => !!photo.censorReview || !!photo.censor && !censorOf(photo);
+
+export function photoState(photo: Photo): "error" | "pending" | "corners" | "ready" {
+  if (photo.error) return "error";
+  if (photo.renderedKey !== renderKey(photo.settings)) return "pending";
+  return photo.output ? "ready" : "corners";
+}

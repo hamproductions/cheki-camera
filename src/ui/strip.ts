@@ -1,0 +1,124 @@
+import { queue } from "../queue";
+import { store } from "../store";
+import { censoredThumb } from "../processedPhoto";
+import { censorNeedsReview, censorOf, Photo, photoState } from "../types";
+import { modelDownload } from "../offline";
+import { $, urlFor } from "./dom";
+import { downloadText } from "./stages";
+
+const LABELS = { pending: "Waiting", corners: "Check", error: "Failed", ready: "" };
+const DESCRIPTIONS = { pending: "waiting to process", corners: "needs corners", error: "failed", ready: "ready" };
+const CHECK = `<span class="photo-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>`;
+
+const setSource = (image: HTMLImageElement, blob: Blob) => {
+  const url = urlFor(blob);
+  if (image.getAttribute("src") !== url) image.src = url;
+};
+
+const sources = new WeakMap<HTMLImageElement, Photo>();
+
+function showPhoto(image: HTMLImageElement, photo: Photo) {
+  if (sources.get(image) === photo) return;
+  sources.set(image, photo);
+  if (censorNeedsReview(photo)) { image.removeAttribute("src"); return; }
+  if (!censorOf(photo)) return setSource(image, photo.thumb);
+  image.removeAttribute("src");
+  censoredThumb(photo).then((blob) => {
+    if (sources.get(image) === photo) setSource(image, blob);
+  }).catch((error) => {
+    console.warn("Could not draw the thumbnail", error);
+    const label = image.parentElement?.querySelector(".photo-label");
+    if (label) label.textContent = "Failed";
+  });
+}
+
+export function createPhotoList(list: HTMLElement, onSelect: (id: string) => void, mark: (button: HTMLButtonElement, id: string) => void) {
+  const items = new Map<string, HTMLLIElement>();
+
+  const create = (id: string) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    const image = document.createElement("img");
+    const label = document.createElement("span");
+    image.alt = "";
+    image.loading = "lazy";
+    button.type = "button";
+    button.className = "photo";
+    label.className = "photo-label";
+    button.append(image, label);
+    button.insertAdjacentHTML("beforeend", CHECK);
+    button.addEventListener("click", () => onSelect(id));
+    item.append(button);
+    items.set(id, item);
+    return item;
+  };
+
+  const render = () => {
+    items.forEach((item, id) => {
+      if (store.get(id)) return;
+      item.remove();
+      items.delete(id);
+    });
+    store.all().forEach((photo, index) => {
+      const item = items.get(photo.id) ?? create(photo.id);
+      const button = item.firstElementChild as HTMLButtonElement;
+      const [image, label] = button.children as unknown as [HTMLImageElement, HTMLSpanElement];
+      const state = photoState(photo);
+      showPhoto(image, photo);
+      label.textContent = LABELS[state];
+      button.dataset.state = state;
+      button.setAttribute("aria-label", `Photo ${index + 1}, ${DESCRIPTIONS[state]}`);
+      mark(button, photo.id);
+      if (list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null);
+    });
+  };
+
+  store.subscribe(render);
+  render();
+
+  return {
+    render,
+    reveal: (id: string) => requestAnimationFrame(() => items.get(id)?.scrollIntoView({ block: "nearest", inline: "center" }))
+  };
+}
+
+export function watchLatest() {
+  const render = () => {
+    const photos = store.all();
+    const latest = photos[photos.length - 1];
+    const review = $<HTMLButtonElement>("review");
+    review.hidden = !latest;
+    $("review-empty").hidden = !!latest;
+    if (!latest) return;
+    showPhoto(review.querySelector("img")!, latest);
+    review.querySelector(".badge")!.textContent = String(photos.length);
+    review.setAttribute("aria-label", `Review ${photos.length} ${photos.length === 1 ? "photo" : "photos"}`);
+  };
+  store.subscribe(render);
+  render();
+}
+
+export function watchProgress() {
+  const render = () => {
+    const progress = queue.progress();
+    const download = progress?.download ? { done: progress.download.loaded, total: progress.download.total } : modelDownload.get();
+    const failed = store.all().filter((photo) => photo.error).length;
+    const text = download ? downloadText(download)
+      : progress ? `Processing ${progress.done + 1} of ${progress.total}: ${progress.phase.toLowerCase()}`
+        : failed ? `${failed} failed. Open a photo to retry.` : "";
+    const value = download ? download.total ? download.done / download.total : 0
+      : progress ? (progress.done + progress.fraction) / progress.total : 0;
+    document.querySelectorAll<HTMLElement>("[data-queue]").forEach((element) => {
+      element.hidden = !text;
+      element.toggleAttribute("data-idle", !progress && !download);
+      element.querySelector("p")!.textContent = text;
+      const bar = element.querySelector("progress")!;
+      bar.hidden = !progress && !download;
+      bar.value = value;
+    });
+  };
+  store.subscribe(render);
+  queue.subscribe(render);
+  modelDownload.subscribe(render);
+  render();
+}

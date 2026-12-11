@@ -1,0 +1,135 @@
+import { createCanvas, loadImage } from "./canvas";
+
+export type SignatureTool = "paint" | "erase";
+export type SignatureEditorOptions = {
+  imageUrl: string;
+  signatureUrl?: string | null;
+  onChange?: (signatureUrl: string | null) => void;
+};
+
+const MAX_SIDE = 2048;
+const UNDO_LIMIT = 10;
+const BRUSH = { paint: 0.014, erase: 0.05 };
+
+export async function mountSignatureEditor(container: HTMLElement, { imageUrl, signatureUrl, onChange }: SignatureEditorOptions) {
+  const [photo, signature] = await Promise.all([loadImage(imageUrl), signatureUrl ? loadImage(signatureUrl) : null]);
+  const scale = Math.min(1, MAX_SIDE / Math.max(photo.naturalWidth, photo.naturalHeight));
+  const { canvas, context } = createCanvas(photo.naturalWidth * scale, photo.naturalHeight * scale);
+  const { width, height } = canvas;
+  const source = createCanvas(width, height);
+  source.context.drawImage(photo, 0, 0, width, height);
+  const ink = context.createPattern(source.canvas, "no-repeat");
+  if (!ink) throw new Error("Canvas unavailable");
+
+  const wrapper = document.createElement("div");
+  wrapper.style.cssText = `position:relative;margin-inline:auto;width:min(100%,calc(var(--foil-max-height,70vh) * ${width / height}))`;
+  const backdrop = document.createElement("img");
+  backdrop.src = imageUrl;
+  backdrop.alt = "Photo being edited";
+  backdrop.style.cssText = "display:block;width:100%;filter:brightness(.4)";
+  canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;filter:drop-shadow(0 0 1px #ff4fa3) drop-shadow(0 0 1px #ff4fa3)";
+  canvas.setAttribute("aria-label", "Signature mask. Drag to paint or erase.");
+  wrapper.append(backdrop, canvas);
+  container.replaceChildren(wrapper);
+  if (signature) context.drawImage(signature, 0, 0, width, height);
+  const initial = context.getImageData(0, 0, width, height);
+
+  const history: ImageData[] = [];
+  const abort = new AbortController();
+  const options = { signal: abort.signal };
+  let tool: SignatureTool = "paint";
+  let last: { x: number; y: number } | null = null;
+  let pointer: number | null = null;
+  let revertible = false;
+
+  const getSignatureUrl = () => {
+    const { data } = context.getImageData(0, 0, width, height);
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 127) return canvas.toDataURL("image/png");
+    return null;
+  };
+  const changed = () => onChange?.(getSignatureUrl());
+  const remember = () => {
+    history.push(context.getImageData(0, 0, width, height));
+    if (history.length > UNDO_LIMIT) history.shift();
+  };
+  const position = (event: PointerEvent) => {
+    const box = canvas.getBoundingClientRect();
+    return { x: ((event.clientX - box.left) / box.width) * width, y: ((event.clientY - box.top) / box.height) * height };
+  };
+  const stroke = (to: { x: number; y: number }) => {
+    const from = last ?? to;
+    context.globalCompositeOperation = tool === "erase" ? "destination-out" : "source-over";
+    context.strokeStyle = tool === "erase" ? "#000" : ink;
+    context.lineWidth = Math.max(width, height) * BRUSH[tool];
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(from.x, from.y);
+    context.lineTo(to.x + 0.01, to.y);
+    context.stroke();
+    context.globalCompositeOperation = "source-over";
+    last = to;
+  };
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (pointer !== null) return;
+    pointer = event.pointerId;
+    canvas.setPointerCapture(event.pointerId);
+    remember();
+    revertible = true;
+    last = null;
+    stroke(position(event));
+  }, options);
+  canvas.addEventListener("pointermove", (event) => {
+    if (event.pointerId === pointer) stroke(position(event));
+  }, options);
+  for (const type of ["pointerup", "pointercancel"] as const) {
+    canvas.addEventListener(type, (event) => {
+      if (event.pointerId !== pointer) return;
+      pointer = null;
+      changed();
+    }, options);
+  }
+
+  canvas.addEventListener("zoomtakeover", () => {
+    pointer = null;
+    const previous = revertible ? history.pop() : null;
+    revertible = false;
+    if (!previous) return;
+    context.putImageData(previous, 0, 0);
+    changed();
+  }, options);
+
+  return {
+    setTool(next: SignatureTool) {
+      tool = next;
+    },
+    async load(url: string) {
+      const mask = await loadImage(url);
+      remember();
+      context.clearRect(0, 0, width, height);
+      context.drawImage(mask, 0, 0, width, height);
+      changed();
+    },
+    undo() {
+      const previous = history.pop();
+      if (!previous) return;
+      context.putImageData(previous, 0, 0);
+      changed();
+    },
+    reset() {
+      remember();
+      context.putImageData(initial, 0, 0);
+      changed();
+    },
+    clear() {
+      remember();
+      context.clearRect(0, 0, width, height);
+      changed();
+    },
+    getSignatureUrl,
+    destroy() {
+      abort.abort();
+      wrapper.remove();
+    }
+  };
+}

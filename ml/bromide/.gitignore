@@ -1,0 +1,6 @@
+data/
+runs/
+__pycache__/
+evidence/*.jpg
+model/*.pt
+model/train.log
