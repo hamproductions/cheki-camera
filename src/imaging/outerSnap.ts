@@ -18,8 +18,13 @@ const SNAP = {
   support: 0.45,
   border: 0.015,
   mixed: 0.95,
-  maxBow: 0.006
+  maxBow: 0.006,
+  /** Where to look beyond a side that shows no edge, as shares of the print's size, nearest first. */
+  outward: [0.06, 0.12, 0.18],
+  outwardBand: 0.04
 };
+/** The detection's own pick and the first few alternatives; a fallback scan can offer dozens of guesses. */
+const MAX_SNAPPED = 6;
 
 type Peak = { sample: number; u: number; t: number; weight: number; polarity: 1 | -1 };
 type Curve = { offset: number; slope: number; bow: number };
@@ -184,27 +189,58 @@ function onBorder({ width, height }: RGBAImage, a: Point, b: Point) {
   return a.x < x && b.x < x || a.x > width - x && b.x > width - x || a.y < y && b.y < y || a.y > height - y && b.y > height - y;
 }
 
-function pass(image: RGBAImage, quad: Quad, share: number) {
-  const size = Math.sqrt(polygonArea(quad));
+function sidesOf(quad: Quad): Side[] {
   const centre = { x: quad.reduce((sum, p) => sum + p.x, 0) / 4, y: quad.reduce((sum, p) => sum + p.y, 0) / 4 };
-  const lines = quad.map((a, i) => {
+  return quad.map((a, i) => {
     const b = quad[(i + 1) % 4], length = dist(a, b);
-    let nx = (b.y - a.y) / length, ny = (a.x - b.x) / length;
-    if (nx * ((a.x + b.x) / 2 - centre.x) + ny * ((a.y + b.y) / 2 - centre.y) < 0) {
-      nx = -nx;
-      ny = -ny;
-    }
-    return onBorder(image, a, b) ? null : snapSide(image, { a, b, nx, ny }, size, share);
+    const nx = (b.y - a.y) / length, ny = (a.x - b.x) / length;
+    const flip = nx * ((a.x + b.x) / 2 - centre.x) + ny * ((a.y + b.y) / 2 - centre.y) < 0 ? -1 : 1;
+    return { a, b, nx: nx * flip, ny: ny * flip };
   });
-  const reach = Math.max(SNAP.minBand, size * share) * 2;
-  const corners = quad.map((corner, i) => {
+}
+
+/** Corners where neighbouring lines cross; a side without a line keeps the quad's own. */
+function cornersFrom(quad: Quad, lines: (Line | null)[], reach: number) {
+  const own = (i: number): Line => ({ p: quad[i], q: quad[(i + 1) % 4] });
+  return quad.map((corner, i) => {
     const before = lines[(i + 3) % 4], after = lines[i];
     if (!before && !after) return corner;
-    const model = (j: number): Line => ({ p: quad[j], q: quad[(j + 1) % 4] });
-    const moved = intersect(before ?? model((i + 3) % 4), after ?? model(i));
+    const moved = intersect(before ?? own((i + 3) % 4), after ?? own(i));
     return moved && dist(moved, corner) <= reach ? moved : corner;
   }) as Quad;
-  return { quad: corners, sides: lines.map((line) => !!line) };
+}
+
+function pass(image: RGBAImage, quad: Quad, share: number) {
+  const size = Math.sqrt(polygonArea(quad));
+  const lines = sidesOf(quad).map((side) => onBorder(image, side.a, side.b) ? null : snapSide(image, side, size, share));
+  return { quad: cornersFrom(quad, lines, Math.max(SNAP.minBand, size * share) * 2), sides: lines.map((line) => !!line) };
+}
+
+function passes(image: RGBAImage, quad: Quad, shares: number[]) {
+  let current = { quad, sides: [false, false, false, false] };
+  for (const share of shares) {
+    const next = pass(image, current.quad, share);
+    current = { quad: next.quad, sides: next.sides.map((found, i) => found || current.sides[i]) };
+  }
+  return current;
+}
+
+/**
+ * A side with no edge under it usually means the model stopped inside the print, with the same picture on both
+ * sides of its line. Moves each such side to the first long straight edge further out.
+ */
+function reachOut(image: RGBAImage, quad: Quad, found: boolean[]) {
+  const size = Math.sqrt(polygonArea(quad));
+  const lines = sidesOf(quad).map((side, i) => {
+    if (found[i] || onBorder(image, side.a, side.b)) return null;
+    for (const share of SNAP.outward) {
+      const dx = side.nx * size * share, dy = side.ny * size * share;
+      const line = snapSide(image, { ...side, a: { x: side.a.x + dx, y: side.a.y + dy }, b: { x: side.b.x + dx, y: side.b.y + dy } }, size, SNAP.outwardBand);
+      if (line) return line;
+    }
+    return null;
+  });
+  return lines.some((line) => line) ? cornersFrom(quad, lines, size * 0.4) : null;
 }
 
 /**
@@ -213,21 +249,23 @@ function pass(image: RGBAImage, quad: Quad, share: number) {
  * hidden edge keeps the model's line.
  */
 export function snapQuad(image: RGBAImage, quad: Quad): { quad: Quad; sides: boolean[] } {
-  let current = { quad, sides: [false, false, false, false] };
-  for (const share of SNAP.bands) {
-    const next = pass(image, current.quad, share);
-    current = { quad: next.quad, sides: next.sides.map((found, i) => found || current.sides[i]) };
-  }
-  return current;
+  const near = passes(image, quad, SNAP.bands);
+  const wider = near.sides.every(Boolean) ? null : reachOut(image, near.quad, near.sides);
+  if (!wider) return near;
+  const settled = passes(image, wider, SNAP.bands.slice(1));
+  return { quad: settled.quad, sides: settled.sides.map((found, i) => found || near.sides[i]) };
 }
 
 type Detected = { quad: Quad | null; candidates?: Quad[]; selectionCandidates?: Quad[] };
 
-/** Snaps every quad a detection offers, so a print picked from several is as exact as the first. */
+/** Snaps the quads a person can pick from, so a print chosen from several is as exact as the first. */
 export function snapDetected<T extends Detected>(image: RGBAImage, detected: T): T {
   const done = new Map<Quad, Quad>();
   const snap = (quad: Quad) => {
-    const snapped = done.get(quad) ?? snapQuad(image, quad).quad;
+    const known = done.get(quad);
+    if (known) return known;
+    if (done.size >= MAX_SNAPPED) return quad;
+    const snapped = snapQuad(image, quad).quad;
     done.set(quad, snapped);
     return snapped;
   };
