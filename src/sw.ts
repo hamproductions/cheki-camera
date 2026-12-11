@@ -179,6 +179,7 @@ worker.addEventListener<ExtendableEvent>("activate", (event) => {
 });
 
 worker.addEventListener<MessageLikeEvent>("message", (event) => {
+  if (event.data.type === "skip-waiting") return event.waitUntil(worker.skipWaiting());
   if (event.data.type !== "offline-fill") return;
   event.waitUntil((__OFFLINE__ ? fillAssets() : Promise.resolve())
     .then(() => broadcast({ type: "offline-ready" }), (error) => broadcast(errorMessage(error))));

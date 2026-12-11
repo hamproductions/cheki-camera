@@ -217,6 +217,7 @@ export function createCameraView() {
       if (own !== session) return;
       still = createStillCamera(track);
       $("camera-preview-size").textContent = dimensions({ width: video.videoWidth, height: video.videoHeight });
+      $("viewfinder").style.setProperty("--preview-aspect", `${video.videoWidth} / ${video.videoHeight}`);
       $("camera-photo-size").textContent = still ? "Reading…" : "Same as preview";
       still?.size().then((size) => {
         if (own === session) $("camera-photo-size").textContent = size ? `Up to ${dimensions(size)}` : "Not reported";

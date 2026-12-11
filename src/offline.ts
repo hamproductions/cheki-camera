@@ -42,13 +42,27 @@ async function requestAssets() {
   (await navigator.serviceWorker.ready).active?.postMessage({ type: "offline-fill" });
 }
 
+let applying = false;
+
+function offerUpdate(next: ServiceWorker) {
+  say("update", "Update ready.");
+  const button = $<HTMLButtonElement>("offline-update");
+  button.hidden = false;
+  button.onclick = () => {
+    applying = true;
+    button.disabled = true;
+    next.postMessage({ type: "skip-waiting" });
+  };
+  notify("Update ready. Open Settings to update.");
+}
+
 function follow(registration: ServiceWorkerRegistration) {
   const next = registration.installing ?? registration.waiting;
   if (!next) return registration.active ? undefined : failed();
   const update = () => {
     if (next.state === "redundant") failed(registration);
     else if (next.state === "activated") return;
-    else if (next.state === "installed" && registration.active && registration.active !== next) say("update", "Update downloaded. Close all app windows to apply.");
+    else if (next.state === "installed" && registration.active && registration.active !== next) offerUpdate(next);
     else say("loading", "Preparing offline use…");
   };
   next.onstatechange = update;
@@ -82,6 +96,7 @@ async function prepare() {
   }
   say("loading", "Preparing offline use…");
   try {
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (applying) location.reload(); });
     const registration = await navigator.serviceWorker.register("sw.js");
     registration.onupdatefound = () => follow(registration);
     follow(registration);
