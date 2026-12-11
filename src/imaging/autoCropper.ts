@@ -9,8 +9,10 @@ import { RGBAImage, rotateQuarterTurns } from "./raster";
 import { nearestKind } from "./scan";
 import { FinishOptions, finishPrint, OUTPUT_QUALITY } from "./finishPrint";
 import { detectChekiPrint } from "./chekiAnalysis";
+import { detectBromides } from "./bromideModel";
 import { imageBoundsTurn } from "./chekiModel";
-import { InnerPhoto, Rect } from "./innerPhoto";
+import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
+import { filmShape } from "./filmShape";
 import { modelInnerPhoto } from "./innerModel";
 import { FrameCall, judgeFrame } from "./frameDecision";
 import { warpCard } from "./chekiVision";
@@ -57,14 +59,17 @@ async function uprightByFaces(image: RGBAImage) {
 export type CropVariants = { plain: string; enhanced: string; photoWindow: Rect | null; frame: FrameCall | null };
 type PreparedPrint = { print: RGBAImage; inner: InnerPhoto | null; photoOnly: boolean };
 
-const unsleeve = (print: RGBAImage) => {
-  const sleeve = sleeveQuad(print);
-  return trimEdges(sleeve ? warpCard(print, sleeve.quad, sleeve.width, sleeve.height) : print);
+const unsleeve = (print: RGBAImage, sleeveOnly = false) => {
+  const sleeve = sleeveQuad(print, sleeveOnly);
+  return trimEdges(sleeve ? warpCard(print, sleeve.quad, sleeve.width, sleeve.height) : print, sleeveOnly);
 };
 
-const chekiPrint = async (print: RGBAImage, photoOnly: boolean): Promise<PreparedPrint> => {
+/** `kind` is given for an already-cropped import, whose shape is then corrected to the film size once the photo window confirms it is a cheki. */
+const chekiPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind): Promise<PreparedPrint> => {
   const trimmed = unsleeve(print);
-  return { print: trimmed, inner: await modelInnerPhoto(trimmed), photoOnly };
+  const inner = await modelInnerPhoto(trimmed);
+  const fitted = kind && inner ? filmShape(trimmed, kind) : trimmed;
+  return { print: fitted, inner: inner && scaleInner(inner, fitted.width / trimmed.width, fitted.height / trimmed.height), photoOnly };
 };
 
 const normalizedWindow = ({ print, inner }: PreparedPrint): Rect | null => inner && { x: inner.rect.x / print.width, y: inner.rect.y / print.height, w: inner.rect.w / print.width, h: inner.rect.h / print.height };
@@ -78,13 +83,13 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
   if (opts?.mode && opts.mode !== "cheki") {
     const print = rectifyPhoto(source, quad, opts.mode);
     if (!print) throw new Error("Could not correct the selected corners");
-    return { print: opts.mode === "free" ? print : unsleeve(print), inner: null, photoOnly: false };
+    return { print: opts.mode === "free" ? print : unsleeve(print, true), inner: null, photoOnly: false };
   }
   const kind = opts?.chekiType && opts.chekiType !== "auto" ? opts.chekiType : nearestKind(quad, source);
   const boundsTurn = imageBoundsTurn(quad, source);
   if (boundsTurn !== null) {
     const whole = rotateQuarterTurns(source, opts?.oriented ? (4 - boundsTurn) % 4 : 0);
-    return chekiPrint(whole, !!opts?.photoOnly);
+    return chekiPrint(whole, !!opts?.photoOnly, kind);
   }
   const r = rectifyOpenCvQuad(source, quad, kind, opts?.oriented);
   if (!r.print) return null;
@@ -109,6 +114,13 @@ export const AutoCropper = {
     try {
       if (opts?.mode === "free") {
         return { status: "none", confidence: 0, quad: null, candidates: [], kind: "unknown", imageSize: { width: source.width, height: source.height } };
+      }
+      if (opts?.mode === "bromide") {
+        const found = await detectBromides(source);
+        if (found.length) {
+          const quads = found.map(({ quad }) => quad);
+          return { status: "ok", confidence: found[0].confidence, quad: quads[0], candidates: quads, selectionCandidates: quads, kind: "unknown", oriented: true, imageSize: { width: source.width, height: source.height } };
+        }
       }
       if (opts?.mode && opts.mode !== "cheki") {
         const quad = detectPhotoQuad(await loadOpenCv(), source, opts.mode);

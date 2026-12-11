@@ -117,7 +117,7 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
       use.disabled = state === "pending" || !chosen().length;
       const all = $<HTMLButtonElement>("extract-all");
       all.disabled = state === "pending";
-      all.textContent = `Extract all ${multiple.length} prints`;
+      all.textContent = `Extract all (${multiple.length})`;
   };
 
   return {

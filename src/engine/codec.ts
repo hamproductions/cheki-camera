@@ -1,5 +1,6 @@
 import type { RGBAImage } from "../imaging/raster";
 import { downscale } from "../imaging/raster";
+import { asOriginal } from "../imaging/origin";
 import { timed } from "./progress";
 
 const MAX_DECODE_SIDE = 4096;
@@ -46,7 +47,7 @@ export function decodeToRGBA(uri: string): Promise<RGBAImage> {
   if (decoded?.uri === uri) return decoded.image;
   const blob = sources.get(uri);
   if (!blob) return Promise.reject(new Error("Image is no longer available"));
-  const image = timed("decode", () => decodeBlob(blob));
+  const image = timed("decode", () => decodeBlob(blob).then(asOriginal));
   decoded = { uri, image };
   image.catch(() => { decoded = null; });
   return image;

@@ -65,6 +65,23 @@ export function paintMask(context: CanvasRenderingContext2D, base: CanvasImageSo
   context.globalCompositeOperation = "source-over";
 }
 
+/** Whether a face circle is already hidden, judged on its middle where the face itself is. */
+export function isCovered(context: CanvasRenderingContext2D, { x, y, r }: Circle) {
+  const reach = Math.max(1, Math.round(r * 0.8));
+  const left = Math.round(x) - reach, top = Math.round(y) - reach;
+  const { data } = context.getImageData(left, top, reach * 2, reach * 2);
+  let inside = 0, hidden = 0;
+  for (let row = 0; row < reach * 2; row++) {
+    for (let column = 0; column < reach * 2; column++) {
+      const px = left + column, py = top + row;
+      if (Math.hypot(column - reach, row - reach) > reach || px < 0 || py < 0 || px >= context.canvas.width || py >= context.canvas.height) continue;
+      inside++;
+      if (data[(row * reach * 2 + column) * 4 + 3] > 127) hidden++;
+    }
+  }
+  return hidden >= inside * 0.99;
+}
+
 export function isMaskEmpty(context: CanvasRenderingContext2D) {
   const { data } = context.getImageData(0, 0, context.canvas.width, context.canvas.height);
   for (let i = 3; i < data.length; i += 4) if (data[i] > 127) return false;

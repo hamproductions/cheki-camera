@@ -16,14 +16,16 @@ export type ScanResult = {
 type Frame = { width: number; height: number };
 
 export const MAX_OUTPUT_SIDE = 2400;
-const WINDOWED: PrintKind[] = ["square", "wide"];
+/** How far a measured shape may be from a film size and still be called that size. */
+const PROFILE_TOLERANCE = 0.08;
 
 const longOverShort = (size: { width: number; height: number }) => Math.max(size.width, size.height) / Math.min(size.width, size.height);
 
+/** Every film size is judged on the print's shape and its photo window together, so a stretched print isn't read as another size. */
 function matchWindow(outer: { profile: PrintProfile; error: number }, ratio: number, innerAspect?: number) {
-  if (!innerAspect || !WINDOWED.includes(outer.profile.kind)) return outer;
+  if (!innerAspect) return outer;
   const windowRatio = Math.max(innerAspect, 1 / innerAspect);
-  const scored = PRINT_PROFILES.filter((profile) => WINDOWED.includes(profile.kind)).map((profile) => {
+  const scored = PRINT_PROFILES.map((profile) => {
     const error = Math.abs(ratio - longOverShort(profile)) / longOverShort(profile);
     return { profile, error, total: error + Math.abs(windowRatio - longOverShort(profile.photo)) / longOverShort(profile.photo) };
   });
@@ -39,9 +41,9 @@ export function outputSize(quad: Quad, preferredKind?: PrintKind, frame?: Frame,
   const matched = matchWindow(matchProfile(ratio), ratio, inner && quadAspect(inner, frame));
   const preferred = PRINT_PROFILES.find((p) => p.kind === preferredKind);
   const profile = preferred ?? matched.profile;
-  const error = preferred ? 0 : matched.error;
+  const error = preferred ? Math.abs(ratio - longOverShort(preferred)) / longOverShort(preferred) : matched.error;
   let kind: PrintKind = "unknown";
-  if (error < 0.08) {
+  if (error < PROFILE_TOLERANCE) {
     kind = profile.kind;
     ratio = longOverShort(profile);
   }

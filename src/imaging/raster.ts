@@ -1,4 +1,5 @@
-import { homography, Point, Quad } from "./geometry";
+import { applyHomography, homography, Point, Quad } from "./geometry";
+import { derive } from "./origin";
 
 export type RGBAImage = { width: number; height: number; data: Uint8ClampedArray };
 
@@ -44,14 +45,9 @@ export function downscale(img: RGBAImage, maxSide: number): { image: RGBAImage; 
   return { image: out, scale: w / img.width };
 }
 
-const OFF_IMAGE = 128;
-
+/** Points outside the image repeat its nearest edge pixel, so a corner past the photo never leaves a flat fill. */
 function sample(img: RGBAImage, x: number, y: number, out: Uint8ClampedArray, o: number) {
   const { width, height, data } = img;
-  if (x < -0.5 || y < -0.5 || x > width - 0.5 || y > height - 0.5) {
-    out[o] = out[o + 1] = out[o + 2] = OFF_IMAGE;
-    return;
-  }
   const x0 = Math.max(0, Math.min(width - 1, Math.floor(x)));
   const y0 = Math.max(0, Math.min(height - 1, Math.floor(y)));
   const x1 = Math.min(width - 1, x0 + 1);
@@ -72,7 +68,10 @@ export function warpPatch(src: RGBAImage, w: number, h: number, at: (u: number, 
       out.data[o + 3] = 255;
     }
   }
-  return out;
+  return derive(src, out, (u, v) => {
+    const p = at(u, v);
+    return { x: p.x / src.width, y: p.y / src.height };
+  });
 }
 
 /** Perspective-rectifies the region bounded by quad into a w×h image. */
@@ -97,7 +96,10 @@ export function warpQuad(src: RGBAImage, quad: Quad, w: number, h: number): RGBA
       out.data[o + 3] = 255;
     }
   }
-  return out;
+  return derive(src, out, (u, v) => {
+    const p = applyHomography(hInv, { x: u * w, y: v * h });
+    return { x: p.x / src.width, y: p.y / src.height };
+  });
 }
 
 export function cropImage(src: RGBAImage, x: number, y: number, w: number, h: number): RGBAImage {
@@ -110,7 +112,7 @@ export function cropImage(src: RGBAImage, x: number, y: number, w: number, h: nu
     const s = ((y0 + r) * src.width + x0) * 4;
     out.data.set(src.data.subarray(s, s + cw * 4), r * cw * 4);
   }
-  return out;
+  return derive(src, out, (u, v) => ({ x: (x0 + u * cw) / src.width, y: (y0 + v * ch) / src.height }));
 }
 
 /** Rotates by quarter turns clockwise. */
@@ -141,5 +143,5 @@ export function rotateQuarterTurns(src: RGBAImage, turns: number): RGBAImage {
       out.data[o + 3] = src.data[s + 3];
     }
   }
-  return out;
+  return derive(src, out, (u, v) => t === 1 ? { x: v, y: 1 - u } : t === 2 ? { x: 1 - u, y: 1 - v } : { x: 1 - v, y: u });
 }

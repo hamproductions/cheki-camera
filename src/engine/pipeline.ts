@@ -1,10 +1,12 @@
 import { fullImageQuad } from "../imaging/chekiModel";
 import { OUTPUT_QUALITY } from "../imaging/finishPrint";
+import type { Quad } from "../imaging/geometry";
 import { turnRect } from "../imaging/innerModel";
+import { sampleOrigin } from "../imaging/origin";
 import { rotateQuarterTurns } from "../imaging/raster";
 import { AutoCropper } from "../imaging/autoCropper";
 import { detectLiveFrame } from "../live/detector";
-import { Analysis, analysisKey, LiveResult, ProcessInput, ProcessResult, Settings, StageProgress } from "../types";
+import { Analysis, analysisKey, Format, LiveResult, ProcessInput, ProcessResult, Settings, StageProgress } from "../types";
 import { takeSkipped } from "./errors";
 import { decodeToRGBA, heldImage, holdBlob, readBitmap, releaseImages, toJpeg, toThumbnail } from "./codec";
 import { endTrace, startTrace, timed } from "./progress";
@@ -22,6 +24,9 @@ async function analyze(uri: string, { format, chekiType }: Settings): Promise<An
   return { quad: result.quad, candidates: result.candidates ?? [], selectionCandidates: result.selectionCandidates ?? result.candidates ?? [], kind: result.kind, oriented: !!result.oriented, confidence: result.confidence, itemType: result.itemType?.type ?? null, imageSize: result.imageSize };
 }
 
+const reachesOutside = (quad: Quad, { width, height }: Analysis["imageSize"]) =>
+  quad.some(({ x, y }) => x < -1 || y < -1 || x > width + 1 || y > height + 1);
+
 async function crop(uri: string, settings: Settings, analysis: Analysis) {
   const { format, chekiType, enhance, beauty, upscale } = settings;
   const quad = settings.quad ?? (format === "free" ? fullImageQuad(analysis.imageSize) : analysis.quad);
@@ -38,7 +43,7 @@ async function crop(uri: string, settings: Settings, analysis: Analysis) {
   const variants = await AutoCropper.cropVariants(uri, quad, { ...options, enhance });
   if (!variants) throw new Error("Couldn't crop with these corners. Adjust them and try again.");
   if (options.photoOnly && !variants.photoWindow) throw new Error("Couldn't find the photo edge inside this print. Turn off Photo only to keep the whole print.");
-  return { plain: variants.plain, output: variants.enhanced, photoWindow: variants.photoWindow, frame: variants.frame };
+  return { plain: variants.plain, output: variants.enhanced, photoWindow: variants.photoWindow, frame: variants.frame, cropReview: reachesOutside(quad, analysis.imageSize) };
 }
 
 const hasChekiFrame = async (uri: string, settings: Settings, analysis: Analysis) =>
@@ -68,7 +73,7 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
       found[analysisKey(applied)] = analysis;
     }
     const cropped = await crop(uri, applied, analysis);
-    if (!cropped) return { format: applied.format, analyses: found, plain: null, output: null, thumb: null, photoWindow: null, frame: null, skipped: takeSkipped(), timings: endTrace() };
+    if (!cropped) return { format: applied.format, analyses: found, plain: null, output: null, thumb: null, photoWindow: null, frame: null, geometry: null, cropReview: false, skipped: takeSkipped(), timings: endTrace() };
     const encoded = await timed("encode", async () => {
       const rotated = (key: string) => rotateQuarterTurns(heldImage(key), applied.turns);
       const output = rotated(cropped.output);
@@ -78,16 +83,16 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
         cropped.plain === cropped.output ? encodedOutput : toJpeg(rotated(cropped.plain), OUTPUT_QUALITY / 100),
         toThumbnail(output)
       ]);
-      return { plain, output: outputBlob, thumb };
+      return { plain, output: outputBlob, thumb, geometry: sampleOrigin(output) };
     });
     const photoWindow = cropped.photoWindow && turnRect(cropped.photoWindow, applied.turns);
-    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, skipped: takeSkipped(), timings: endTrace() };
+    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, cropReview: cropped.cropReview, skipped: takeSkipped(), timings: endTrace() };
   } finally {
     endTrace();
     releaseImages();
   }
 }
 
-export function detectLive(frame: ImageBitmap): Promise<LiveResult> {
-  return detectLiveFrame(readBitmap(frame));
+export function detectLive(frame: ImageBitmap, mode?: Format): Promise<LiveResult> {
+  return detectLiveFrame(readBitmap(frame), mode);
 }

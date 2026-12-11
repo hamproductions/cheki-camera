@@ -46,8 +46,17 @@ export type Photo = {
   output: Blob | null;
   photoWindow?: Rect | null;
   frame?: FrameCall | null;
+  /** A crop corner lies outside the photo, so part of the output repeats the photo's edge pixels. */
+  cropReview?: boolean;
   censorReview?: boolean;
-  censor?: CensorEdit & { key: string; thumb?: { key: string; blob: Blob } } | null;
+  censor?: CensorEdit & {
+    key: string;
+    thumb?: { key: string; blob: Blob };
+    geometry?: number[];
+    scene?: Blob;
+    carried?: boolean;
+  } | null;
+  geometry?: number[];
   signature: { key: string; blob: Blob } | null;
   renderedKey: string;
   error: string;
@@ -60,15 +69,15 @@ export type StageProgress = { stage: Stage; fraction: number; download?: Downloa
 export type Timings = Partial<Record<Stage, number>>;
 
 export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis> };
-export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; skipped: OptionalStep[]; timings: Timings };
-export type LiveResult = { quad: Quad | null; prints?: Quad[]; imageSize: Size; ms: number };
+export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings };
+export type LiveResult = { quad: Quad | null; prints?: Quad[]; format?: Format; imageSize: Size; ms: number };
 
 export type SignatureLayer = { blob: Blob; width: number; height: number; coverage: number };
 
 export type EngineRequest =
   | { id: number; type: "signature"; image: Blob }
   | { id: number; type: "process"; input: ProcessInput }
-  | { id: number; type: "live"; frame: ImageBitmap }
+  | { id: number; type: "live"; frame: ImageBitmap; mode?: Format }
   | { id: number; type: "warm" };
 
 export type EngineResponse =
@@ -80,7 +89,7 @@ export const DEFAULT_SETTINGS: Settings = { format: "cheki", chekiType: "auto", 
 
 export const analysisKey = ({ format, chekiType }: Settings) => format === "cheki" ? `cheki:${chekiType}` : format;
 
-const PIPELINE_VERSION = 4;
+const PIPELINE_VERSION = 5;
 
 export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2, pipeline: PIPELINE_VERSION });
 

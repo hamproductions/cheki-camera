@@ -189,7 +189,7 @@ export function createEditor() {
             const saved = await save(photo.id, (current) => {
               if (current.output !== photo.output || current.renderedKey !== photo.renderedKey || photoState(current) !== "ready") throw new Error("Crop changed. Reopen Censor.");
               before = current;
-              return { censor: edit ? { ...edit, key: photo.renderedKey } : null, censorReview: false };
+              return { censor: edit ? { ...edit, key: photo.renderedKey, geometry: current.geometry, scene: current.censor?.scene } : null, censorReview: false };
             });
             if (!saved) throw new Error("Censor wasn't saved. Try again.");
             if (before) remember(before);
@@ -201,7 +201,7 @@ export function createEditor() {
         const surface = host.querySelector<HTMLElement>(".zoom")!;
         attachZoom(surface, { editing: true });
         compare = attachCompare(host.querySelector<HTMLButtonElement>("[data-compare]")!, surface, () => safeImage(photo));
-        if (fromSave && !censorOf(photo)) host.querySelector<HTMLButtonElement>('[data-action="find"]')?.click();
+        if (censorNeedsReview(photo) || fromSave && !censorOf(photo)) host.querySelector<HTMLButtonElement>('[data-action="find"]')?.click();
       } catch (error) {
         if (closed) return;
         notify(`Couldn't open censor: ${errorText(error)}`);

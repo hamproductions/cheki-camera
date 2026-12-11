@@ -1,12 +1,15 @@
 import { $, errorText, notify } from "./ui/dom";
 
 type InstallEvent = Event & { prompt: () => Promise<void> };
-type WorkerMessage = { type: "offline-progress"; done: number; total: number } | { type: "offline-error"; message: string };
+type WorkerMessage = { type: "offline-progress"; done: number; total: number } | { type: "offline-error"; message: string } | { type: "offline-ready" };
+
+const KEEP_ALIVE_MS = 30_000;
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(0);
 
 let failure = "download interrupted";
 let progress: { done: number; total: number } | null = null;
+let requestedAt = 0;
 const listeners = new Set<() => void>();
 
 export const modelDownload = {
@@ -34,12 +37,17 @@ function failed(registration?: ServiceWorkerRegistration) {
   say("failed", registration?.active ? "Ready offline. Update failed." : "Offline setup failed.");
 }
 
+async function requestAssets() {
+  requestedAt = performance.now();
+  (await navigator.serviceWorker.ready).active?.postMessage({ type: "offline-fill" });
+}
+
 function follow(registration: ServiceWorkerRegistration) {
   const next = registration.installing ?? registration.waiting;
-  if (!next) return registration.active ? say("ready", "Ready offline") : failed();
+  if (!next) return registration.active ? undefined : failed();
   const update = () => {
     if (next.state === "redundant") failed(registration);
-    else if (next.state === "activated") say("ready", "Ready offline");
+    else if (next.state === "activated") return;
     else if (next.state === "installed" && registration.active && registration.active !== next) say("update", "Update downloaded. Close all app windows to apply.");
     else say("loading", "Preparing offline use…");
   };
@@ -48,6 +56,10 @@ function follow(registration: ServiceWorkerRegistration) {
 }
 
 function showProgress({ data }: MessageEvent<WorkerMessage>) {
+  if (data.type === "offline-ready") {
+    if ($("offline-status").dataset.state !== "update") say("ready", "Ready offline");
+    return;
+  }
   if (data.type === "offline-error") {
     failure = data.message;
     track(null);
@@ -59,6 +71,7 @@ function showProgress({ data }: MessageEvent<WorkerMessage>) {
   bar.value = data.done / data.total;
   bar.hidden = $("offline-download").hidden = false;
   track(data.done < data.total ? { done: data.done, total: data.total } : null);
+  if (performance.now() - requestedAt > KEEP_ALIVE_MS) requestAssets();
 }
 
 async function prepare() {
@@ -72,6 +85,7 @@ async function prepare() {
     const registration = await navigator.serviceWorker.register("/sw.js");
     registration.onupdatefound = () => follow(registration);
     follow(registration);
+    requestAssets();
     if (registration.active && !registration.installing) registration.update().catch((error) => console.warn("Update check failed", error));
   } catch (error) {
     console.warn("Offline preparation failed", error);

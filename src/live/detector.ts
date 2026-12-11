@@ -1,8 +1,8 @@
-import { detectChekiQuads } from "../imaging/chekiVision";
 import { loadOpenCv } from "../imaging/openCvScan";
 import type { RGBAImage } from "../imaging/raster";
 import { liveBackend, LiveBackend, withLiveBackend } from "../engine/runtime";
-import type { LiveResult } from "../types";
+import type { Format, LiveResult } from "../types";
+import { createCardFinder } from "./cards";
 import { createTargetLock, Sighting } from "./targetLock";
 import { createTracker } from "./tracker";
 
@@ -13,17 +13,22 @@ export type LiveDiagnostics = LiveResult & Sighting & { backend: LiveBackend };
 
 let lock: Promise<ReturnType<typeof createTargetLock>> | undefined;
 let finishedAt = 0;
+const finder = createCardFinder();
 
-const createLock = async () => createTargetLock(createTracker(await loadOpenCv()), (source) => withLiveBackend(() => detectChekiQuads(source)), TRACKING);
+const createLock = async () => createTargetLock(createTracker(await loadOpenCv()), (source) => withLiveBackend(() => finder.find(source)), TRACKING);
 
-export async function detectLiveFrame(source: RGBAImage): Promise<LiveDiagnostics> {
+export async function detectLiveFrame(source: RGBAImage, mode?: Format): Promise<LiveDiagnostics> {
   const started = performance.now();
   const target = await (lock ??= createLock().catch((error) => {
     lock = undefined;
     throw error;
   }));
-  if (started - finishedAt > STALE_MS) target.reset();
+  const switched = mode !== finder.mode();
+  if (switched || started - finishedAt > STALE_MS) {
+    target.reset();
+    finder.reset(mode);
+  }
   const sighting = await target.see(source);
   finishedAt = performance.now();
-  return { ...sighting, imageSize: { width: source.width, height: source.height }, ms: finishedAt - started, backend: liveBackend };
+  return { ...sighting, format: finder.format(), imageSize: { width: source.width, height: source.height }, ms: finishedAt - started, backend: liveBackend };
 }

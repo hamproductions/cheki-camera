@@ -37,7 +37,7 @@ async function warm(id: number) {
 
 function handle(request: EngineRequest) {
   if (request.type === "process") return processPhoto(request.input, (progress) => send({ id: request.id, progress }));
-  if (request.type === "live") return detectLive(request.frame);
+  if (request.type === "live") return detectLive(request.frame, request.mode);
   if (request.type === "signature") return findSignature(request.image);
   return warm(request.id);
 }

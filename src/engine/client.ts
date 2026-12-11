@@ -1,8 +1,16 @@
-import type { EngineRequest, EngineResponse, LiveResult, ProcessInput, ProcessResult, SignatureLayer, StageProgress } from "../types";
+import type { EngineRequest, EngineResponse, Format, LiveResult, ProcessInput, ProcessResult, SignatureLayer, StageProgress } from "../types";
 import { ModelError } from "./errors";
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; onProgress?: (progress: StageProgress) => void };
 type Body = EngineRequest extends infer R ? R extends EngineRequest ? Omit<R, "id"> : never : never;
+
+const CONTROL_WAIT_MS = 3000;
+const controlled = new Promise<unknown>((resolve) => {
+  const serviceWorker = navigator.serviceWorker;
+  if (!serviceWorker || serviceWorker.controller) return resolve(null);
+  serviceWorker.addEventListener("controllerchange", resolve, { once: true });
+  setTimeout(resolve, CONTROL_WAIT_MS);
+});
 
 let worker: Worker | null = null;
 let stale = false;
@@ -30,7 +38,8 @@ function start() {
   return created;
 }
 
-function call<T>(body: Body, transfer: Transferable[] = [], onProgress?: Pending["onProgress"]) {
+async function call<T>(body: Body, transfer: Transferable[] = [], onProgress?: Pending["onProgress"]) {
+  await controlled;
   if (stale && !pending.size) {
     worker?.terminate();
     worker = null;
@@ -45,7 +54,7 @@ function call<T>(body: Body, transfer: Transferable[] = [], onProgress?: Pending
 
 export const engine = {
   process: (input: ProcessInput, onProgress: (progress: StageProgress) => void) => call<ProcessResult>({ type: "process", input }, [], onProgress),
-  live: (frame: ImageBitmap) => call<LiveResult>({ type: "live", frame }, [frame]),
+  live: (frame: ImageBitmap, mode?: Format) => call<LiveResult>({ type: "live", frame, mode }, [frame]),
   signature: (image: Blob) => call<SignatureLayer | null>({ type: "signature", image }),
   warm: (onProgress?: Pending["onProgress"]) => call<null>({ type: "warm" }, [], onProgress)
 };

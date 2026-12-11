@@ -1,7 +1,8 @@
-import { ChekiDetectionResult, MIN_CONFIDENCE } from "../imaging/chekiModel";
+import { MIN_CONFIDENCE } from "../imaging/chekiModel";
 import type { Quad } from "../imaging/geometry";
 import { quadOverlap } from "../imaging/quadOverlap";
 import type { RGBAImage } from "../imaging/raster";
+import type { Card } from "./cards";
 import type { createTracker } from "./tracker";
 
 const REACQUIRE_MS = 600;
@@ -11,7 +12,7 @@ const LAST_SEEN_OVERLAP = 0.5;
 const HOLD_MS = 700;
 
 type Follower = ReturnType<typeof createTracker>;
-type Detect = (source: RGBAImage) => Promise<ChekiDetectionResult[]>;
+type Detect = (source: RGBAImage) => Promise<Card[]>;
 type Target = { id: number; quad: Quad; missedAt: number | null };
 
 export type Sighting = { quad: Quad | null; method: "detected" | "tracked"; target: number | null; prints: Quad[] };

@@ -1,6 +1,7 @@
 import { ChekiDetectionResult, decodePose, letterbox, packTensor, POSE_PAD, POSE_SIZE } from "./chekiModel";
 import { runChekiModel } from "./chekiRuntime";
 import { Quad } from "./geometry";
+import { derive } from "./origin";
 import { RGBAImage, warpQuad } from "./raster";
 
 function canvasContext(width: number, height: number) {
@@ -47,5 +48,6 @@ export function resizeCard(source: RGBAImage, width: number, height: number, lan
     context.drawImage(sourceContext(source).canvas, 0, 0, width, height);
   }
   context.setTransform(1, 0, 0, 1, 0, 0);
-  return { width, height, data: context.getImageData(0, 0, width, height).data };
+  const resized = { width, height, data: context.getImageData(0, 0, width, height).data };
+  return derive(source, resized, (u, v) => landscape ? { x: v, y: 1 - u } : { x: u, y: v });
 }

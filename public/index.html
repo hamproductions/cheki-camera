@@ -72,7 +72,7 @@
     <div class="progress" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div>
     <div id="live-pick" class="pick-bar" hidden>
       <button type="button" id="live-use" class="btn btn-tonal">Use selected</button>
-      <button type="button" id="live-all" class="btn btn-tonal">Extract all prints</button>
+      <button type="button" id="live-all" class="btn btn-tonal">Extract all</button>
     </div>
     <p id="live-status" class="pill"></p>
     <p id="camera-zoom" class="pill pill-zoom" role="status" hidden></p>
@@ -264,7 +264,7 @@
       <div id="crop-progress" class="progress" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
       <div id="extract-row" class="pair" hidden>
         <button type="button" id="use-selected" class="btn btn-tonal">Use selected</button>
-        <button type="button" id="extract-all" class="btn btn-tonal">Extract all prints</button>
+        <button type="button" id="extract-all" class="btn btn-tonal">Extract all</button>
       </div>
     </div>
   </div>
@@ -362,9 +362,9 @@
     <button type="button" id="export-jpeg" class="btn btn-primary btn-block">Save photo</button>
     <button type="button" id="save-corners" class="btn btn-primary btn-block" hidden>Set corners</button>
     <button type="button" id="save-free" class="btn btn-tonal btn-block" hidden>Use whole photo</button>
-    <button type="button" id="save-original" class="btn btn-tonal btn-block" hidden>Save original</button>
     <button type="button" id="save-censor" class="btn btn-tonal btn-block">Censor before saving</button>
     <div class="list">
+      <button type="button" id="save-original" class="row" hidden><span class="row-label">Original<small>Unedited, uncensored</small></span><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg></button>
       <button type="button" id="save-formats" class="row" aria-haspopup="dialog"><span class="row-label">Other formats</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
       <button type="button" id="export-zip" class="row"><span class="row-label">All photos<small>ZIP of cropped JPEGs</small></span><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg></button>
     </div>

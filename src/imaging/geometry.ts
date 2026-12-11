@@ -236,8 +236,12 @@ export function isConvexQuad(q: Quad): boolean {
   return true;
 }
 
+/** Focal lengths, as multiples of the frame's long side: the range a solved value is trusted in, and a phone's typical one. */
 const MIN_FOCAL = 0.6;
 const MAX_FOCAL = 2.5;
+const PHONE_FOCAL = 0.85;
+/** Below this foreshortening on either axis the focal length can't be solved from the corners. */
+const MIN_FORESHORTENING = 0.01;
 
 export function quadAspect(q: Quad, frame?: { width: number; height: number }): number {
   const sides = quadSides(q);
@@ -253,6 +257,7 @@ export function quadAspect(q: Quad, frame?: { width: number; height: number }): 
   if (![k2, k3].every(Number.isFinite) || planar2 < 1e-12 || planar3 < 1e-12) return observed;
   const reach = Math.max(frame.width, frame.height);
   const solved = -(n2[0] * n3[0] + n2[1] * n3[1]) / (n2[2] * n3[2]);
-  const focalSquared = solved > 0 ? Math.min((MAX_FOCAL * reach) ** 2, Math.max((MIN_FOCAL * reach) ** 2, solved)) : reach * reach;
+  const trusted = Math.min(Math.abs(n2[2]), Math.abs(n3[2])) > MIN_FORESHORTENING && solved >= (MIN_FOCAL * reach) ** 2 && solved <= (MAX_FOCAL * reach) ** 2;
+  const focalSquared = trusted ? solved : (PHONE_FOCAL * reach) ** 2;
   return Math.sqrt((planar2 / focalSquared + n2[2] * n2[2]) / (planar3 / focalSquared + n3[2] * n3[2]));
 }

@@ -1,12 +1,12 @@
 import type { InferenceSession } from "onnxruntime-web";
 import type { ModelOutput } from "../imaging/chekiModel";
 import { ModelError, modelError } from "./errors";
+import { hasF16Gpu } from "./gpu";
 import { report, timed } from "./progress";
 
-export type ChekiModelName = "pose" | "ink" | "type" | "upscale";
+export type ChekiModelName = "pose" | "bromide" | "ink" | "type" | "upscale";
 export type LiveBackend = "webgpu" | "wasm";
 type Runtime = typeof import("onnxruntime-web");
-type Gpu = { requestAdapter: () => Promise<{ features: Set<string>; info?: { isFallbackAdapter?: boolean } } | null> };
 
 const ASSET_BASE = "/onnxruntime";
 const MAX_THREADS = 4;
@@ -14,6 +14,7 @@ const GPU_ALLOWED = new URLSearchParams(self.name).get("live") !== "wasm";
 
 export const MODEL_FILES: Record<ChekiModelName, string> = {
   pose: "/models/cheki-pose.onnx",
+  bromide: "/models/bromide-pose.onnx",
   ink: "/models/cheki-ink-seg.onnx",
   type: "/models/item-type.onnx",
   upscale: "/models/esrgan-x4v3-dn02.onnx"
@@ -44,8 +45,7 @@ function loadRuntime() {
 }
 
 async function createGpuRuntime() {
-  const adapter = GPU_ALLOWED ? await (navigator as { gpu?: Gpu }).gpu?.requestAdapter() : null;
-  if (!adapter?.features.has("shader-f16") || adapter.info?.isFallbackAdapter) {
+  if (!GPU_ALLOWED || !await hasF16Gpu()) {
     console.info("[model] using WASM only: no hardware WebGPU with shader-f16");
     return null;
   }

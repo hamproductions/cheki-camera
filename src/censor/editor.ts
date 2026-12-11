@@ -1,6 +1,6 @@
 import { canvasBlob, createCanvas, loadImage } from "../effects/canvas";
 import { detectFaces } from "./faces";
-import { Circle, circles, circlesForFaces, createCircle, isMaskEmpty, paintMask, Point, putCircle, Regions, removeCircle, restoreRegions, Stroke } from "./regions";
+import { Circle, circles, circlesForFaces, createCircle, isCovered, isMaskEmpty, paintMask, Point, putCircle, Regions, removeCircle, restoreRegions, Stroke } from "./regions";
 import { clampStrength, drawMasked, effectLayer } from "./render";
 import type { CensorEdit, CensorStyle } from "./types";
 import { createView } from "./view";
@@ -261,7 +261,8 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
       if (!alive) return;
       if (generation !== clears) say("Face search discarded after Clear.");
       else {
-        const found = circlesForFaces(regions, faces, width, height);
+        paintMask(mask.context, base, regions);
+        const found = circlesForFaces(regions, faces, width, height).filter((circle) => !isCovered(mask.context, circle));
         if (found.length && !gesture) {
           tool = "circle";
           selected = found[0].id;

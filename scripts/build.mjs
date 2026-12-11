@@ -9,14 +9,18 @@ import { HEADERS } from "./headers.mjs";
 const root = realpathSync(join(dirname(fileURLToPath(import.meta.url)), ".."));
 const dist = join(root, "dist");
 const ORT_DIST = "node_modules/onnxruntime-web/dist";
-const ORT_FILES = [
-  "ort.wasm.min.mjs",
-  "ort-wasm-simd-threaded.mjs",
-  "ort-wasm-simd-threaded.wasm",
+const ORT_GPU_FILES = [
   "ort.webgpu.min.mjs",
   "ort-wasm-simd-threaded.asyncify.mjs",
   "ort-wasm-simd-threaded.asyncify.wasm"
 ];
+const ORT_FILES = [
+  "ort.wasm.min.mjs",
+  "ort-wasm-simd-threaded.mjs",
+  "ort-wasm-simd-threaded.wasm",
+  ...ORT_GPU_FILES
+];
+const DOWNLOAD_ORDER = ["/opencv/", "/onnxruntime/", "/models/cheki-pose", "/models/item-type", "/models/esrgan", "/models/bromide", "/models/", "/mediapipe/"];
 const STATIC_FOLDERS = [["assets/vendor/opencv", "opencv"], ["assets/vendor/mediapipe", "mediapipe"], ["assets/models", "models"]];
 const RUNTIME_FOLDERS = ["onnxruntime", ...STATIC_FOLDERS.map(([, to]) => to)];
 const SHELL = ["/index.html", "/app.js", "/worker.js", "/face-worker.js", "/tokens.css", "/styles.css", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/assets.json", "/THIRD_PARTY_NOTICES.txt"];
@@ -57,13 +61,13 @@ async function listFiles(folder) {
 
 async function digest(urls) {
   const hash = createHash("sha256");
-  const sizes = [];
+  const files = [];
   for (const url of urls) {
     const bytes = await readFile(join(dist, url));
     hash.update(url).update(bytes);
-    sizes.push(bytes.length);
+    files.push({ url, size: bytes.length, hash: createHash("sha256").update(bytes).digest("hex").slice(0, 12) });
   }
-  return { hash: hash.digest("hex").slice(0, 12), sizes };
+  return { hash: hash.digest("hex").slice(0, 12), files };
 }
 
 export async function build({ offline = true } = {}) {
@@ -80,19 +84,25 @@ export async function build({ offline = true } = {}) {
   ])).flat();
 
   const assetUrls = (await Promise.all(RUNTIME_FOLDERS.map(listFiles))).flat().map((file) => `/${file}`);
-  const assets = await digest(assetUrls);
-  const assetCache = `cheki-camera-assets-${assets.hash}`;
-  await writeFile(join(dist, "assets.json"), JSON.stringify({ assetCache, assets: assetUrls.map((url, i) => ({ url, size: assets.sizes[i] })) }));
+  const gpuUrls = ORT_GPU_FILES.map((file) => `/onnxruntime/${file}`);
+  const rank = (url) => DOWNLOAD_ORDER.findIndex((prefix) => url.startsWith(prefix));
+  const group = async (name, urls) => {
+    const { hash, files } = await digest(urls);
+    return { cache: `cheki-camera-${name}-${hash}`, assets: files };
+  };
+  const core = await group("assets", assetUrls.filter((url) => !gpuUrls.includes(url)).sort((a, b) => rank(a) - rank(b)));
+  const gpu = await group("gpu", gpuUrls);
+  await writeFile(join(dist, "assets.json"), JSON.stringify({ core, gpu }));
   await writeFile(join(dist, "_headers"), `/*\n${Object.entries(HEADERS).map(([name, value]) => `  ${name}: ${value}\n`).join("")}`);
 
   const shellCache = `cheki-camera-shell-${(await digest(SHELL)).hash}`;
   inputs.push(...await bundle("sw.ts", "sw.js", {
     format: "iife",
-    define: { __SHELL__: JSON.stringify(SHELL), __SHELL_CACHE__: JSON.stringify(shellCache), __ASSET_CACHE__: JSON.stringify(assetCache), __OFFLINE__: String(offline) }
+    define: { __SHELL__: JSON.stringify(SHELL), __SHELL_CACHE__: JSON.stringify(shellCache), __ASSET_CACHE__: JSON.stringify(core.cache), __GPU_CACHE__: JSON.stringify(gpu.cache), __OFFLINE__: String(offline) }
   }));
 
-  const total = assets.sizes.reduce((a, b) => a + b, 0);
-  console.log(`dist built: ${new Set(inputs).size} source inputs, all inside the project; ${assetUrls.length} runtime assets, ${(total / 1e6).toFixed(1)} MB`);
+  const megabytes = ({ assets }) => (assets.reduce((sum, asset) => sum + asset.size, 0) / 1e6).toFixed(1);
+  console.log(`dist built: ${new Set(inputs).size} source inputs, all inside the project; ${core.assets.length} runtime assets, ${megabytes(core)} MB, plus ${megabytes(gpu)} MB on WebGPU devices`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await build();

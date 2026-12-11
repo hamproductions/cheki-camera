@@ -13,6 +13,8 @@ const SNAP = {
   relativeStep: 0.5,
   peaks: 4,
   paperDistance: 150,
+  onPaper: 16,
+  offPaper: 60,
   maxSlope: 0.05,
   maxBow: 0.012,
   tolerance: 2.5,
@@ -55,7 +57,10 @@ function profile(image: RGBAImage, side: Side, along: number, band: number) {
 
 const distance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-/** Sharp steps whose outer side still looks like frame paper, which rejects ink and edges inside the photo. */
+/**
+ * Sharp steps whose outer side still looks like frame paper, which rejects ink and edges inside the photo.
+ * A step that leads back onto paper is the far side of a pen stroke written on the frame.
+ */
 function peaks(colors: number[][], paper: number[], band: number) {
   const mean = (from: number, to: number) => [0, 1, 2].map((c) => {
     let sum = 0;
@@ -70,7 +75,9 @@ function peaks(colors: number[][], paper: number[], band: number) {
   const found: { depth: number; step: number }[] = [];
   for (let i = SNAP.gap + 1; i < colors.length - SNAP.gap - 1; i++) {
     if (steps[i] < floor || steps[i] < steps[i - 1] || steps[i] <= steps[i + 1]) continue;
-    if (!(distance(mean(Math.max(0, i - SNAP.gap - 3), i - SNAP.gap), paper) < SNAP.paperDistance)) continue;
+    const outer = distance(mean(Math.max(0, i - SNAP.gap - 3), i - SNAP.gap), paper);
+    if (!(outer < SNAP.paperDistance)) continue;
+    if (outer > SNAP.offPaper && distance(mean(i + SNAP.gap, i + SNAP.gap + 3), paper) < SNAP.onPaper) continue;
     const bend = steps[i - 1] - 2 * steps[i] + steps[i + 1];
     found.push({ depth: i - band + (bend ? (steps[i - 1] - steps[i + 1]) / (2 * bend) : 0), step: steps[i] });
   }
@@ -178,13 +185,22 @@ function cross(vertical: Edge, horizontal: Edge, start: Point): Point {
 /** Bulge of an edge at the middle of its two corners, measured from the straight line between them. */
 const bulge = (edge: Edge, from: number, to: number, a: number, b: number) => edge.at((from + to) / 2) - (a + b) / 2;
 
-/** Moves each side of a predicted photo window onto the visible edge; sides without a clear edge stay put. */
+/**
+ * Moves each side of a predicted photo window onto the visible edge. A side without a clear edge moves along
+ * with the opposite side, so the window keeps the predicted size; with neither visible both stay put.
+ */
 export function snapWindow(image: RGBAImage, { x, y, w, h }: Rect): { rect: Rect; quad: Quad; bow: number[] } {
   const right = x + w, bottom = y + h;
   const straight = (at: number): Edge => ({ at: () => at, bow: 0 });
-  const horizontal = (at: number, inward: 1 | -1) => snapSide(image, { vertical: false, at, from: x, to: right, inward, size: image.height }) ?? straight(at);
-  const vertical = (at: number, inward: 1 | -1) => snapSide(image, { vertical: true, at, from: y, to: bottom, inward, size: image.width }) ?? straight(at);
-  const top = horizontal(y, 1), low = horizontal(bottom, -1), left = vertical(x, 1), far = vertical(right, -1);
+  const pair = (vertical: boolean, first: number, second: number, from: number, to: number) => {
+    const size = vertical ? image.width : image.height;
+    const a = snapSide(image, { vertical, at: first, from, to, inward: 1, size });
+    const b = snapSide(image, { vertical, at: second, from, to, inward: -1, size });
+    const middle = (from + to) / 2;
+    return [a ?? straight(first + (b ? b.at(middle) - second : 0)), b ?? straight(second + (a ? a.at(middle) - first : 0))];
+  };
+  const [top, low] = pair(false, y, bottom, x, right);
+  const [left, far] = pair(true, x, right, y, bottom);
   const quad: Quad = [cross(left, top, { x, y }), cross(far, top, { x: right, y }), cross(far, low, { x: right, y: bottom }), cross(left, low, { x, y: bottom })];
   const [a, b, c, d] = quad;
   const bow = [bulge(top, a.x, b.x, a.y, b.y), bulge(far, b.y, c.y, b.x, c.x), bulge(low, d.x, c.x, d.y, c.y), bulge(left, a.y, d.y, a.x, d.x)];

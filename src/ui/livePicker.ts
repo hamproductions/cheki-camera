@@ -1,19 +1,22 @@
 import type { Quad } from "../imaging/geometry";
 import { quadOverlap } from "../imaging/quadOverlap";
-import type { Size } from "../types";
+import type { Format, Size } from "../types";
 import { $ } from "./dom";
 import { createPrintOutlines } from "./printOutlines";
 
 const SAME_PRINT = 0.5;
 const HOLD_MS = 1500;
 
-export function createLivePicker(onCapture: (quads: Quad[], frame: Size) => void) {
+export type Picked = { quads: Quad[]; frame: Size; format?: Format };
+
+export function createLivePicker(onCapture: (picked: Picked) => void) {
   const bar = $("live-pick");
   const use = $<HTMLButtonElement>("live-use");
   const all = $<HTMLButtonElement>("live-all");
   let prints: Quad[] = [];
   let selected: Quad[] = [];
   let frame: Size = { width: 0, height: 0 };
+  let format: Format | undefined;
   let seenAt = 0;
 
   const same = (a: Quad, b: Quad) => quadOverlap(a, b) >= SAME_PRINT;
@@ -31,20 +34,21 @@ export function createLivePicker(onCapture: (quads: Quad[], frame: Size) => void
     outlines.show(active ? prints : [], isSelected);
     use.textContent = `Use selected (${chosen.length})`;
     use.disabled = !chosen.length;
-    all.textContent = `Extract all ${prints.length} prints`;
+    all.textContent = `Extract all (${prints.length})`;
   }
 
-  use.addEventListener("click", () => onCapture(prints.filter(isSelected), frame));
-  all.addEventListener("click", () => onCapture(prints, frame));
+  use.addEventListener("click", () => onCapture({ quads: prints.filter(isSelected), frame, format }));
+  all.addEventListener("click", () => onCapture({ quads: prints, frame, format }));
 
   return {
-    update: (found: Quad[], size: Size) => {
+    update: (found: Quad[], size: Size, detected?: Format) => {
       const now = performance.now();
       if (found.length < 2 && now - seenAt < HOLD_MS) return;
       if (found.length > 1) seenAt = now;
       prints = found.length > 1 ? found : [];
       selected = prints.filter(isSelected);
       frame = size;
+      format = detected;
       render();
     },
     clear: () => {

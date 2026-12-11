@@ -171,7 +171,7 @@ Then, in the running app's console: `(await import('/bench/live.js')).run()`.
 
 Save shows a preview and a Censor before saving entry. Face detection runs locally in a worker; each circle follows the detected face size, with adjustable radius. Circles remain editable after saving. Add, move, remove, brush and erase are available with Blur, Pixelate and Mosaic.
 
-Censor edits apply to previews, JPEG/PNG, batch ZIP and reflection exports. Original downloads are explicitly unedited and uncensored. A changed crop invalidates the mask and blocks edited exports until censoring is reviewed. Detection can miss faces; inspect the preview before exporting.
+Censor edits apply to previews, JPEG/PNG, batch ZIP and reflection exports. Original downloads are explicitly unedited and uncensored. A changed crop moves the censor with the picture and blocks the viewer and edited exports until it is reviewed. Detection can miss faces; inspect the preview before exporting.
 
 ### The censor rule
 
@@ -182,4 +182,10 @@ Nothing on screen or in an export reads a photo's pixels directly. `safeBase(pho
 - `shield`: the censored areas, over which no gloss or reflection is drawn.
 
 New viewers, previews and exports take a `SafeBase`; they must not use `photo.output` or `photo.plain`. The exceptions are the Crop and Censor editors, which need the uncensored picture to edit it, and the explicitly labelled Original download.
+
+### When the crop changes
+
+The censor belongs to the scene in the original photo, not to one crop. Every crop records where its pixels came from (`src/imaging/origin.ts`, `photo.geometry`). On rotate, new corners, Photo only or a format change, `src/censor/carry.ts` lifts the censor into original-photo space, lays it onto the new crop and holds the photo for review; areas that fall outside a crop are remembered and come back with a wider one. The review screen shows the moved areas and looks for faces that are still uncovered. If a censor can't be moved (for example one saved before this existed), the photo stays blocked until reviewed.
+
+A new image operation on the crop path must call `derive` from `origin.ts`; without it the crop has no geometry and censored photos are held for review.
 

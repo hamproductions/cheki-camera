@@ -4,10 +4,10 @@ import { CameraState, createCameraState } from "../camera/state";
 import { engine } from "../engine/client";
 import { addPhotos, queue } from "../queue";
 import type { Quad } from "../imaging/geometry";
-import type { Format, Size } from "../types";
+import type { Format } from "../types";
 import { createCameraZoom } from "./cameraZoom";
 import { $, errorText, notify } from "./dom";
-import { createLivePicker } from "./livePicker";
+import { createLivePicker, Picked } from "./livePicker";
 import { keepUnsaved } from "./unsaved";
 
 const LIVE_SIDE = 480;
@@ -46,6 +46,7 @@ export function createCameraView() {
   for (const choice of choices) choice.addEventListener("click", () => {
     format = choice.dataset.capture === "auto" ? undefined : choice.dataset.capture as Format;
     choices.forEach((other) => other.setAttribute("aria-pressed", String(other === choice)));
+    picker.clear();
   });
 
   const showShutter = (live: boolean) => {
@@ -109,11 +110,11 @@ export function createCameraView() {
         const scale = Math.min(1, LIVE_SIDE / Math.max(video.videoWidth, video.videoHeight));
         const frame = await createImageBitmap(video, { resizeWidth: Math.round(video.videoWidth * scale), resizeHeight: Math.round(video.videoHeight * scale) });
         if (own !== liveRun) return frame.close();
-        const { quad, prints = [], imageSize, ms } = await engine.live(frame);
+        const { quad, prints = [], format: detected, imageSize, ms } = await engine.live(frame, format);
         if (own !== liveRun) return;
         overlay.setAttribute("viewBox", `0 0 ${imageSize.width} ${imageSize.height}`);
         outline.setAttribute("points", quad?.map((p) => `${p.x},${p.y}`).join(" ") ?? "");
-        picker.update(prints, imageSize);
+        picker.update(prints, imageSize, detected);
         if (prints.length > 1) show("found", `${prints.length} prints in view. Tap to select.`);
         else if (quad) show("found", "Print in view");
         else show("searching", "No print in view");
@@ -239,7 +240,7 @@ export function createCameraView() {
     }
   };
 
-  const capture = async (picked?: { quads: Quad[]; frame: Size }) => {
+  const capture = async (picked?: Picked) => {
     if (!stream || !video.videoWidth) return;
     const canvas = document.createElement("canvas");
     const { x, y, width, height } = zoom.crop();
@@ -252,16 +253,16 @@ export function createCameraView() {
     })) as Quad);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
     if (!blob) return notify("Couldn't capture that frame. Try again.");
-    keepUnsaved(await addPhotos([blob], format, quads));
+    keepUnsaved(await addPhotos([blob], picked?.format ?? format, quads));
   };
 
-  const snap = (picked?: { quads: Quad[]; frame: Size }) => {
+  const snap = (picked?: Picked) => {
     const viewfinder = $("viewfinder");
     viewfinder.classList.add("captured");
     setTimeout(() => viewfinder.classList.remove("captured"), 120);
     capture(picked).catch((error) => notify(`Couldn't capture that frame: ${errorText(error)}`));
   };
-  const picker = createLivePicker((quads, frame) => snap({ quads, frame }));
+  const picker = createLivePicker(snap);
 
   shutter.addEventListener("click", () => snap());
   startButton.addEventListener("click", () => start());

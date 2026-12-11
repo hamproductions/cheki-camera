@@ -4,6 +4,8 @@ import { cropImage, RGBAImage } from "./raster";
 const BAND = 0.04;
 const STRENGTH = 2.5;
 const MIN_STEP = 6;
+/** A row of bare sleeve: nearly every pixel light and colourless. Printed rows (text, name plates) are not. */
+const BARE = { luma: 170, spread: 30, share: 0.97 };
 
 type Side = "top" | "bottom" | "left" | "right";
 
@@ -15,12 +17,23 @@ function luma(img: RGBAImage) {
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 
-function sideCut(gray: Float32Array, width: number, height: number, side: Side) {
+function sideCut(img: RGBAImage, gray: Float32Array, side: Side, sleeveOnly: boolean) {
+  const { width, height } = img;
   const vertical = side === "top" || side === "bottom";
   const depth = vertical ? height : width, span = vertical ? width : height;
-  const at = (d: number, s: number) => {
+  const index = (d: number, s: number) => {
     const dd = side === "bottom" || side === "right" ? depth - 1 - d : d;
-    return vertical ? gray[dd * width + s] : gray[s * width + dd];
+    return vertical ? dd * width + s : s * width + dd;
+  };
+  const at = (d: number, s: number) => gray[index(d, s)];
+  const bare = (d: number) => {
+    let light = 0, total = 0;
+    for (let s = from; s < to; s++, total++) {
+      const o = index(d, s) * 4;
+      const r = img.data[o], g = img.data[o + 1], b = img.data[o + 2];
+      if (at(d, s) > BARE.luma && Math.max(r, g, b) - Math.min(r, g, b) < BARE.spread) light++;
+    }
+    return light >= total * BARE.share;
   };
   const band = Math.max(3, Math.floor(depth * BAND));
   const from = Math.floor(span * .1), to = Math.floor(span * .9);
@@ -32,22 +45,26 @@ function sideCut(gray: Float32Array, width: number, height: number, side: Side) 
   const base = median(Array.from({ length: band * 2 }, (_, i) => step(band + i))) + 1;
   let cut = 0;
   for (let d = 0; d < band; d++) {
+    if (sleeveOnly && !bare(d)) break;
     const value = step(d);
-    if (value > STRENGTH * base && value > MIN_STEP) cut = d + 2;
+    if (value > STRENGTH * base && value > MIN_STEP) cut = d + (sleeveOnly ? 1 : 2);
   }
   return cut;
 }
 
-/** Trims thin background or sleeve strips that a loose corner fit leaves along a print's edges. */
-export function trimEdges(img: RGBAImage): RGBAImage {
+/**
+ * Trims thin background or sleeve strips that a loose corner fit leaves along a print's edges. With
+ * `sleeveOnly`, for photo prints that may be printed right up to the edge, only a bare light band is cut.
+ */
+export function trimEdges(img: RGBAImage, sleeveOnly = false): RGBAImage {
   if (img.width < 64 || img.height < 64) return img;
   const gray = luma(img);
-  const [top, bottom, left, right] = (["top", "bottom", "left", "right"] as const).map((side) => sideCut(gray, img.width, img.height, side));
+  const [top, bottom, left, right] = (["top", "bottom", "left", "right"] as const).map((side) => sideCut(img, gray, side, sleeveOnly));
   if (!top && !bottom && !left && !right) return img;
   return cropImage(img, left, top, img.width - left - right, img.height - top - bottom);
 }
 
-const SLEEVE = { band: 0.04, minLuma: 170, lumaTolerance: 28, maxSpread: 30, cover: 0.4, minWidth: 1, lead: 4, step: 40, outlier: 3 };
+const SLEEVE = { band: 0.04, minLuma: 170, lumaTolerance: 28, maxSpread: 30, cover: 0.4, minWidth: 1, lead: 4, step: 40, outlier: 3, overcut: 0.05 };
 
 type Line = { intercept: number; slope: number };
 
@@ -67,7 +84,7 @@ function fitLine(xs: number[], ys: number[]): Line | null {
   return line;
 }
 
-function sleeveSide(img: RGBAImage, side: Side): Line | null {
+function sleeveSide(img: RGBAImage, side: Side, sleeveOnly: boolean): Line | null {
   const vertical = side === "top" || side === "bottom";
   const depthMax = vertical ? img.height : img.width, span = vertical ? img.width : img.height;
   const band = Math.max(3, Math.floor(depthMax * SLEEVE.band));
@@ -96,12 +113,19 @@ function sleeveSide(img: RGBAImage, side: Side): Line | null {
     xs.push(s);
     ys.push(depth);
   }
-  return xs.length >= span * SLEEVE.cover ? fitLine(xs, ys) : null;
+  const line = xs.length >= span * SLEEVE.cover ? fitLine(xs, ys) : null;
+  if (!line || !sleeveOnly) return line;
+  const tooDeep = xs.filter((x, i) => line.intercept + line.slope * x - ys[i] > SLEEVE.outlier).length;
+  return tooDeep > xs.length * SLEEVE.overcut ? null : line;
 }
 
-/** Quad of a print inside a light sleeve margin (tilt-tolerant), or null when no sleeve strip is found. */
-export function sleeveQuad(img: RGBAImage): { quad: Quad; width: number; height: number } | null {
-  const lines = { top: sleeveSide(img, "top"), bottom: sleeveSide(img, "bottom"), left: sleeveSide(img, "left"), right: sleeveSide(img, "right") };
+/**
+ * Quad of a print inside a light sleeve margin (tilt-tolerant), or null when no sleeve strip is found. With
+ * `sleeveOnly`, a side whose edge bows away from a straight cut is left alone so no print is lost.
+ */
+export function sleeveQuad(img: RGBAImage, sleeveOnly = false): { quad: Quad; width: number; height: number } | null {
+  const [top, bottom, left, right] = (["top", "bottom", "left", "right"] as const).map((side) => sleeveSide(img, side, sleeveOnly));
+  const lines = { top, bottom, left, right };
   if (!lines.top && !lines.bottom && !lines.left && !lines.right) return null;
   const w = img.width, h = img.height;
   const at = (line: Line | null, t: number) => line ? Math.max(0, line.intercept + line.slope * t) : 0;

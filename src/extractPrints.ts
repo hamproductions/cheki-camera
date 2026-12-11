@@ -24,7 +24,8 @@ const print = (photo: Photo, quad: Quad, id: string, createdAt: number): Photo =
   output: null,
   photoWindow: null,
   signature: null,
-  censor: null,
+  geometry: undefined,
+  censor: photo.censor && { ...photo.censor, geometry: photo.censor.geometry ?? photo.geometry },
   censorReview: !!photo.censor || !!photo.censorReview,
   renderedKey: "",
   error: ""

@@ -1,3 +1,4 @@
+import { carryCensor } from "./censor/carry";
 import { engine } from "./engine/client";
 import type { Quad } from "./imaging/geometry";
 import { store } from "./store";
@@ -66,9 +67,14 @@ async function processOne({ id, original, settings, formatChosen, analyses }: Ph
   report({ stage: "save", fraction: 0.97 });
   const saving = performance.now();
   try {
+    const before = store.get(id);
+    const censoring = before && await carryCensor(before, result, renderKey(applied)).catch((error) => {
+      console.warn("Could not move the censor to the new crop", error);
+      return { censorReview: true };
+    });
     await store.update(id, (current) => stale(current)
       ? { analyses: { ...current.analyses, ...result.analyses } }
-      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, thumb: result.thumb ?? current.thumb, renderedKey: renderKey(applied), skipped: result.skipped, error: "" });
+      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? current.thumb, renderedKey: renderKey(applied), skipped: result.skipped, error: "", ...(current.censor === before?.censor ? censoring : current.censor && { censorReview: true }) });
     timings = { ...result.timings, save: performance.now() - saving };
     report({ stage: "save", fraction: 1 });
     console.info("[timing]", JSON.stringify(timings, (_, value) => typeof value === "number" ? Math.round(value) : value));
