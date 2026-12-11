@@ -34,6 +34,7 @@ export const FOIL_CSS = `
 }
 .foil-card > * { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; pointer-events: none; }
 .foil-ink { isolation: isolate; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; }
+.foil-shield { -webkit-mask-size: 100% 100%; mask-size: 100% 100%; }
 .foil-ink > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .foil-layer {
   background-size: ${TEXTURE_SCALE * 100}% ${TEXTURE_SCALE * 100}%;

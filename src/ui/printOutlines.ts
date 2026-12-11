@@ -26,14 +26,16 @@ export function createPrintOutlines(host: SVGGElement, onToggle: (print: Quad) =
   });
 
   const draw = () => {
-    const scale = host.ownerSVGElement?.getScreenCTM()?.a || 1;
+    const matrix = host.ownerSVGElement?.getScreenCTM();
+    const scale = (matrix && Math.hypot(matrix.a, matrix.b)) || 1;
+    const upright = matrix ? -Math.atan2(matrix.b, matrix.a) * 180 / Math.PI : 0;
     prints.forEach((print, index) => {
       const group = host.children[index] as SVGGElement;
       const [polygon, badge] = group.children;
       polygon.setAttribute("points", print.map((p) => `${p.x},${p.y}`).join(" "));
       const x = print.reduce((sum, p) => sum + p.x, 0) / 4;
       const y = print.reduce((sum, p) => sum + p.y, 0) / 4;
-      badge.setAttribute("transform", `translate(${x} ${y}) scale(${BADGE_PX / 12 / scale})`);
+      badge.setAttribute("transform", `translate(${x} ${y}) rotate(${upright}) scale(${BADGE_PX / 12 / scale})`);
       group.setAttribute("aria-pressed", String(selected(print)));
     });
   };

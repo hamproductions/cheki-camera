@@ -9,6 +9,7 @@ let database: Promise<IDBDatabase> | undefined;
 let photos: Photo[] = [];
 let pending: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
+const drafts = new Map<string, Photo>();
 
 function open() {
   return database ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -92,8 +93,23 @@ export const store = {
     const current = store.get(id);
     if (!current) return;
     const updated = { ...current, ...(typeof change === "function" ? change(current) : change) };
-    await transact("readwrite", (s) => s.put(updated));
+    if (!drafts.has(id)) await transact("readwrite", (s) => s.put(updated));
     publish(replaced(updated));
+  }),
+  draft: (id: string) => serialize(() => {
+    const current = store.get(id);
+    if (current && !drafts.has(id)) drafts.set(id, current);
+  }),
+  commit: (id: string) => serialize(async () => {
+    const current = store.get(id);
+    if (!drafts.has(id) || !current) return;
+    await transact("readwrite", (s) => s.put(current));
+    drafts.delete(id);
+  }),
+  discard: (id: string) => serialize(() => {
+    const committed = drafts.get(id);
+    drafts.delete(id);
+    if (committed) publish(replaced(committed));
   }),
   fail: (id: string, error: string, applies: (photo: Photo) => boolean = () => true) => serialize(() => {
     const current = store.get(id);

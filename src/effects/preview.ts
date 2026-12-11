@@ -1,4 +1,6 @@
 import { Rect } from "../imaging/innerPhoto";
+import type { SafeBase } from "../safeBase";
+import { urlFor } from "../ui/dom";
 import { loadImage } from "./canvas";
 import { FoilPaint, glossPaints, inkPaints } from "./composition";
 import { injectFoilCss, radialCss } from "./foilCss";
@@ -6,7 +8,7 @@ import { attachTilt, REST_LIGHT } from "./light";
 import { FoilPattern } from "./patterns";
 import { findPhotoWindow, FoilSurface } from "./surface";
 
-export type FoilOptions = { imageUrl: string; signatureUrl?: string | null; pattern: FoilPattern; surface?: FoilSurface };
+export type FoilOptions = { base: SafeBase; pattern: FoilPattern; surface?: FoilSurface };
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string) {
   const node = document.createElement(tag);
@@ -14,10 +16,10 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
   return node;
 }
 
-export const hasInkFoil = ({ pattern, signatureUrl }: FoilOptions) => pattern !== "none" && !!signatureUrl;
+export const hasInkFoil = ({ pattern, base }: FoilOptions) => pattern !== "none" && !!base.signature;
 
-export const photoGlossWindow = ({ imageUrl, pattern, surface }: FoilOptions) =>
-  pattern === "none" ? Promise.resolve(null) : findPhotoWindow(imageUrl, surface);
+export const photoGlossWindow = ({ base, pattern, surface }: FoilOptions) =>
+  pattern === "none" ? Promise.resolve(null) : findPhotoWindow(urlFor(base.image), surface);
 
 function setMask(node: HTMLElement, url: string) {
   node.style.setProperty("-webkit-mask-image", `url("${url}")`);
@@ -48,7 +50,8 @@ function paintNode(paint: FoilPaint) {
 const percent = (value: number) => `${Math.max(0, value) * 100}%`;
 
 export function buildFoilStage(options: FoilOptions, aspect: number, window: Rect | null) {
-  const { imageUrl, signatureUrl } = options;
+  const { image, signature, shield } = options.base;
+  const imageUrl = urlFor(image);
   const inked = hasInkFoil(options);
   const lit = inked || !!window;
   const stage = element("div", "foil-stage");
@@ -73,9 +76,14 @@ export function buildFoilStage(options: FoilOptions, aspect: number, window: Rec
   }
   if (inked) {
     const ink = element("div", "foil-ink");
-    setMask(ink, signatureUrl!);
+    setMask(ink, urlFor(signature!));
     ink.append(picture(imageUrl, "foil-base"), ...inkPaints(aspect).map(paintNode));
     card.append(ink);
+  }
+  if (shield) {
+    const cover = picture(imageUrl, "foil-shield");
+    setMask(cover, urlFor(shield));
+    card.append(cover);
   }
   return stage;
 }
@@ -91,7 +99,7 @@ export function mountFoilPreview(container: HTMLElement, options: FoilOptions) {
   let detach: (() => void) | undefined;
   let disposed = false;
 
-  Promise.all([loadImage(options.imageUrl), photoGlossWindow(options)])
+  Promise.all([loadImage(urlFor(options.base.image)), photoGlossWindow(options)])
     .then(([image, window]) => {
       if (disposed) return;
       const stage = buildFoilStage(options, image.naturalWidth / image.naturalHeight, window);

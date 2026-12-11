@@ -172,3 +172,14 @@ Then, in the running app's console: `(await import('/bench/live.js')).run()`.
 Save shows a preview and a Censor before saving entry. Face detection runs locally in a worker; each circle follows the detected face size, with adjustable radius. Circles remain editable after saving. Add, move, remove, brush and erase are available with Blur, Pixelate and Mosaic.
 
 Censor edits apply to previews, JPEG/PNG, batch ZIP and reflection exports. Original downloads are explicitly unedited and uncensored. A changed crop invalidates the mask and blocks edited exports until censoring is reviewed. Detection can miss faces; inspect the preview before exporting.
+
+### The censor rule
+
+Nothing on screen or in an export reads a photo's pixels directly. `safeBase(photo)` (`src/safeBase.ts`) returns the only thing renderers accept:
+
+- `image`: the photo with the censor applied;
+- `signature`: the ink mask with every censored area cut out;
+- `shield`: the censored areas, over which no gloss or reflection is drawn.
+
+New viewers, previews and exports take a `SafeBase`; they must not use `photo.output` or `photo.plain`. The exceptions are the Crop and Censor editors, which need the uncensored picture to edit it, and the explicitly labelled Original download.
+

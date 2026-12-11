@@ -15,6 +15,7 @@
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
   <symbol id="i-compare" viewBox="0 -960 960 960"><path d="M400-120H200q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h200v-40q0-17 11.5-28.5T440-920q17 0 28.5 11.5T480-880v800q0 17-11.5 28.5T440-40q-17 0-28.5-11.5T400-80v-40ZM200-240h200v-240L200-240Zm360 120v-360l200 240v-520H560v-80h200q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H560Z"/></symbol>
+  <symbol id="i-close" viewBox="0 -960 960 960"><path d="M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z"/></symbol>
   <symbol id="i-back" viewBox="0 -960 960 960"><path d="m313-440 196 196q12 12 11.5 28T508-188q-12 11-28 11.5T452-188L188-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l264-264q11-11 27.5-11t28.5 11q12 12 12 28.5T508-715L313-520h447q17 0 28.5 11.5T800-480q0 17-11.5 28.5T760-440H313Z"/></symbol>
   <symbol id="i-previous" viewBox="0 -960 960 960"><path d="m432-480 156 156q11 11 11 28t-11 28q-11 11-28 11t-28-11L348-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l184-184q11-11 28-11t28 11q11 11 11 28t-11 28L432-480Z"/></symbol>
   <symbol id="i-next" viewBox="0 -960 960 960"><path d="M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z"/></symbol>
@@ -149,11 +150,11 @@
     <h3 class="list-title">Offline</h3>
     <div class="list">
       <div class="row offline-row">
-        <span class="row-label">Offline use</span>
-        <span id="offline-status" class="row-value" role="status"></span>
+        <span class="row-label"><span>Offline use</span><small id="offline-status" role="status"></small></span>
         <button type="button" id="offline-retry" class="btn btn-text" hidden>Retry</button>
         <span id="offline-download" hidden><progress id="offline-progress" max="1" value="0" aria-label="Model download" hidden></progress></span>
       </div>
+      <details id="offline-details" class="details" hidden><summary class="row">Details</summary><p id="offline-detail" translate="no"></p></details>
       <button type="button" id="install" class="row" hidden><span class="row-label">Install app</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
     </div>
     <h3 class="list-title">About</h3>
@@ -196,13 +197,20 @@
       <p>The file is damaged or isn't a supported image. Delete it, then import a JPEG or PNG.</p>
       <button type="button" id="broken-delete" class="btn btn-tonal">Delete photo</button>
     </div>
+    <div id="hero-review" class="empty broken" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#i-censor"/></svg>
+      <h3>Censor needs review</h3>
+      <p>The crop changed. Check the hidden areas before saving.</p>
+      <button type="button" id="review-censor" class="btn btn-tonal">Review censor</button>
+    </div>
     <div class="progress stage-banner" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div>
     <div class="stage-overlay">
       <div id="skipped" class="status" hidden>
         <p id="skipped-message" role="status"></p>
         <button type="button" id="skipped-retry" class="btn btn-text">Retry</button>
+        <button type="button" id="skipped-dismiss" class="btn btn-icon" aria-label="Dismiss"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <div class="status">
+      <div class="status viewer-history">
         <button type="button" id="undo" class="btn btn-text" aria-label="Undo last change" hidden>Undo</button>
         <button type="button" id="cancel" class="btn btn-text" hidden>Revert changes</button>
       </div>
@@ -309,7 +317,7 @@
     <div id="enhance-switches" class="list" role="group" aria-label="Enhance">
       <button type="button" id="enhance" class="row switch" role="switch"><span class="row-label">Enhance<small>White balance, noise, sharpness</small></span></button>
       <button type="button" id="beauty" class="row switch" role="switch"><span class="row-label">Beauty<small>Smooth skin</small></span></button>
-      <button type="button" id="upscale" class="row switch" role="switch"><span class="row-label">Upscale small<small>Only for small prints</small></span></button>
+      <button type="button" id="upscale" class="row switch" role="switch"><span class="row-label">Upscale small prints<small>Larger prints stay as they are</small></span></button>
     </div>
   </div>
 </section>
@@ -352,6 +360,9 @@
     <div id="save-zoom" class="zoom save-preview"><div><img id="save-preview" class="fill-image" alt="Save preview" hidden></div></div>
     <div class="status status-reserved"><p id="save-censor-state" role="status"></p></div>
     <button type="button" id="export-jpeg" class="btn btn-primary btn-block">Save photo</button>
+    <button type="button" id="save-corners" class="btn btn-primary btn-block" hidden>Set corners</button>
+    <button type="button" id="save-free" class="btn btn-tonal btn-block" hidden>Use whole photo</button>
+    <button type="button" id="save-original" class="btn btn-tonal btn-block" hidden>Save original</button>
     <button type="button" id="save-censor" class="btn btn-tonal btn-block">Censor before saving</button>
     <div class="list">
       <button type="button" id="save-formats" class="row" aria-haspopup="dialog"><span class="row-label">Other formats</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>

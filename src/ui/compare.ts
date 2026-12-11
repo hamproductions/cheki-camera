@@ -7,7 +7,7 @@ const KEY = "\\";
 
 type Options = { longPress?: boolean; frame?: () => Element | null | undefined };
 
-export function attachCompare(button: HTMLButtonElement, surface: HTMLElement, before: () => Blob | null | undefined, { longPress = false, frame }: Options = {}) {
+export function attachCompare(button: HTMLButtonElement, surface: HTMLElement, before: () => Blob | null | undefined | Promise<Blob | null>, { longPress = false, frame }: Options = {}) {
   const image = new Image();
   const tag = document.createElement("span");
   const content = surface.firstElementChild!;
@@ -27,8 +27,15 @@ export function attachCompare(button: HTMLButtonElement, surface: HTMLElement, b
   let timer = 0;
   let from = { x: 0, y: 0 };
 
+  let turn = 0;
   const apply = () => {
-    const blob = sticky || held ? before() : null;
+    const own = ++turn;
+    const source = sticky || held ? before() : null;
+    if (!(source instanceof Promise)) return present(source);
+    image.hidden = true;
+    source.then((blob) => { if (own === turn) present(blob); });
+  };
+  const present = (blob: Blob | null | undefined) => {
     if (blob) {
       const target = frame?.() ?? content;
       if (image.parentElement !== target) target.append(image);

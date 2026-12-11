@@ -55,7 +55,8 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 | Slider row | `.slider-row` | Same 64px label column as `.field`. |
 | Progress | `.progress` | Always determinate with words, one indicator per photo. Viewer: the card over the dimmed original (stage name or model download in MB) is the only bar; the top line shows just "Processing 2 of 3" when more than one photo is queued. Camera and Gallery have no card, so their banner carries stage and bar. Save is disabled while the open photo processes, and the card says why. No bare spinners. |
 | No layout shift | `.stage-overlay`, `.stage-banner`, `.status-reserved`, `.invisible` | Loading and status never move controls. Progress, errors, hints, Undo and Extract buttons float over the image stage; the busy image is dimmed and the area gets `aria-busy`. A status line that stays in a panel has a fixed two-line height. A control that does not apply keeps its place (`.invisible`). |
-| Skipped step | `#skipped` | An optional model was unavailable: the photo is saved, one line names the skipped step, with Retry. |
+| Skipped step | `#skipped` | An optional model was unavailable: the photo is saved and a notice names the skipped step, with Retry and Dismiss. The viewer keeps a strip below the print for it and for Undo, so neither covers the print. |
+| Censor review | `#hero-review`, `.photo[data-review]` | The crop changed under a censor: placeholder with "Review censor" in the viewer, icon and badge on thumbnails. The uncensored picture is never shown there. |
 | Compare | `attachCompare()` | Before/after of the same crop. Icon toggle in the viewer, Enhance, Signature and Censor bars: hold shows Before, tap toggles, hold `\\` on a keyboard, long-press the image where nothing is being edited. A "Before" / "After" tag names the state. Before is mounted in the same frame as After, so size, tilt, zoom and pan match. Before means the un-enhanced crop in the viewer and Enhance, and the same crop without that edit in Signature and Censor. The uncropped photo is only in Crop and the Original download. |
 | Pickable prints | `.print` via `createPrintOutlines()` | When several prints are detected, each is a tappable outline in Crop and on the live camera. Picked: accent outline, tint, check badge. Actions: "Use selected (N)" and "Extract all N". |
 | Error states | `.notice`, `.empty.broken`, `#gallery-error`, `.banner` | Name the cause and the next action. Unopenable photo: placeholder with Delete. Storage cannot open: persistent screen with Try again. Shot that could not be saved: banner with Retry and Download. Anything unexpected: toast. |
@@ -70,6 +71,8 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 | Photo | `.photo` in `.photo-grid` or `.filmstrip` | Whole print, `object-fit: contain`. |
 
 ## Navigation
+
+Crop and Enhance edit a draft held in memory: only Done writes it, one Done is one Undo step, and Cancel or a reload returns to the last committed state.
 
 Camera and Gallery are the two root screens. Settings (from the gear on either), viewer, editors, sheets and selection mode are pushed on one stack in [src/ui/nav.ts](src/ui/nav.ts) backed by `history`. Browser Back, Escape, Back and Cancel all pop it. Cancel discards the editor's changes; Done keeps them.
 

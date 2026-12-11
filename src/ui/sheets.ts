@@ -1,7 +1,9 @@
 import { exportPhoto, exportPreview, exportZip } from "../exporting";
+import { mayShowOriginal } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, censorOf, Photo, photoState } from "../types";
 import { $, urlFor } from "./dom";
+import { explain } from "./errors";
 import { nav, Page } from "./nav";
 import { attachZoom } from "./zoom";
 
@@ -32,7 +34,9 @@ export function confirmDelete(title: string, run: () => void) {
   nav.open(confirmPage);
 }
 
-export function createSaveSheet(current: () => Photo | null, onCensor: () => void) {
+type Actions = { censor: () => void; corners: () => void; free: () => void };
+
+export function createSaveSheet(current: () => Photo | null, actions: Actions) {
   const zoom = attachZoom($("save-zoom"));
   let generation = 0;
   let shown = "";
@@ -57,7 +61,18 @@ export function createSaveSheet(current: () => Photo | null, onCensor: () => voi
     const own = ++generation;
     preview.hidden = true;
     releasePreview();
-    $("save-censor-state").textContent = !ready ? "Finish processing first." : needsReview ? "Review censor for this crop before saving." : censor ? "Censor on: faces and marked areas are hidden" : "Censor off";
+    const state = photoState(photo);
+    const stuck = state === "corners" || state === "error";
+    $("save-censor-state").textContent = state === "corners" ? "No print found. Set the corners first."
+      : state === "error" ? explain(photo.error)
+        : !ready ? "Finish processing first." : needsReview ? "Review censor for this crop before saving." : censor ? "Censor on: faces and marked areas are hidden" : "Censor off";
+    for (const id of ["export-jpeg", "save-censor", "save-formats"]) $(id).hidden = stuck;
+    $("save-corners").hidden = $("save-free").hidden = state !== "corners";
+    $("save-original").hidden = !stuck;
+    if (stuck && mayShowOriginal(photo)) {
+      preview.src = urlFor(photo.original);
+      preview.hidden = false;
+    }
     $<HTMLButtonElement>("save-censor").disabled = !ready;
     $("save-censor").textContent = censor ? "Edit censor" : "Censor before saving";
     if (ready && !needsReview) exportPreview(photo, false).then((blob) => {
@@ -75,7 +90,13 @@ export function createSaveSheet(current: () => Photo | null, onCensor: () => voi
   const page: Page = { sheet: sheet("save-sheet"), enter: () => { shown = ""; zoom.reset(); render(); }, resume: render, exit: releasePreview };
   const formats: Page = { sheet: sheet("formats-sheet"), enter: render };
 
-  $("save-censor").addEventListener("click", onCensor);
+  $("save-censor").addEventListener("click", actions.censor);
+  $("save-corners").addEventListener("click", actions.corners);
+  $("save-free").addEventListener("click", actions.free);
+  $("save-original").addEventListener("click", () => {
+    const photo = current();
+    if (photo) exportPhoto(photo, "original");
+  });
   $("save-formats").addEventListener("click", () => nav.open(formats));
   $("export-zip").addEventListener("click", async () => {
     await nav.back();

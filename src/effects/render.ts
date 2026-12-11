@@ -1,3 +1,4 @@
+import { urlFor } from "../ui/dom";
 import { canvasBlob, createCanvas, loadImage } from "./canvas";
 import { FoilPaint, glossPaints, inkPaints } from "./composition";
 import { FoilLight, REST_LIGHT } from "./light";
@@ -26,10 +27,11 @@ function apply(context: CanvasRenderingContext2D, paints: FoilPaint[], light: Fo
 }
 
 export async function renderFoilImage(options: FoilImageOptions) {
-  const { imageUrl, signatureUrl, light = REST_LIGHT, type = "image/png", quality = 0.94 } = options;
-  const [photo, signature, window] = await Promise.all([
-    loadImage(imageUrl),
-    hasInkFoil(options) ? loadImage(signatureUrl!) : null,
+  const { base, light = REST_LIGHT, type = "image/png", quality = 0.94 } = options;
+  const [photo, signature, shield, window] = await Promise.all([
+    loadImage(urlFor(base.image)),
+    hasInkFoil(options) ? loadImage(urlFor(base.signature!)) : null,
+    base.shield ? loadImage(urlFor(base.shield)) : null,
     photoGlossWindow(options)
   ]);
   const { canvas, context } = createCanvas(photo.naturalWidth, photo.naturalHeight);
@@ -54,6 +56,16 @@ export async function renderFoilImage(options: FoilImageOptions) {
     ink.context.globalCompositeOperation = "destination-in";
     ink.context.drawImage(signature, 0, 0, width, height);
     context.drawImage(ink.canvas, 0, 0);
+  }
+
+  if (shield) {
+    const cover = createCanvas(width, height);
+    cover.context.drawImage(photo, 0, 0);
+    cover.context.globalCompositeOperation = "destination-in";
+    cover.context.drawImage(shield, 0, 0, width, height);
+    context.globalCompositeOperation = "source-over";
+    context.globalAlpha = 1;
+    context.drawImage(cover.canvas, 0, 0);
   }
   return canvasBlob(canvas, type, quality);
 }

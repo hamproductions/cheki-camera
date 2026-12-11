@@ -1,5 +1,6 @@
 import { detectSignature } from "../effects/signature";
 import { mountSignatureEditor, SignatureTool } from "../effects/signatureEditor";
+import { safeBase } from "../safeBase";
 import { store } from "../store";
 import { Photo, photoState, signatureOf } from "../types";
 import { attachCompare } from "./compare";
@@ -8,24 +9,48 @@ import { nav } from "./nav";
 import { attachZoom } from "./zoom";
 
 type Editor = Awaited<ReturnType<typeof mountSignatureEditor>>;
-type Session = { output: Blob; id: string; key: string; imageUrl: string; editor: Editor | null };
+type Session = { output: Blob; shown: Blob | null; id: string; key: string; imageUrl: string; editor: Editor | null };
 
 const HINT = "Highlighted strokes get the metallic finish.";
 const TOOL_HINTS = { paint: "Painting. Drag over ink to add it.", erase: "Erasing. Drag to remove marks." };
-const CONTROLS = ["find", "paint", "erase", "undo", "clear", "save"];
+const CONTROLS = ["find", "paint", "erase", "save"];
+const HISTORY_LIMIT = 11;
+const CHECK_MARKS = "Found. Erase any marks that aren't ink.";
 
 export function createSignatureScreen(onCommit: (photo: Photo) => void) {
   const host = $("signature-host");
   const zoom = attachZoom($("signature-stage"), { editing: true });
   let session: Session | null = null;
   let finding = false;
-  const compare = attachCompare($<HTMLButtonElement>("compare-signature"), $("signature-stage"), () => session?.output, { frame: () => host.firstElementChild });
+  let masks: (string | null)[] = [null];
+  let undoing = false;
+  const compare = attachCompare($<HTMLButtonElement>("compare-signature"), $("signature-stage"), () => session?.shown, { frame: () => host.firstElementChild });
 
   const say = (text: string) => { $("signature-status").textContent = text; };
 
   const sync = () => {
-    for (const name of CONTROLS) $<HTMLButtonElement>(`signature-${name}`).disabled = finding || !session?.editor;
+    const busy = finding || !session?.editor;
+    for (const name of CONTROLS) $<HTMLButtonElement>(`signature-${name}`).disabled = busy;
+    $<HTMLButtonElement>("signature-undo").disabled = busy || masks.length < 2;
+    $<HTMLButtonElement>("signature-clear").disabled = busy || masks.at(-1) === null;
   };
+
+  const track = (mask: string | null) => {
+    if (mask === masks.at(-1)) return;
+    if (undoing) masks.pop();
+    else masks = [...masks, mask].slice(-HISTORY_LIMIT);
+    sync();
+  };
+
+  const undo = () => {
+    undoing = true;
+    session?.editor?.undo();
+    undoing = false;
+  };
+  host.addEventListener("zoomtakeover", () => {
+    undoing = true;
+    queueMicrotask(() => { undoing = false; });
+  }, true);
 
   const setTool = (tool: SignatureTool) => {
     session?.editor?.setTool(tool);
@@ -43,16 +68,21 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
   const open = async (photo: Photo) => {
     if (!photo.output || photoState(photo) !== "ready") return;
     const signature = signatureOf(photo);
-    const own: Session = { output: photo.output, id: photo.id, key: photo.renderedKey, imageUrl: urlFor(photo.output), editor: null };
+    const own: Session = { output: photo.output, shown: null, id: photo.id, key: photo.renderedKey, imageUrl: "", editor: null };
     session = own;
     finding = false;
     zoom.reset();
+    masks = [null];
     say("Opening…");
     sync();
     try {
-      const editor = await mountSignatureEditor(host, { imageUrl: own.imageUrl, signatureUrl: signature ? urlFor(signature) : null });
+      const { image, shield } = (await safeBase(photo))!;
+      own.shown = image;
+      own.imageUrl = urlFor(image);
+      const editor = await mountSignatureEditor(host, { imageUrl: own.imageUrl, signatureUrl: signature ? urlFor(signature) : null, shieldUrl: shield && urlFor(shield), onChange: (mask) => { if (session === own) track(mask); } });
       if (session !== own) return editor.destroy();
       own.editor = editor;
+      masks = [editor.getSignatureUrl()];
       setTool("paint");
       say(signature ? HINT : "Tap Find, or paint over the strokes.");
       sync();
@@ -71,7 +101,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
       const result = await detectSignature(own.imageUrl);
       if (session !== own) return;
       if (result.status === "found") await own.editor!.load(result.signatureUrl);
-      say(result.status === "found" ? `Found. ${HINT}` : result.message);
+      say(result.status === "found" ? CHECK_MARKS : result.message);
     } catch (error) {
       if (session === own) say(`Signature detection failed: ${errorText(error)}`);
     }
@@ -102,7 +132,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
     setTool(tool);
     say(TOOL_HINTS[tool]);
   });
-  $("signature-undo").addEventListener("click", () => session?.editor?.undo());
+  $("signature-undo").addEventListener("click", undo);
   $("signature-clear").addEventListener("click", () => session?.editor?.clear());
 
   return { open, close };

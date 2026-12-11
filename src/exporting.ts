@@ -1,10 +1,10 @@
 import { Zip, ZipPassThrough } from "fflate";
 import { renderFoilImage } from "./effects/render";
 import { surfaceOf } from "./effects/surface";
-import { processedPhoto, signatureMask } from "./processedPhoto";
+import { safeBase } from "./safeBase";
 import { store } from "./store";
 import { censorNeedsReview, Photo, photoState } from "./types";
-import { download, errorText, notify, urlFor } from "./ui/dom";
+import { download, errorText, notify } from "./ui/dom";
 
 export type ExportKind = "jpeg" | "png" | "original" | "foil-png";
 
@@ -30,13 +30,12 @@ async function build(photo: Photo, kind: ExportKind): Promise<[Blob, string]> {
   const name = baseName(photo);
   if (kind === "original") return [photo.original, `${name}-original.${extension(photo.original.type)}`];
   if (photoState(photo) !== "ready") throw new Error("Wait for this photo to finish processing.");
-  const image = await processedPhoto(photo);
-  if (!image) throw new Error("Crop this photo first.");
+  const base = await safeBase(photo);
+  if (!base) throw new Error("Crop this photo first.");
+  const { image } = base;
   if (kind === "jpeg") return [image.type === "image/jpeg" ? image : await encode(image, "image/jpeg"), `${name}.jpg`];
   if (kind === "png") return [await encode(image), `${name}.png`];
-  const signature = await signatureMask(photo);
-  const options = { imageUrl: urlFor(image), signatureUrl: signature ? urlFor(signature) : null, pattern: "metallic" as const, surface: surfaceOf(photo) };
-  return [await renderFoilImage(options), `${name}-foil.png`];
+  return [await renderFoilImage({ base, pattern: "metallic", surface: surfaceOf(photo) }), `${name}-foil.png`];
 }
 
 export async function exportPreview(photo: Photo, reflection: boolean) {

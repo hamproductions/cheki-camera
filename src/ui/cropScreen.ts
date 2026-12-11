@@ -89,6 +89,7 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
         }
       } : undefined;
       corners.show(found && { url, ...found, multi }, url);
+      for (const id of ["corners-stage", "loupe"]) $(id).dataset.turns = String(settings.turns);
 
       for (const format of FORMATS) $(`format-${format}`).setAttribute("aria-pressed", String(settings.format === format));
       for (const button of sizes) button.setAttribute("aria-pressed", String(settings.chekiType === button.dataset.size));
@@ -101,6 +102,7 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
       $("other-print").classList.toggle("invisible", !found || !nextCandidate(found));
 
       const rotated = settings.turns ? `Result turned ${settings.turns * 90}°.` : "";
+
       $("crop-status").textContent = {
         error: explain(photo.error),
         pending: "",

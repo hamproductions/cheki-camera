@@ -24,13 +24,14 @@ function say(state: "loading" | "ready" | "update" | "failed", text: string) {
   const status = $("offline-status");
   status.dataset.state = state;
   status.textContent = text;
+  $("offline-details").hidden = state !== "failed";
+  $("offline-detail").textContent = failure;
   $("offline-progress").hidden = $("offline-download").hidden = true;
   $("offline-retry").hidden = state !== "failed";
 }
 
 function failed(registration?: ServiceWorkerRegistration) {
-  if (!registration?.active) return say("failed", `Not ready offline: ${failure}`);
-  say("failed", "Ready offline. Update failed; retry the download.");
+  say("failed", registration?.active ? "Ready offline. Update failed." : "Offline setup failed.");
 }
 
 function follow(registration: ServiceWorkerRegistration) {
@@ -50,7 +51,7 @@ function showProgress({ data }: MessageEvent<WorkerMessage>) {
   if (data.type === "offline-error") {
     failure = data.message;
     track(null);
-    notify(`Offline download failed: ${failure}. Open Settings to retry.`);
+    notify("Offline download failed. Open Settings to retry.");
     return;
   }
   say("loading", `Downloading models ${megabytes(data.done)} of ${megabytes(data.total)} MB`);
@@ -63,7 +64,7 @@ function showProgress({ data }: MessageEvent<WorkerMessage>) {
 async function prepare() {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) {
     say("failed", "Offline use needs HTTPS or localhost.");
-    $("offline-retry").hidden = true;
+    $("offline-retry").hidden = $("offline-details").hidden = true;
     return;
   }
   say("loading", "Preparing offline use…");

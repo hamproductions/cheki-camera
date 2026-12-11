@@ -1,5 +1,6 @@
+import { mayShowOriginal, safeImage } from "../safeBase";
 import { store } from "../store";
-import { Photo, photoState } from "../types";
+import { censorNeedsReview, Photo, photoState } from "../types";
 import { attachCompare } from "./compare";
 import { isBroken, probe } from "./decodable";
 import { $, urlFor } from "./dom";
@@ -25,7 +26,7 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
   const compare = attachCompare($<HTMLButtonElement>("compare-viewer"), hero, () => {
     const photo = shown && store.get(shown.id);
     if (photo && !photo.plain) ensurePlain(photo);
-    return photo?.plain;
+    return photo?.plain ? safeImage(photo, "plain") : null;
   }, { longPress: true, frame: () => $("result-preview").querySelector(".foil-card") });
   pending.addEventListener("error", () => { pending.hidden = true; });
   $("broken-delete").addEventListener("click", () => $("delete").click());
@@ -50,8 +51,12 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     if (!photo.output) probe(photo.original, onChange);
     const broken = !photo.output && isBroken(photo.original);
     preview.show(photo);
-    pending.hidden = !!photo.output || broken;
-    if (!photo.output && !broken) {
+    const review = state === "ready" && censorNeedsReview(photo);
+    $("hero-review").hidden = !review;
+    if (review) $("result-preview").hidden = true;
+    const original = !photo.output && !broken && mayShowOriginal(photo);
+    pending.hidden = !original;
+    if (original) {
       const url = urlFor(photo.original);
       if (pending.getAttribute("src") !== url) pending.src = url;
     }
@@ -70,6 +75,7 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
 
     const skipped = state === "ready" || state === "corners" ? photo.skipped ?? [] : [];
     $("skipped").hidden = !skipped.length;
+    $("review-view").toggleAttribute("data-skipped", !!skipped.length);
     if (skipped.length) $("skipped-message").textContent = SKIPPED[skipped.length > 1 ? "both" : skipped[0]];
     return broken;
   };

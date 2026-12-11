@@ -1,6 +1,7 @@
 import { mountCensorEditor } from "../censor";
 import { extractPrints } from "../extractPrints";
 import { queue } from "../queue";
+import { safeImage } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, censorOf, Photo, photoState, Settings } from "../types";
 import { attachCompare } from "./compare";
@@ -53,21 +54,25 @@ export function createEditor() {
   const change = async (patch: Partial<Settings> | ((settings: Settings) => Partial<Settings>), formatChosen = false) => {
     const target = opened;
     if (!target) return;
-    let previous: Initial | undefined;
-    const saved = await save(target.id, (photo) => {
-      previous = initialOf(photo);
-      return { settings: { ...photo.settings, ...(typeof patch === "function" ? patch(photo.settings) : patch) }, formatChosen: photo.formatChosen || formatChosen };
-    });
-    if (!saved || !previous) return;
-    target.history.push(previous);
-    render();
+    await save(target.id, (photo) => ({ settings: { ...photo.settings, ...(typeof patch === "function" ? patch(photo.settings) : patch) }, formatChosen: photo.formatChosen || formatChosen }));
   };
 
   const review = createReviewScreen((offset) => step(offset), () => render());
   const crop = createCropScreen(current, change, (picked) => extract(picked));
   const enhance = createEnhanceScreen(current, change);
   const signature = createSignatureScreen(remember);
-  const saveSheet = createSaveSheet(current, () => openCensor(true));
+  const saveSheet = createSaveSheet(current, {
+    censor: () => openCensor(true),
+    corners: async () => {
+      await nav.back();
+      nav.open(cropPage, "crop-done");
+    },
+    free: async () => {
+      await nav.back();
+      const id = opened?.id;
+      if (id) save(id, (photo) => ({ settings: { ...photo.settings, format: "free", quad: null }, formatChosen: true }));
+    }
+  });
   const filmstrip = createPhotoList($("strip"), (id) => select(id) && render(), (button, id) => button.setAttribute("aria-current", String(opened?.id === id)));
 
   function render() {
@@ -112,17 +117,18 @@ export function createEditor() {
     if (next && select(next.id)) render();
   }
 
-  const restoring = (screen: string, view: { open: () => void; hide?: () => void }): Page => {
-    let start: (Initial & { depth: number }) | null = null;
+  const drafting = (screen: string, view: { open: () => void; hide?: () => void }): Page => {
+    let start: Initial | null = null;
     let done = false;
     return {
       screen,
       enter: () => {
         const photo = current();
-        if (!photo || !opened) return;
-        start = { ...initialOf(photo), depth: opened.history.length };
+        if (!photo) return;
+        start = initialOf(photo);
         done = false;
         commit = () => { done = true; };
+        store.draft(photo.id);
         review.hide();
         view.open();
         render();
@@ -130,15 +136,21 @@ export function createEditor() {
       exit: () => {
         view.hide?.();
         const target = opened;
-        if (done || !target || !start || target.history.length <= start.depth) return;
-        const { settings, formatChosen, depth } = start;
-        save(target.id, () => ({ settings, formatChosen })).then((saved) => { if (saved) target.history.length = depth; });
+        const before = start;
+        if (!target || !before) return;
+        if (!done) {
+          store.discard(target.id).then(() => queue.run());
+          return;
+        }
+        const after = store.get(target.id);
+        if (after && JSON.stringify(after.settings) !== JSON.stringify(before.settings)) target.history.push(before);
+        store.commit(target.id).then(render, (error) => notify(`Couldn't save to this device: ${errorText(error)}`));
       }
     };
   };
 
-  const cropPage = restoring("crop-view", crop);
-  const enhancePage = restoring("enhance-view", enhance);
+  const cropPage = drafting("crop-view", crop);
+  const enhancePage = drafting("enhance-view", enhance);
 
   const signaturePage: Page = {
     screen: "signature-view",
@@ -188,7 +200,7 @@ export function createEditor() {
         mounted = editor;
         const surface = host.querySelector<HTMLElement>(".zoom")!;
         attachZoom(surface, { editing: true });
-        compare = attachCompare(host.querySelector<HTMLButtonElement>("[data-compare]")!, surface, () => output);
+        compare = attachCompare(host.querySelector<HTMLButtonElement>("[data-compare]")!, surface, () => safeImage(photo));
         if (fromSave && !censorOf(photo)) host.querySelector<HTMLButtonElement>('[data-action="find"]')?.click();
       } catch (error) {
         if (closed) return;
@@ -259,6 +271,8 @@ export function createEditor() {
   });
   for (const id of ["retry", "crop-retry", "enhance-retry"]) $(id).addEventListener("click", () => opened && save(opened.id, () => ({})));
   $("skipped-retry").addEventListener("click", () => opened && save(opened.id, () => ({ renderedKey: "", analyses: {}, skipped: [] })));
+  $("skipped-dismiss").addEventListener("click", () => opened && save(opened.id, () => ({ skipped: [] })));
+  $("review-censor").addEventListener("click", () => openCensor());
   $("delete").addEventListener("click", () => {
     const id = opened?.id;
     if (!id) return;

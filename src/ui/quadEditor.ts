@@ -16,6 +16,8 @@ type Multi = { prints: Quad[]; selected: (print: Quad) => boolean; toggle: (prin
 type View = { url: string; size: Size; quad: Quad; candidates: Quad[]; multi?: Multi };
 
 const points = (quad: Quad) => quad.map((p) => `${p.x},${p.y}`).join(" ");
+const scaleOf = (matrix: DOMMatrix | null | undefined) => matrix ? Math.hypot(matrix.a, matrix.b) : 1;
+const turned = ([x, y]: number[], turns: number): number[] => turns ? turned([y, -x], turns - 1) : [x, y];
 
 export function createQuadEditor(onCommit: (quad: Quad) => void) {
   const image = $<HTMLImageElement>("source-image");
@@ -50,7 +52,7 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
 
   const draw = () => {
     if (!quad || !view) return;
-    const scale = overlay.getScreenCTM()?.a || 1;
+    const scale = scaleOf(overlay.getScreenCTM()) || 1;
     const { width, height } = view.size;
     outline.setAttribute("points", points(quad));
     shade.setAttribute("d", `M0 0H${width}V${height}H0Z M${points(quad)}Z`);
@@ -79,7 +81,7 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
     const matrix = overlay.getScreenCTM();
     if (!view || !quad || !matrix) return;
     const { x, y } = quad[index];
-    const scale = matrix.a * LOUPE_ZOOM;
+    const scale = scaleOf(matrix) * LOUPE_ZOOM;
     const onRight = x > view.size.width / 2;
     loupe.hidden = false;
     loupe.style.left = onRight ? "0" : "auto";
@@ -161,7 +163,8 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
     event.preventDefault();
     keyboard = true;
     const point = quad[Number(index)];
-    move(Number(index), { x: point.x + delta[0], y: point.y + delta[1] });
+    const [dx, dy] = turned(delta, Number($("corners-stage").dataset.turns ?? 0));
+    move(Number(index), { x: point.x + dx, y: point.y + dy });
   });
   overlay.addEventListener("keyup", (event) => {
     if (event.key.startsWith("Arrow")) {

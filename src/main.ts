@@ -1,4 +1,4 @@
-import { processedBlobs } from "./processedPhoto";
+import { safeBlobs } from "./safeBase";
 import { setUpOffline } from "./offline";
 import { addPhotos } from "./queue";
 import { store } from "./store";
@@ -49,7 +49,7 @@ for (const files of ["import", "empty-import"].map((id) => $<HTMLInputElement>(i
   else if (failed.length) notify(`Couldn't add ${failed.length} of ${selected.length}. Use JPEG or PNG.`);
 });
 
-store.subscribe(() => pruneUrls(new Set(store.all().flatMap((p) => [p.original, p.thumb, p.output, p.plain, p.signature?.blob, p.censor?.mask].filter((blob): blob is Blob => !!blob)).concat(processedBlobs(store.all())))));
+store.subscribe(() => pruneUrls(new Set(store.all().flatMap((p) => [p.original, p.thumb, p.output, p.plain, p.signature?.blob, p.censor?.mask].filter((blob): blob is Blob => !!blob)).concat(safeBlobs(store.all())))));
 
 loadPhotos();
 fitSegments();

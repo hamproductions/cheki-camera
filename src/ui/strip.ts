@@ -1,6 +1,6 @@
 import { queue } from "../queue";
 import { store } from "../store";
-import { censoredThumb } from "../processedPhoto";
+import { censoredThumb } from "../safeBase";
 import { censorNeedsReview, censorOf, Photo, photoState } from "../types";
 import { modelDownload } from "../offline";
 import { $, urlFor } from "./dom";
@@ -20,6 +20,8 @@ const sources = new WeakMap<HTMLImageElement, Photo>();
 function showPhoto(image: HTMLImageElement, photo: Photo) {
   if (sources.get(image) === photo) return;
   sources.set(image, photo);
+  const review = censorNeedsReview(photo) && photoState(photo) !== "pending";
+  image.parentElement?.toggleAttribute("data-review", review);
   if (censorNeedsReview(photo)) { image.removeAttribute("src"); return; }
   if (!censorOf(photo)) return setSource(image, photo.thumb);
   image.removeAttribute("src");
@@ -65,9 +67,9 @@ export function createPhotoList(list: HTMLElement, onSelect: (id: string) => voi
       const [image, label] = button.children as unknown as [HTMLImageElement, HTMLSpanElement];
       const state = photoState(photo);
       showPhoto(image, photo);
-      label.textContent = LABELS[state];
+      label.textContent = button.hasAttribute("data-review") ? "Review censor" : LABELS[state];
       button.dataset.state = state;
-      button.setAttribute("aria-label", `Photo ${index + 1}, ${DESCRIPTIONS[state]}`);
+      button.setAttribute("aria-label", `Photo ${index + 1}, ${button.hasAttribute("data-review") ? "censor needs review" : DESCRIPTIONS[state]}`);
       mark(button, photo.id);
       if (list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null);
     });

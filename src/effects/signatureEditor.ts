@@ -4,6 +4,7 @@ export type SignatureTool = "paint" | "erase";
 export type SignatureEditorOptions = {
   imageUrl: string;
   signatureUrl?: string | null;
+  shieldUrl?: string | null;
   onChange?: (signatureUrl: string | null) => void;
 };
 
@@ -11,8 +12,21 @@ const MAX_SIDE = 2048;
 const UNDO_LIMIT = 10;
 const BRUSH = { paint: 0.014, erase: 0.05 };
 
-export async function mountSignatureEditor(container: HTMLElement, { imageUrl, signatureUrl, onChange }: SignatureEditorOptions) {
-  const [photo, signature] = await Promise.all([loadImage(imageUrl), signatureUrl ? loadImage(signatureUrl) : null]);
+/** Stops the highlight from tracing censored shapes. The strokes underneath are kept, only not drawn. */
+function hideUnder(layer: HTMLCanvasElement, shield: HTMLImageElement) {
+  const open = createCanvas(layer.width, layer.height);
+  open.context.fillRect(0, 0, layer.width, layer.height);
+  open.context.globalCompositeOperation = "destination-out";
+  open.context.drawImage(shield, 0, 0, layer.width, layer.height);
+  const url = `url("${open.canvas.toDataURL()}")`;
+  for (const prefix of ["", "-webkit-"]) {
+    layer.style.setProperty(`${prefix}mask-image`, url);
+    layer.style.setProperty(`${prefix}mask-size`, "100% 100%");
+  }
+}
+
+export async function mountSignatureEditor(container: HTMLElement, { imageUrl, signatureUrl, shieldUrl, onChange }: SignatureEditorOptions) {
+  const [photo, signature, shield] = await Promise.all([loadImage(imageUrl), signatureUrl ? loadImage(signatureUrl) : null, shieldUrl ? loadImage(shieldUrl) : null]);
   const scale = Math.min(1, MAX_SIDE / Math.max(photo.naturalWidth, photo.naturalHeight));
   const { canvas, context } = createCanvas(photo.naturalWidth * scale, photo.naturalHeight * scale);
   const { width, height } = canvas;
@@ -29,9 +43,16 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
   backdrop.style.cssText = "display:block;width:100%;filter:brightness(.4)";
   canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;filter:drop-shadow(0 0 1px #ff4fa3) drop-shadow(0 0 1px #ff4fa3)";
   canvas.setAttribute("aria-label", "Signature mask. Drag to paint or erase.");
+  if (shield) hideUnder(canvas, shield);
   wrapper.append(backdrop, canvas);
   container.replaceChildren(wrapper);
-  if (signature) context.drawImage(signature, 0, 0, width, height);
+  const show = (mask: CanvasImageSource) => {
+    context.drawImage(mask, 0, 0, width, height);
+    context.globalCompositeOperation = "source-in";
+    context.drawImage(source.canvas, 0, 0);
+    context.globalCompositeOperation = "source-over";
+  };
+  if (signature) show(signature);
   const initial = context.getImageData(0, 0, width, height);
 
   const history: ImageData[] = [];
@@ -107,7 +128,7 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
       const mask = await loadImage(url);
       remember();
       context.clearRect(0, 0, width, height);
-      context.drawImage(mask, 0, 0, width, height);
+      show(mask);
       changed();
     },
     undo() {
