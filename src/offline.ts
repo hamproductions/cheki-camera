@@ -1,5 +1,9 @@
 import { $, errorText, notify } from "./ui/dom";
 
+declare const __VERSION__: string;
+
+const UPDATE_CHECK_MS = 15 * 60_000;
+
 type InstallEvent = Event & { prompt: () => Promise<void> };
 type WorkerMessage = { type: "offline-progress"; done: number; total: number } | { type: "offline-error"; message: string } | { type: "offline-ready" };
 
@@ -89,6 +93,7 @@ function showProgress({ data }: MessageEvent<WorkerMessage>) {
 }
 
 async function prepare() {
+  $("app-version").textContent = __VERSION__;
   if (!("serviceWorker" in navigator) || !window.isSecureContext) {
     say("failed", "Offline use needs HTTPS or localhost.");
     $("offline-retry").hidden = $("offline-details").hidden = true;
@@ -101,7 +106,10 @@ async function prepare() {
     registration.onupdatefound = () => follow(registration);
     follow(registration);
     requestAssets();
-    if (registration.active && !registration.installing) registration.update().catch((error) => console.warn("Update check failed", error));
+    const check = () => { if (registration.active && !registration.installing && !registration.waiting) registration.update().catch((error) => console.warn("Update check failed", error)); };
+    check();
+    setInterval(check, UPDATE_CHECK_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
   } catch (error) {
     console.warn("Offline preparation failed", error);
     failure = errorText(error);

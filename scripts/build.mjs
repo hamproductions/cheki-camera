@@ -4,10 +4,12 @@ import { realpathSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
 import { HEADERS } from "./headers.mjs";
 
 const root = realpathSync(join(dirname(fileURLToPath(import.meta.url)), ".."));
 const dist = join(root, "dist");
+const VERSION = `${JSON.parse(await readFile(join(root, "package.json"), "utf8")).version} (${(process.env.GITHUB_SHA ?? execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" })).trim().slice(0, 7)})`;
 const ORT_DIST = "node_modules/onnxruntime-web/dist";
 const ORT_GPU_FILES = [
   "ort.webgpu.min.mjs",
@@ -79,7 +81,7 @@ export async function build({ offline = true } = {}) {
   for (const file of ORT_FILES) await copy(`${ORT_DIST}/${file}`, `onnxruntime/${file}`);
 
   const inputs = (await Promise.all([
-    bundle("main.ts", "app.js", { format: "esm" }),
+    bundle("main.ts", "app.js", { format: "esm", define: { __VERSION__: JSON.stringify(VERSION) } }),
     bundle("engine/worker.ts", "worker.js", { format: "iife" }),
     bundle("censor/faces.worker.ts", "face-worker.js", { format: "iife" })
   ])).flat();
