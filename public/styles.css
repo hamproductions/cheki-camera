@@ -144,8 +144,8 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 
 .camera { overflow: hidden; background: #000; touch-action: none; }
 .viewfinder { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
-@media (orientation: portrait) and (max-width: 899px) {
-  .viewfinder { inset: calc(var(--camera-top, 0px) - var(--space-5)) 0 var(--camera-bottom, 0px); }
+@media (orientation: portrait) {
+  .viewfinder { inset: calc(var(--camera-top, 0px) - var(--space-3)) 0 var(--camera-bottom, 0px); }
 }
 .camera-bar { position: relative; z-index: 1; display: flex; flex-shrink: 0; justify-content: space-between; gap: var(--space-2); padding: calc(var(--space-2) + var(--safe-top)) calc(var(--space-4) + var(--safe-right)) var(--space-5) calc(var(--space-4) + var(--safe-left)); background: linear-gradient(var(--color-scrim), transparent); }
 .camera-bar .btn-icon:not([aria-pressed="true"]) { background: var(--color-scrim); }
@@ -295,6 +295,7 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 @media (orientation: landscape) and (min-width: 560px) {
   .camera { flex-direction: row; }
   .camera-bar { flex-direction: column; justify-content: center; padding: calc(var(--space-2) + var(--safe-top)) var(--space-5) calc(var(--space-2) + var(--safe-bottom)) calc(var(--space-2) + var(--safe-left)); background: linear-gradient(to right, var(--color-scrim), transparent); }
+  .viewfinder { inset: 0 var(--camera-right, 0px) 0 calc(var(--camera-left, 0px) - var(--space-3)); }
   .camera-hud .progress { top: var(--space-2); }
   #camera-stop { bottom: calc(var(--space-4) + var(--safe-bottom)); }
   .pill { bottom: calc(var(--space-5) + var(--safe-bottom)); }

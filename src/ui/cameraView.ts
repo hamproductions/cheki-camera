@@ -44,9 +44,12 @@ export function createCameraView() {
   const preferences = loadCameraPreferences();
   const state = createCameraState(preferences.live);
   const cameraView = $("camera-view");
-  const chrome = (selector: string, property: string) => new ResizeObserver(([entry]) => cameraView.style.setProperty(property, `${entry.borderBoxSize[0].blockSize}px`)).observe(cameraView.querySelector(selector)!);
-  chrome(".camera-bar", "--camera-top");
-  chrome(".camera-controls", "--camera-bottom");
+  const chrome = (selector: string, block: string, inline: string) => new ResizeObserver(([entry]) => {
+    cameraView.style.setProperty(block, `${entry.borderBoxSize[0].blockSize}px`);
+    cameraView.style.setProperty(inline, `${entry.borderBoxSize[0].inlineSize}px`);
+  }).observe(cameraView.querySelector(selector)!);
+  chrome(".camera-bar", "--camera-top", "--camera-left");
+  chrome(".camera-controls", "--camera-bottom", "--camera-right");
   const remember = (patch: Partial<typeof preferences>) => saveCameraPreferences(Object.assign(preferences, patch));
   const videoTrack = () => stream?.getVideoTracks()[0];
   const focus = createCameraFocus(() => !!stream);
