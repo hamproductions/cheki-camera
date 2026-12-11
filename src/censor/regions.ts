@@ -1,7 +1,7 @@
 import type { Face } from "./types";
 
 export type Point = { x: number; y: number };
-export type Circle = { kind: "circle"; id: number; x: number; y: number; r: number };
+export type Circle = { kind: "circle"; id: number; x: number; y: number; r: number; a: number };
 export type Stroke = { kind: "stroke"; erase: boolean; r: number; points: Point[] };
 export type Regions = { base: boolean; items: (Circle | Stroke)[] };
 
@@ -11,7 +11,7 @@ const COVERED = 0.5;
 
 let next = 0;
 
-export const createCircle = (x: number, y: number, r: number): Circle => ({ kind: "circle", id: ++next, x, y, r });
+export const createCircle = (x: number, y: number, r: number, a = 0): Circle => ({ kind: "circle", id: ++next, x, y, r, a });
 
 export const circles = ({ items }: Regions) => items.filter((item): item is Circle => item.kind === "circle");
 
@@ -25,7 +25,7 @@ export const putCircle = (regions: Regions, circle: Circle): Regions => ({
 export function restoreRegions(regions: Regions, from: { width: number; height: number }, width: number, height: number): Regions {
   const sx = width / from.width, sy = height / from.height;
   const items = regions.items.map((item) => item.kind === "circle"
-    ? { ...item, x: item.x * sx, y: item.y * sy, r: item.r * Math.max(sx, sy) }
+    ? { ...item, x: item.x * sx, y: item.y * sy, r: item.r * Math.max(sx, sy), a: item.a ?? 0 }
     : { ...item, r: item.r * Math.max(sx, sy), points: item.points.map(({ x, y }) => ({ x: x * sx, y: y * sy })) });
   next = Math.max(next, ...items.flatMap((item) => item.kind === "circle" ? [item.id] : []));
   return { base: regions.base, items };

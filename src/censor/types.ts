@@ -1,7 +1,7 @@
 import type { Regions } from "./regions";
 export type CensorStyle = "blur" | "pixelate" | "mosaic" | "emoji";
-/** A circle covered by an emoji: centre as a fraction of the image, radius as a fraction of its longer side. */
-export type Mark = { x: number; y: number; r: number };
+/** A circle covered by an emoji: centre as a fraction of the image, radius as a fraction of its longer side, emoji angle in radians (0 when absent). */
+export type Mark = { x: number; y: number; r: number; a?: number };
 export type CensorEdit = {
   mask: Blob;
   style: CensorStyle;

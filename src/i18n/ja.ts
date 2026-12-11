@@ -213,7 +213,7 @@ export const MESSAGES: Record<string, string> = {
 
   "Opening censor…": "「隠す」を開いています…",
   "Censor wasn't saved. Try again.": "隠す範囲を保存できませんでした。もう一度お試しください。",
-  "Censored areas. Tap or press Enter to add a circle, drag or use arrow keys to move it, press Delete to remove it.": "隠す範囲。タップまたは Enter で円を追加、ドラッグまたは矢印キーで移動、Delete で削除します。",
+  "Censored areas. Tap or press Enter to add a circle, drag or use arrow keys to move it, press Delete to remove it. Drag the corner handle to resize and rotate; [ and ] rotate, comma and period resize.": "隠す範囲。タップまたは Enter で円を追加、ドラッグまたは矢印キーで移動、Delete で削除します。角のハンドルをドラッグで拡大縮小と回転、[ と ] で回転、カンマとピリオドで拡大縮小します。",
   "Find faces": "顔を検出",
   "Tool": "ツール",
   "Circle": "円",
@@ -226,7 +226,7 @@ export const MESSAGES: Record<string, string> = {
   "Type any emoji": "好きな絵文字を入力",
   "Other": "他",
   "Strength": "強さ",
-  "Tap to add a circle. Drag a circle to move it.": "タップで円を追加。ドラッグで移動します。",
+  "Tap to add a circle. Drag a circle to move it, or drag its corner handle to resize and rotate.": "タップで円を追加。ドラッグで移動、角のハンドルをドラッグで拡大縮小と回転します。",
   "Drag over anything to hide it.": "隠したい部分をドラッグします。",
   "Drag to uncover.": "ドラッグして隠した部分を戻します。",
   "Looking for faces…": "顔を探しています…",

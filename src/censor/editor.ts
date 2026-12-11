@@ -16,15 +16,25 @@ export type CensorEditorOptions = {
 };
 
 type Tool = "circle" | "brush" | "erase";
-type Gesture = { pointer: number } & ({ stroke: Stroke } | { circle: Circle; grab: Point; moved: boolean });
+type Gesture = { pointer: number } & ({ stroke: Stroke } | { circle: Circle; grab: Point; moved: boolean; hit: boolean; client: Point } | { handle: Circle; grab: Point });
+type Pinch = { ids: [number, number]; points: Map<number, Point>; circle: Circle; from: { span: number; angle: number; middle: Point } };
 
 const MAX_SIDE = 1280;
 const UNDO_LIMIT = 50;
 const TOUCH_RADIUS = 22;
 const EFFECT_DELAY = 120;
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const TURN_KEYS: Record<string, number> = { "[": -1, "]": 1 };
+const SIZE_KEYS: Record<string, number> = { ",": 1 / 1.08, ".": 1.08 };
+const TURN_STEP = Math.PI / 12;
+const HANDLE_ANGLE = -Math.PI / 4;
+const HANDLE_RADIUS = 11;
+const MIN_RADIUS = 0.01;
+const MAX_RADIUS = 1;
+const PINCH_REACH = 2.5;
+const PINCH_MIN_REACH = 120;
 const HINTS: Record<Tool, string> = {
-  circle: "Tap to add a circle. Drag a circle to move it.",
+  circle: "Tap to add a circle. Drag a circle to move it, or drag its corner handle to resize and rotate.",
   brush: "Drag over anything to hide it.",
   erase: "Drag to uncover."
 };
@@ -60,6 +70,8 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
   const radius = { circle: circles(regions)[0]?.r ?? long * 0.09, brush: long * 0.04 };
   let selected: number | null = null;
   let gesture: Gesture | null = null;
+  let pinch: Pinch | null = null;
+  let claimed = false;
   let revertible = false;
   let effect = effectLayer(photo.canvas, width, height, style, strength);
   let frame = 0;
@@ -76,9 +88,34 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
   const selection = () => circles(regions).find((circle) => circle.id === selected);
   const marksOf = (): Mark[] => [
     ...(regions.base ? baseMarks : []),
-    ...circles(regions).map((circle) => ({ x: circle.x / width, y: circle.y / height, r: circle.r / long }))
+    ...circles(regions).map((circle) => ({ x: circle.x / width, y: circle.y / height, r: circle.r / long, a: circle.a }))
   ];
   const cssPixel = () => width / (canvas.getBoundingClientRect().width || width);
+
+  const handleSpot = (circle: Circle): Point => {
+    const angle = circle.a + HANDLE_ANGLE;
+    return { x: circle.x + Math.cos(angle) * circle.r, y: circle.y + Math.sin(angle) * circle.r };
+  };
+  const drawnHandle = (circle: Circle): Point => {
+    const spot = handleSpot(circle), edge = HANDLE_RADIUS * cssPixel();
+    return { x: Math.min(width - edge, Math.max(edge, spot.x)), y: Math.min(height - edge, Math.max(edge, spot.y)) };
+  };
+  const drawHandle = (circle: Circle, unit: number) => {
+    const { x, y } = drawnHandle(circle);
+    context.setLineDash([]);
+    context.beginPath();
+    context.arc(x, y, HANDLE_RADIUS * unit, 0, Math.PI * 2);
+    context.fillStyle = "#fff";
+    context.fill();
+    context.lineWidth = unit * 2;
+    context.strokeStyle = "rgb(0 0 0 / .6)";
+    context.stroke();
+    context.beginPath();
+    context.arc(x, y, HANDLE_RADIUS * 0.5 * unit, Math.PI * 0.2, Math.PI * 1.7);
+    context.lineWidth = unit * 2;
+    context.strokeStyle = "#0b0b0d";
+    context.stroke();
+  };
 
   const draw = () => {
     frame = 0;
@@ -100,6 +137,8 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
       context.strokeStyle = "#fff";
       context.stroke();
     }
+    const picked = selection();
+    if (picked) drawHandle(picked, unit);
   };
   const redraw = () => { frame ||= requestAnimationFrame(draw); };
 
@@ -167,23 +206,68 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
     sync();
   };
 
-  const position = (event: PointerEvent): Point => {
+  const at = (clientX: number, clientY: number): Point => {
     const box = canvas.getBoundingClientRect();
-    return { x: ((event.clientX - box.left) / box.width) * width, y: ((event.clientY - box.top) / box.height) * height };
+    return { x: ((clientX - box.left) / box.width) * width, y: ((clientY - box.top) / box.height) * height };
+  };
+  const position = (event: PointerEvent) => at(event.clientX, event.clientY);
+
+  const turnable = () => style === "emoji";
+  const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+  const reshape = (circle: Circle, change: Partial<Circle>) => {
+    const next = { ...circle, ...change };
+    next.r = Math.min(long * MAX_RADIUS, Math.max(long * MIN_RADIUS, next.r));
+    next.x = Math.min(width, Math.max(0, next.x));
+    next.y = Math.min(height, Math.max(0, next.y));
+    regions = putCircle(regions, next);
+    radius.circle = next.r;
+    view.radius.value = String((next.r / long) * 100);
+    redraw();
+    return next;
+  };
+  const startPinch = (event: PointerEvent) => {
+    const circle = selection();
+    const first = gesture && "circle" in gesture ? gesture : null;
+    if (!circle || !first) return;
+    const points = new Map<number, Point>([[first.pointer, at(first.client.x, first.client.y)], [event.pointerId, position(event)]]);
+    const [a, b] = Array.from(points.values());
+    if (!first.moved) remember();
+    revertible = true;
+    gesture = null;
+    pinch = { ids: [first.pointer, event.pointerId], points, circle, from: { span: Math.hypot(a.x - b.x, a.y - b.y) || 1, angle: Math.atan2(b.y - a.y, b.x - a.x), middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } } };
   };
 
   canvas.addEventListener("pointerdown", (event) => {
-    if (gesture || event.button !== 0) return;
+    if (event.button !== 0) return;
+    if (pinch === null && gesture && "circle" in gesture && gesture.hit && claimed && event.pointerId !== gesture.pointer) {
+      claimed = false;
+      canvas.setPointerCapture(event.pointerId);
+      startPinch(event);
+      return;
+    }
+    if (gesture || pinch) return;
     canvas.setPointerCapture(event.pointerId);
     const point = position(event);
     revertible = true;
     if (tool === "circle") {
       const reach = TOUCH_RADIUS * cssPixel();
+      const picked = selection();
+      if (picked && pinch === null) {
+        const spot = drawnHandle(picked);
+        if (Math.hypot(spot.x - point.x, spot.y - point.y) <= reach) {
+          const at = handleSpot(picked);
+          remember();
+          revertible = true;
+          gesture = { pointer: event.pointerId, handle: picked, grab: { x: at.x - point.x, y: at.y - point.y } };
+          sync();
+          return;
+        }
+      }
       const hit = circles(regions).reverse().find((circle) => Math.hypot(circle.x - point.x, circle.y - point.y) <= Math.max(circle.r, reach));
       revertible = !hit;
       const circle = hit ?? add(point);
       selected = circle.id;
-      gesture = { pointer: event.pointerId, circle, grab: { x: circle.x - point.x, y: circle.y - point.y }, moved: !hit };
+      gesture = { pointer: event.pointerId, circle, grab: { x: circle.x - point.x, y: circle.y - point.y }, moved: !hit, hit: !!hit, client: { x: event.clientX, y: event.clientY } };
     } else {
       remember();
       const stroke: Stroke = { kind: "stroke", erase: tool === "erase", r: radius.brush, points: [point] };
@@ -194,8 +278,29 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
   }, listen);
 
   canvas.addEventListener("pointermove", (event) => {
+    if (pinch?.ids.includes(event.pointerId)) {
+      pinch.points.set(event.pointerId, position(event));
+      const [a, b] = pinch.ids.map((id) => pinch!.points.get(id)!);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x), span = Math.hypot(a.x - b.x, a.y - b.y);
+      const { circle, from } = pinch;
+      reshape(circle, {
+        x: circle.x + (a.x + b.x) / 2 - from.middle.x,
+        y: circle.y + (a.y + b.y) / 2 - from.middle.y,
+        r: circle.r * span / from.span,
+        ...(turnable() && { a: wrap(circle.a + angle - from.angle) })
+      });
+      return;
+    }
     if (event.pointerId !== gesture?.pointer) return;
     const point = position(event);
+    if ("handle" in gesture) {
+      const { handle } = gesture;
+      const dx = point.x + gesture.grab.x - handle.x, dy = point.y + gesture.grab.y - handle.y;
+      const r = Math.hypot(dx, dy);
+      if (r >= 2) reshape(handle, { r, ...(turnable() && { a: wrap(Math.atan2(dy, dx) - HANDLE_ANGLE) }) });
+      gesture.handle = selection() ?? handle;
+      return;
+    }
     if ("stroke" in gesture) gesture.stroke.points.push(point);
     else {
       const x = point.x + gesture.grab.x, y = point.y + gesture.grab.y;
@@ -213,14 +318,37 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
 
   for (const type of ["pointerup", "pointercancel"] as const) {
     canvas.addEventListener(type, (event) => {
+      if (pinch?.ids.includes(event.pointerId)) {
+        pinch = null;
+        sync();
+        return;
+      }
       if (event.pointerId !== gesture?.pointer) return;
       gesture = null;
+      claimed = false;
       sync();
     }, listen);
   }
 
+  canvas.addEventListener("zoomgesture", (event) => {
+    const { first, second } = (event as CustomEvent<{ first: Point; second: Point }>).detail;
+    const circle = selection();
+    if (tool !== "circle" || !circle || !gesture || !("circle" in gesture) || !gesture.hit || gesture.circle.id !== circle.id) return;
+    const box = canvas.getBoundingClientRect();
+    const reach = Math.max(circle.r * PINCH_REACH, PINCH_MIN_REACH * cssPixel());
+    const near = (client: Point) => {
+      const point = at(client.x, client.y);
+      return client.x >= box.left && client.x <= box.right && client.y >= box.top && client.y <= box.bottom && Math.hypot(point.x - circle.x, point.y - circle.y) <= reach;
+    };
+    if (!near(first) || !near(second)) return;
+    claimed = true;
+    event.preventDefault();
+  }, listen);
+
   canvas.addEventListener("zoomtakeover", () => {
     gesture = null;
+    pinch = null;
+    claimed = false;
     if (revertible) regions = history.pop() ?? regions;
     revertible = false;
     sync();
@@ -233,7 +361,11 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
     const circle = selection();
     if (event.key === "Enter" || event.key === " ") add({ x: width / 2, y: height / 2 });
     else if (event.key === "Delete" || event.key === "Backspace") remove();
-    else if (arrow && circle) {
+    else if (circle && (event.key in TURN_KEYS && turnable() || event.key in SIZE_KEYS)) {
+      if (!event.repeat) remember();
+      const turn = TURN_KEYS[event.key], size = SIZE_KEYS[event.key];
+      reshape(circle, turn ? { a: wrap(circle.a + turn * TURN_STEP) } : { r: circle.r * size });
+    } else if (arrow && circle) {
       if (!event.repeat) remember();
       const step = long * (event.shiftKey ? 0.05 : 0.01);
       move(circle, circle.x + arrow[0] * step, circle.y + arrow[1] * step);

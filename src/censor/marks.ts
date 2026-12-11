@@ -50,8 +50,12 @@ export function carryMarks(marks: Mark[], from: number[], to: number[], before: 
     if (!centre) return [];
     const edges = [reach, -reach].flatMap((du) => {
       const edge = toCrop(to, toScene(from, { u: mark.x + du, v: mark.y }));
-      return edge ? [Math.hypot((edge.u - centre.u) * after.width, (edge.v - centre.v) * after.height)] : [];
+      if (!edge) return [];
+      const dx = (edge.u - centre.u) * after.width, dy = (edge.v - centre.v) * after.height;
+      return [{ length: Math.hypot(dx, dy), turn: Math.atan2(Math.sign(du) * dy, Math.sign(du) * dx) }];
     });
-    return edges.length ? [{ x: centre.u, y: centre.v, r: Math.max(...edges) / afterLong }] : [];
+    if (!edges.length) return [];
+    const a = (mark.a ?? 0) + edges[0].turn;
+    return [{ x: centre.u, y: centre.v, r: Math.max(...edges.map((edge) => edge.length)) / afterLong, a: Math.atan2(Math.sin(a), Math.cos(a)) }];
   });
 }

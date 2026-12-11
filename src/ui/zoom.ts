@@ -25,6 +25,7 @@ export function attachZoom(surface: HTMLElement, { editing = false } = {}) {
   let down: Down | null = null;
   let tap: (Point & { at: number }) | null = null;
   let taken = false;
+  let delegated = false;
   let scale = 1;
   let x = 0;
   let y = 0;
@@ -82,10 +83,22 @@ export function attachZoom(surface: HTMLElement, { editing = false } = {}) {
     if (event.isPrimary) {
       pointers.clear();
       taken = false;
+      delegated = false;
     }
     const point = { x: event.clientX, y: event.clientY };
     pointers.set(event.pointerId, point);
     if (pointers.size > 1) {
+      if (delegated) return;
+      if (editing && !taken && pointers.size === 2 && down) {
+        const first = pointers.values().next().value!;
+        const claim = new CustomEvent("zoomgesture", { bubbles: true, cancelable: true, detail: { first, second: point } });
+        down.target.dispatchEvent(claim);
+        if (claim.defaultPrevented) {
+          delegated = true;
+          tap = null;
+          return;
+        }
+      }
       if (!taken) takeOver(down?.target ?? event.target!);
       for (const id of pointers.keys()) surface.setPointerCapture(id);
       return event.stopPropagation();
@@ -104,6 +117,10 @@ export function attachZoom(surface: HTMLElement, { editing = false } = {}) {
 
   surface.addEventListener("pointermove", (event) => {
     if (!pointers.has(event.pointerId)) return;
+    if (delegated) {
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      return;
+    }
     if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > MOVE_SLOP) down.moved = true;
     const before = gesture();
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -121,6 +138,11 @@ export function attachZoom(surface: HTMLElement, { editing = false } = {}) {
   for (const type of ["pointerup", "pointercancel"] as const) {
     surface.addEventListener(type, (event) => {
       if (!pointers.delete(event.pointerId)) return;
+      if (delegated) {
+        tap = null;
+        if (!pointers.size) delegated = false;
+        return;
+      }
       if (taken) return event.stopPropagation();
       tap = type === "pointerup" && down && !down.moved && event.timeStamp - down.at < TAP_MS ? { x: event.clientX, y: event.clientY, at: event.timeStamp } : null;
     }, true);

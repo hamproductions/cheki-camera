@@ -14,7 +14,7 @@ const TEMPLATE = `
   </div>
 </header>
 <div class="stage">
-  <div class="zoom"><div><div class="fitbox"><canvas tabindex="0" aria-label="Censored areas. Tap or press Enter to add a circle, drag or use arrow keys to move it, press Delete to remove it."></canvas></div></div></div>
+  <div class="zoom"><div><div class="fitbox"><canvas tabindex="0" aria-label="Censored areas. Tap or press Enter to add a circle, drag or use arrow keys to move it, press Delete to remove it. Drag the corner handle to resize and rotate; [ and ] rotate, comma and period resize."></canvas></div></div></div>
 </div>
 <div class="panel">
   <div class="status status-reserved"><p role="status"></p></div>

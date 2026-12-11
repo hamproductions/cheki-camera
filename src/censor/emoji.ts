@@ -57,6 +57,10 @@ export function drawMarks(context: CanvasRenderingContext2D, emoji: string, mark
   for (const mark of marks) {
     const scale = (mark.r * long * 2 * COVER) / Math.max(sprite.width, sprite.height);
     const w = sprite.width * scale, h = sprite.height * scale;
-    context.drawImage(sprite.canvas, mark.x * width - w / 2, mark.y * height - h / 2, w, h);
+    context.save();
+    context.translate(mark.x * width, mark.y * height);
+    context.rotate(mark.a ?? 0);
+    context.drawImage(sprite.canvas, -w / 2, -h / 2, w, h);
+    context.restore();
   }
 }
