@@ -16,13 +16,12 @@ export function createCameraFocus(current: () => MediaStreamTrack | undefined) {
   let tappedAt = -Infinity;
   let lockedAt = 0;
   let locked = { x: -1, y: -1 };
-  let resume = 0;
 
-  const apply = (point: { x: number; y: number }, mode: "single-shot" | "continuous") => {
+  const apply = (point: { x: number; y: number }) => {
     const track = current();
     if (!track || !supportsPointFocus(track)) return;
-    focusAt(track, point, mode)
-      .then(() => console.info(`[focus] ${mode} at ${point.x.toFixed(2)},${point.y.toFixed(2)}`, JSON.stringify(track.getSettings())))
+    focusAt(track, point)
+      .then(() => console.info(`[focus] at ${point.x.toFixed(2)},${point.y.toFixed(2)}`, JSON.stringify(track.getSettings())))
       .catch((error) => console.warn("Could not focus there", error));
   };
 
@@ -47,9 +46,7 @@ export function createCameraFocus(current: () => MediaStreamTrack | undefined) {
     void ring.offsetWidth;
     ring.hidden = false;
     tappedAt = performance.now();
-    apply(point, "single-shot");
-    clearTimeout(resume);
-    resume = window.setTimeout(() => apply(point, "continuous"), TAP_HOLD_MS);
+    apply(point);
   });
   ring.addEventListener("animationend", () => { ring.hidden = true; });
 
@@ -64,10 +61,9 @@ export function createCameraFocus(current: () => MediaStreamTrack | undefined) {
       if (Math.hypot(point.x - locked.x, point.y - locked.y) < LOCK_MOVE) return;
       locked = point;
       lockedAt = now;
-      apply(point, "continuous");
+      apply(point);
     },
     reset: () => {
-      clearTimeout(resume);
       tappedAt = -Infinity;
       locked = { x: -1, y: -1 };
       ring.hidden = true;

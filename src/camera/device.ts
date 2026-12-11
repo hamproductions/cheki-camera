@@ -70,7 +70,7 @@ export function supportsTorch(track: MediaStreamTrack) {
 export const torchIsOn = (track: MediaStreamTrack) => (track.getSettings() as { torch?: boolean }).torch;
 
 export async function applyTorch(track: MediaStreamTrack, enabled: boolean) {
-  await applyAdvanced(track, { torch: enabled });
+  await applyAdvanced(track, "torch", { torch: enabled });
   const actual = torchIsOn(track);
   if (actual !== undefined && actual !== enabled) throw new Error(`The camera didn't turn the flash ${enabled ? "on" : "off"}.`);
 }

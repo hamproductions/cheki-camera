@@ -3,16 +3,30 @@ import { sensorPoint } from "./mapping";
 type Range = { min: number; max: number; step?: number };
 type Capabilities = MediaTrackCapabilities & { zoom?: Range; focusMode?: string[]; exposureMode?: string[]; whiteBalanceMode?: string[] };
 
-const queues = new WeakMap<MediaStreamTrack, Promise<unknown>>();
+const REQUEST_MS = 1000;
 const AUTOMATIC = ["focusMode", "exposureMode", "whiteBalanceMode"] as const;
+const queues = new WeakMap<MediaStreamTrack, Promise<unknown>>();
+const newest = new WeakMap<MediaStreamTrack, Map<string, MediaTrackConstraints>>();
 
 export const capabilities = (track: MediaStreamTrack) => (track.getCapabilities?.() ?? {}) as Capabilities;
 
-export function applyAdvanced(track: MediaStreamTrack, settings: object) {
-  const result = (queues.get(track) ?? Promise.resolve()).then(() => track.applyConstraints({ advanced: [settings as MediaTrackConstraintSet] }));
+export const settled = (track: MediaStreamTrack) => queues.get(track) ?? Promise.resolve();
+
+function answered(task: Promise<void>, kind: string) {
+  let timer = 0;
+  const expired = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error(`The camera didn't answer the ${kind} request`)), REQUEST_MS); });
+  return Promise.race([task, expired]).finally(() => clearTimeout(timer));
+}
+
+function request(track: MediaStreamTrack, kind: string, constraints: MediaTrackConstraints) {
+  const latest = newest.get(track) ?? new Map<string, MediaTrackConstraints>();
+  newest.set(track, latest.set(kind, constraints));
+  const result = settled(track).then(() => latest.get(kind) === constraints ? answered(track.applyConstraints(constraints), kind) : undefined);
   queues.set(track, result.catch(() => {}));
   return result;
 }
+
+export const applyAdvanced = (track: MediaStreamTrack, kind: string, settings: object) => request(track, kind, { advanced: [settings as MediaTrackConstraintSet] });
 
 async function useLargestPicture(track: MediaStreamTrack) {
   const { width, height } = capabilities(track);
@@ -21,13 +35,17 @@ async function useLargestPicture(track: MediaStreamTrack) {
   const long = Math.floor(short * 4 / 3);
   const current = track.getSettings();
   if (Math.max(current.width ?? 0, current.height ?? 0) >= long) return;
-  await track.applyConstraints({ width: { ideal: long }, height: { ideal: short }, aspectRatio: { ideal: 4 / 3 } });
+  await request(track, "size", { width: { ideal: long }, height: { ideal: short }, aspectRatio: { ideal: 4 / 3 } });
+}
+
+function continuous(track: MediaStreamTrack, names: readonly (typeof AUTOMATIC)[number][]) {
+  const supported = capabilities(track);
+  return Object.fromEntries(names.filter((name) => supported[name]?.includes("continuous")).map((name) => [name, "continuous"]));
 }
 
 async function useContinuousModes(track: MediaStreamTrack) {
-  const supported = capabilities(track);
-  const wanted = AUTOMATIC.filter((name) => supported[name]?.includes("continuous"));
-  if (wanted.length) await applyAdvanced(track, Object.fromEntries(wanted.map((name) => [name, "continuous"])));
+  const wanted = continuous(track, AUTOMATIC);
+  if (Object.keys(wanted).length) await applyAdvanced(track, "modes", wanted);
 }
 
 export async function useBestSettings(track: MediaStreamTrack) {
@@ -38,7 +56,7 @@ export async function useBestSettings(track: MediaStreamTrack) {
 
 export const supportsPointFocus = (track: MediaStreamTrack) =>
   !!(navigator.mediaDevices.getSupportedConstraints() as { pointsOfInterest?: boolean }).pointsOfInterest
-  && !!capabilities(track).focusMode?.some((mode) => mode === "single-shot" || mode === "continuous");
+  && !!capabilities(track).focusMode?.includes("continuous");
 
 function sensorRotation(track: MediaStreamTrack) {
   if (!/Android/.test(navigator.userAgent)) return 0;
@@ -46,8 +64,5 @@ function sensorRotation(track: MediaStreamTrack) {
   return track.getSettings().facingMode === "user" ? (270 + angle) % 360 : (450 - angle) % 360;
 }
 
-export function focusAt(track: MediaStreamTrack, point: { x: number; y: number }, preferred: "single-shot" | "continuous") {
-  const modes = capabilities(track).focusMode ?? [];
-  const focusMode = modes.includes(preferred) ? preferred : "continuous";
-  return applyAdvanced(track, { pointsOfInterest: [sensorPoint(point, sensorRotation(track))], focusMode });
-}
+export const focusAt = (track: MediaStreamTrack, point: { x: number; y: number }) =>
+  applyAdvanced(track, "focus", { pointsOfInterest: [sensorPoint(point, sensorRotation(track))], ...continuous(track, ["focusMode", "exposureMode"]) });

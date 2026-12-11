@@ -1,4 +1,4 @@
-import { blendDetail, CLARITY, denoiseStrength, edgeStrength, noiseLevel } from "./clarity";
+import { blendDetail, calmColour, CLARITY, clarityFor, edgeStrength, noiseLevel } from "./clarity";
 import { rollOff } from "./highlights";
 import { loadOpenCv } from "./openCvScan";
 import { GainGrid } from "./printEnhance";
@@ -17,6 +17,8 @@ type Cv = {
   CV_32FC1: number;
   COLOR_RGBA2RGB: number;
   COLOR_RGB2RGBA: number;
+  COLOR_RGB2YCrCb: number;
+  COLOR_YCrCb2RGB: number;
   BORDER_DEFAULT: number;
   INTER_LINEAR: number;
   INTER_AREA: number;
@@ -52,6 +54,18 @@ export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid |
     cv.GaussianBlur(src, out, new cv.Size(0, 0), sigma, sigma, cv.BORDER_DEFAULT);
     return out;
   };
+  /** Smooths colour at half size, which is all the resolution a JPEG keeps for it. */
+  const calmedColour = (image: Mat, edges: Mat, sigma: number) => {
+    const ycc = mat(), half = mat(), smoothed = mat(), full = mat(), out = mat();
+    const { diameter, space } = CLARITY.colourFilter;
+    cv.cvtColor(image, ycc, cv.COLOR_RGB2YCrCb);
+    cv.resize(ycc, half, new cv.Size(Math.ceil(width / 2), Math.ceil(height / 2)), 0, 0, cv.INTER_AREA);
+    cv.bilateralFilter(half, smoothed, diameter, sigma, space, cv.BORDER_DEFAULT);
+    cv.resize(smoothed, full, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
+    const calm = mat(cv.matFromArray(height, width, cv.CV_8UC3, calmColour(ycc.data, full.data, edges.data32F)));
+    cv.cvtColor(calm, out, cv.COLOR_YCrCb2RGB);
+    return out;
+  };
   const smoothSkin = (base: Mat, sharpened: Mat, mask: SkinMask) => {
     const smooth = mat(), blurred = mat(), detail = mat(), soft = mat(), diff = mat(), weighted = mat(), blended = mat(), output = mat();
     const baseF = toFloat(base), sharpF = toFloat(sharpened);
@@ -74,26 +88,28 @@ export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid |
     const rgba = mat(cv.matFromImageData(new ImageData(new Uint8ClampedArray(print.data), width, height)));
     const rgb = mat(), detail = mat(), flat = mat(), output = mat();
     cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
-    const mode = upscaled ? CLARITY.upscaled : CLARITY.captured;
+    const gain = timedSync("balance", frameGain);
+    const lift = gain ? gain.data.reduce((sum, value) => sum + value, 0) / gain.data.length : 1;
+    const settings = clarityFor(upscaled ? CLARITY.upscaled : CLARITY.captured, noiseLevel(rgb.data, width, height), lift, Math.max(width, height));
     timedSync("denoise", () => {
-      const strength = denoiseStrength(noiseLevel(rgb.data, width, height), mode.denoise);
-      cv.bilateralFilter(rgb, detail, CLARITY.diameter, strength.detail, CLARITY.sigmaSpace, cv.BORDER_DEFAULT);
-      cv.bilateralFilter(rgb, flat, CLARITY.diameter, strength.flat, CLARITY.sigmaSpace, cv.BORDER_DEFAULT);
+      const { detailFilter, flatFilter } = CLARITY;
+      cv.bilateralFilter(rgb, detail, detailFilter.diameter, settings.detail, detailFilter.space, cv.BORDER_DEFAULT);
+      cv.bilateralFilter(rgb, flat, flatFilter.diameter, settings.flat, flatFilter.space, cv.BORDER_DEFAULT);
     });
-    const sharpened = timedSync("sharpen", () => {
-      const blurred = blur(detail, mode.radius), soft = blur(flat, CLARITY.edgeSoftness.before);
+    const { blended, edges } = timedSync("sharpen", () => {
+      const blurred = blur(detail, settings.radius), soft = blur(flat, CLARITY.edgeSoftness.before);
       const raw = mat(cv.matFromArray(height, width, cv.CV_32FC1, edgeStrength(soft.data, width, height)));
       const edges = blur(raw, CLARITY.edgeSoftness.after);
-      const blended = blendDetail({ flat: flat.data, detail: detail.data, blurred: blurred.data, edges: edges.data32F }, width, height, mode);
-      return mat(cv.matFromArray(height, width, cv.CV_8UC3, blended));
+      const pixels = blendDetail({ flat: flat.data, detail: detail.data, blurred: blurred.data, edges: edges.data32F }, width, height, settings);
+      return { blended: mat(cv.matFromArray(height, width, cv.CV_8UC3, pixels)), edges };
     });
-    let balanced = sharpened;
+    const cleaned = timedSync("denoise", () => calmedColour(blended, edges, settings.colour));
+    let balanced = cleaned;
     timedSync("balance", () => {
-      const gain = frameGain();
       if (!gain) return;
       const scaled = mat();
       balanced = mat();
-      cv.multiply(toFloat(sharpened), upsample(gain), scaled, 1);
+      cv.multiply(toFloat(cleaned), upsample(gain), scaled, 1);
       rollOff(scaled.data32F);
       scaled.convertTo(balanced, cv.CV_8U);
     });

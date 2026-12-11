@@ -1,30 +1,51 @@
 /**
- * Cleaner and sharper at once: flat areas get a strong edge-preserving denoise, areas with detail get a light one
- * followed by an unsharp mask, and a soft mask blends the two. Calibrated on the owner's prints against their
- * originals: edge sharpness 0.90 → 1.02 on full-resolution stills with no more grain than before.
+ * Cleaner and sharper at once. Flat areas get a strong edge-preserving denoise, anything with texture or an edge
+ * gets a light one followed by an unsharp mask, and a soft mask blends the two. Colour speckle is then removed
+ * from the flat areas. All of it always runs; how hard follows the measured noise and how far the print is about
+ * to be brightened. Calibrated on the owner's prints against their originals.
  */
 export const CLARITY = {
   /**
-   * For a print at its captured size, and for one the 4× upscaler has just enlarged and already cleaned. `denoise`
-   * is the detail layer's bilateral colour sigma on a clean capture: lower makes camera grain crunchy along edges.
-   * `halo` is how far a sharpened pixel may leave the range of its neighbours, which stops bright and dark rims.
+   * For a print at its captured size, and for one the 4× upscaler has just enlarged and already cleaned.
+   * `detail` and `flat` are bilateral colour sigmas on a clean capture. `halo` is how far a sharpened pixel may
+   * leave the range of its neighbours, which stops bright and dark rims.
    */
-  captured: { radius: 1.2, amount: 1.1, halo: 3, denoise: 22 },
-  upscaled: { radius: 2, amount: 1.2, halo: 6, denoise: 8 },
+  captured: { radius: 1.2, amount: 1.3, halo: 3, detail: 16, flat: 45 },
+  upscaled: { radius: 2, amount: 2, halo: 6, detail: 4, flat: 30 },
+  /** `radius` is for a print this long; it scales with the output so edges look equally crisp at 100%. */
+  radiusSide: 1600,
+  radiusRange: { min: 0.75, max: 1.5 },
   /** Edge strength (Sobel) where the blend starts to favour detail, and where it is all detail. */
-  edge: { from: 16, to: 56 },
+  edge: { from: 5, to: 22 },
   edgeSoftness: { before: 1, after: 2 },
-  diameter: 5,
-  sigmaSpace: 3
+  detailFilter: { diameter: 5, space: 3 },
+  flatFilter: { diameter: 7, space: 4 },
+  colourFilter: { diameter: 5, space: 2.5 }
 };
+
+export type ClarityMode = typeof CLARITY.captured;
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-/** Bilateral colour sigmas for the detail and flat layers. Never off; stronger as the capture gets noisier. */
-export function denoiseStrength(noise: number, base: number) {
-  const extra = (noise - 0.6) * 10;
-  return { detail: clamp(base + extra, base, 30), flat: clamp(30 + extra, 30, 45) };
+/**
+ * Filter strengths for one print. `noise` is the measured level and `gain` how much brightening follows, which
+ * multiplies the noise of a dim shot; a noisy result also gets less sharpening so grain isn't amplified.
+ */
+export function clarityFor(mode: ClarityMode, noise: number, gain: number, longSide: number) {
+  const lift = Math.max(1, gain);
+  const effective = noise * lift;
+  const extra = Math.max(0, effective - 0.6);
+  return {
+    detail: Math.min(40, mode.detail / Math.sqrt(lift) + extra * 8 / lift),
+    flat: Math.min(64, mode.flat / Math.sqrt(lift) + extra * 9.6 / lift),
+    colour: Math.min(60, 16 + extra * 12 / lift),
+    amount: mode.amount / (1 + Math.max(0, effective - 1.5) * 0.35),
+    radius: mode.radius * clamp(longSide / CLARITY.radiusSide, CLARITY.radiusRange.min, CLARITY.radiusRange.max),
+    halo: mode.halo
+  };
 }
+
+const edgeWeight = (edge: number) => clamp((edge - CLARITY.edge.from) / (CLARITY.edge.to - CLARITY.edge.from), 0, 1);
 
 const luma = (rgb: Uint8Array, o: number) => 0.299 * rgb[o] + 0.587 * rgb[o + 1] + 0.114 * rgb[o + 2];
 
@@ -78,13 +99,12 @@ type Layers = { flat: Uint8Array; detail: Uint8Array; blurred: Uint8Array; edges
 /** Blends the flat layer with the sharpened detail layer according to how much edge there is at each pixel. */
 export function blendDetail({ flat, detail, blurred, edges }: Layers, width: number, height: number, { amount, halo }: { amount: number; halo: number }) {
   const out = new Uint8ClampedArray(flat);
-  const { from, to } = CLARITY.edge;
   const line = width * 3;
   for (let y = 0, p = 0; y < height; y++) {
     const up = y > 0 ? -line : 0, down = y < height - 1 ? line : 0;
     for (let x = 0; x < width; x++, p++) {
-      const weight = (edges[p] - from) / (to - from);
-      if (weight <= 0) continue;
+      const weight = edgeWeight(edges[p]);
+      if (!weight) continue;
       const left = x > 0 ? -3 : 0, right = x < width - 1 ? 3 : 0;
       for (let c = 0, i = p * 3; c < 3; c++, i++) {
         let low = 255, high = 0;
@@ -100,9 +120,21 @@ export function blendDetail({ flat, detail, blurred, edges }: Layers, width: num
         let sharp = detail[i] + amount * (detail[i] - blurred[i]);
         if (sharp < low - halo) sharp = low - halo;
         else if (sharp > high + halo) sharp = high + halo;
-        out[i] = weight >= 1 ? sharp : flat[i] + (sharp - flat[i]) * weight;
+        out[i] = flat[i] + (sharp - flat[i]) * weight;
       }
     }
+  }
+  return out;
+}
+
+/** Replaces the two colour channels of a YCrCb image with their smoothed version, away from edges. */
+export function calmColour(ycc: Uint8Array, smooth: Uint8Array, edges: Float32Array) {
+  const out = new Uint8ClampedArray(ycc);
+  for (let p = 0, i = 0; p < edges.length; p++, i += 3) {
+    const keep = edgeWeight(edges[p]);
+    if (keep === 1) continue;
+    out[i + 1] = ycc[i + 1] + (smooth[i + 1] - ycc[i + 1]) * (1 - keep);
+    out[i + 2] = ycc[i + 2] + (smooth[i + 2] - ycc[i + 2]) * (1 - keep);
   }
   return out;
 }

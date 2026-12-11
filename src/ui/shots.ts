@@ -1,7 +1,7 @@
 import { videoToStill } from "../camera/mapping";
 import type { StillCamera } from "../camera/stills";
 import type { Quad } from "../imaging/geometry";
-import { addPhotos } from "../queue";
+import { addPhotos, queue } from "../queue";
 import type { Format, Size } from "../types";
 import { errorText, notify } from "./dom";
 import { keepUnsaved } from "./unsaved";
@@ -43,6 +43,7 @@ async function encode(source: ImageBitmap, { x, y, width, height }: Rect) {
 
 async function save({ still, view, quads, format, flash }: Shot, preview: Size, frame: Promise<ImageBitmap>, onSize: (size: Size) => void) {
   const started = performance.now();
+  const processing = queue.busy();
   const photo = still && await still.take(flash).catch((error) => {
     console.warn("takePhoto failed, saving the video frame", error);
     return null;
@@ -67,8 +68,9 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
     const moved = map(point);
     return { x: clamp(moved.x - x, area.width), y: clamp(moved.y - y, area.height) };
   }) as Quad);
-  console.info(`[shot] ${photo ? "takePhoto" : "video frame"} ${area.width}×${area.height}, sensor image ${source.width}×${source.height}, preview ${preview.width}×${preview.height}, capture ${Math.round(took)} ms, total ${Math.round(performance.now() - started)} ms${mapped ? `, quads ${JSON.stringify(mapped.map((quad) => quad.map((point) => [Math.round(point.x), Math.round(point.y)])))}` : ""}`);
+  console.info(`[shot] ${photo ? "takePhoto" : "video frame"} ${area.width}×${area.height}, sensor image ${source.width}×${source.height}, preview ${preview.width}×${preview.height}, capture ${Math.round(took)} ms${processing ? " while processing" : ""}, total ${Math.round(performance.now() - started)} ms${mapped ? `, quads ${JSON.stringify(mapped.map((quad) => quad.map((point) => [Math.round(point.x), Math.round(point.y)])))}` : ""}`);
   if (photo) onSize(source);
+  else if (still) notify(`Full photo failed. Saved the preview frame instead: ${area.width}×${area.height}.`);
   backup.close();
   keepUnsaved(await addPhotos([blob], format, mapped));
 }

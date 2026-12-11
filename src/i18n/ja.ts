@@ -314,6 +314,7 @@ export const TEMPLATES: [string, string][] = [
   ["{n} shots are not saved. Storage is full.", "$1枚が保存されていません。保存容量がいっぱいです。"],
   ["Couldn't add {n} of {n}. Use JPEG or PNG.", "$2枚中$1枚を追加できませんでした。JPEG か PNG を使ってください。"],
   ["Couldn't capture that frame: {x}", "撮影できませんでした：$1"],
+  ["Full photo failed. Saved the preview frame instead: {n}×{n}.", "高画質の撮影に失敗しました。代わりにプレビュー画像を保存しました：$1×$2"],
   ["Couldn't load the licenses: {x}", "ライセンスを読み込めませんでした：$1"],
   ["Up to {n}×{n}", "最大 $1×$2"],
   ["{n}× camera zoom", "カメラズーム $1×"],

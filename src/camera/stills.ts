@@ -1,3 +1,5 @@
+import { settled } from "./controls";
+
 type Range = { min: number; max: number };
 type PhotoCapabilities = { imageWidth?: Range; imageHeight?: Range; fillLightMode?: string[] };
 type Capture = { takePhoto: (settings: object) => Promise<Blob>; getPhotoCapabilities: () => Promise<PhotoCapabilities> };
@@ -30,7 +32,10 @@ export function createStillCamera(track: MediaStreamTrack) {
       return found?.imageWidth && found.imageHeight ? { width: found.imageWidth.max, height: found.imageHeight.max } : null;
     },
     take: async (flash: boolean) => {
+      const asked = performance.now();
       const found = await supported;
+      await settled(track);
+      console.info(`[camera] ready for the photo after ${Math.round(performance.now() - asked)} ms`);
       const light = flash ? "flash" : "off";
       const settings = {
         ...(found?.imageWidth && { imageWidth: found.imageWidth.max }),
