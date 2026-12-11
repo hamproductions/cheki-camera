@@ -50,6 +50,7 @@ let applying = false;
 
 function offerUpdate(next: ServiceWorker) {
   say("update", "Update ready.");
+  $("update-status").textContent = "Update ready.";
   const button = $<HTMLButtonElement>("offline-update");
   button.hidden = false;
   button.onclick = () => {
@@ -107,6 +108,19 @@ async function prepare() {
     follow(registration);
     requestAssets();
     const check = () => { if (registration.active && !registration.installing && !registration.waiting) registration.update().catch((error) => console.warn("Update check failed", error)); };
+    const status = $("update-status");
+    $("check-update").onclick = async () => {
+      if (registration.waiting) return offerUpdate(registration.waiting);
+      status.textContent = "Checking…";
+      try {
+        await registration.update();
+        const next = registration.installing ?? registration.waiting;
+        status.textContent = next ? "Downloading update…" : "Up to date";
+      } catch (error) {
+        status.textContent = navigator.onLine ? "Couldn't check. Try again." : "You're offline.";
+        console.warn("Update check failed", error);
+      }
+    };
     check();
     setInterval(check, UPDATE_CHECK_MS);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
