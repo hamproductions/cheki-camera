@@ -1,10 +1,11 @@
 import type { SafeBase } from "../safeBase";
 import { urlFor } from "../ui/dom";
 import { loadImage } from "./canvas";
-import { FoilPaint, glossPaints, inkPaints } from "./composition";
+import { FoilPaint, glossPaints, inkPaints, satinPaints } from "./composition";
 import { injectFoilCss, radialCss } from "./foilCss";
 import { attachTilt, REST_LIGHT } from "./light";
 import { FoilPattern, TEXTURE_SCALE } from "./patterns";
+import { EDGES, FRESNEL_REST, hasFrame } from "./material";
 import { FoilSurface, glossArea } from "./surface";
 
 export type FoilOptions = { base: SafeBase; pattern: FoilPattern; surface?: FoilSurface };
@@ -46,7 +47,7 @@ function paintNode(paint: FoilPaint) {
 const percent = (value: number) => `${Math.max(0, value) * 100}%`;
 
 export function buildFoilStage(options: FoilOptions, aspect: number) {
-  const { image, signature, shield } = options.base;
+  const { image, signature } = options.base;
   const window = glossArea(options.surface);
   const imageUrl = urlFor(image);
   const inked = hasInkFoil(options);
@@ -62,22 +63,37 @@ export function buildFoilStage(options: FoilOptions, aspect: number) {
 
   stage.tabIndex = 0;
   card.dataset.foil = "metallic";
+  if (window && hasFrame(window)) {
+    const [left, top, right, bottom] = [window.x, window.y, window.x + window.w, window.y + window.h].map(percent);
+    const satin = element("div", "foil-gloss-frame");
+    satin.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top})`;
+    satin.append(...satinPaints().map(paintNode));
+    card.append(satin);
+  }
   if (window) {
     const gloss = element("div", "foil-gloss");
     gloss.style.clipPath = `inset(${[window.y, 1 - window.x - window.w, 1 - window.y - window.h, window.x].map(percent).join(" ")})`;
+    gloss.style.opacity = String(FRESNEL_REST);
     gloss.append(...glossPaints(aspect).map(paintNode));
     card.append(gloss);
+  }
+  if (window && hasFrame(window)) {
+    const step = element("div", "foil-bevel");
+    step.dataset.window = JSON.stringify(window);
+    Object.assign(step.style, { left: percent(window.x), top: percent(window.y), width: percent(window.w), height: percent(window.h) });
+    for (const edge of EDGES) for (const tone of ["rim", "shadow"]) {
+      const line = element("span", "foil-edge");
+      line.dataset.edge = edge;
+      line.dataset.tone = tone;
+      step.append(line);
+    }
+    card.append(step);
   }
   if (inked) {
     const ink = element("div", "foil-ink");
     setMask(ink, urlFor(signature!));
     ink.append(picture(imageUrl, "foil-base"), ...inkPaints(aspect).map(paintNode));
     card.append(ink);
-  }
-  if (shield) {
-    const cover = picture(imageUrl, "foil-shield");
-    setMask(cover, urlFor(shield));
-    card.append(cover);
   }
   return stage;
 }

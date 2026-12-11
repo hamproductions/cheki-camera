@@ -1,12 +1,19 @@
 import { Zip, ZipPassThrough } from "fflate";
 import { renderFoilImage } from "./effects/render";
-import { surfaceOf } from "./effects/surface";
+import { glossArea, surfaceOf } from "./effects/surface";
 import { safeBase } from "./safeBase";
 import { store } from "./store";
 import { censorNeedsReview, Photo, photoState } from "./types";
 import { download, errorText, notify } from "./ui/dom";
 
-export type ExportKind = "jpeg" | "png" | "original" | "foil-png";
+export type ExportKind = "jpeg" | "png" | "original";
+
+const SHINE_KEY = "cheki-camera.shine";
+
+export const shine = {
+  get: () => localStorage.getItem(SHINE_KEY) !== "off",
+  set: (on: boolean) => localStorage.setItem(SHINE_KEY, on ? "on" : "off")
+};
 
 function baseName(photo: Photo) {
   const date = new Date(photo.createdAt / 1000);
@@ -33,13 +40,16 @@ async function build(photo: Photo, kind: ExportKind): Promise<[Blob, string]> {
   const base = await safeBase(photo);
   if (!base) throw new Error("Crop this photo first.");
   const { image } = base;
-  if (kind === "jpeg") return [image.type === "image/jpeg" ? image : await encode(image, "image/jpeg"), `${name}.jpg`];
-  if (kind === "png") return [await encode(image), `${name}.png`];
-  return [await renderFoilImage({ base, pattern: "metallic", surface: surfaceOf(photo) }), `${name}-foil.png`];
+  const surface = surfaceOf(photo);
+  const shiny = shine.get() && (!!base.signature || !!glossArea(surface));
+  const type = kind === "png" ? "image/png" : "image/jpeg";
+  const file = `${name}.${kind === "png" ? "png" : "jpg"}`;
+  if (shiny) return [await renderFoilImage({ base, pattern: "metallic", surface, type, quality: 0.95 }), file];
+  return [image.type === type ? image : await encode(image, type), file];
 }
 
-export async function exportPreview(photo: Photo, reflection: boolean) {
-  return (await build(photo, reflection ? "foil-png" : "png"))[0];
+export async function exportPreview(photo: Photo) {
+  return (await build(photo, "jpeg"))[0];
 }
 
 export async function exportPhoto(photo: Photo, kind: ExportKind) {

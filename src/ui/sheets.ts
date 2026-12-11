@@ -1,4 +1,4 @@
-import { exportPhoto, exportPreview, exportZip } from "../exporting";
+import { exportPhoto, exportPreview, exportZip, shine } from "../exporting";
 import { mayShowOriginal } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, censorOf, Photo, photoState } from "../types";
@@ -61,7 +61,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     const needsReview = censorNeedsReview(photo);
     const censor = censorOf(photo);
     $<HTMLButtonElement>("export-zip").disabled = !store.all().some((other) => photoState(other) === "ready");
-    const key = JSON.stringify([photo.id, photo.renderedKey, photo.output && urlFor(photo.output), censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview]);
+    const key = JSON.stringify([photo.id, photo.renderedKey, photo.output && urlFor(photo.output), censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview, shine.get()]);
     if (key === shown) return;
     shown = key;
     const preview = $<HTMLImageElement>("save-preview");
@@ -82,7 +82,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     }
     $<HTMLButtonElement>("save-censor").disabled = !ready;
     $("save-censor").textContent = censor ? "Edit censor" : "Censor before saving";
-    if (ready && !needsReview) exportPreview(photo, false).then((blob) => {
+    if (ready && !needsReview) exportPreview(photo).then((blob) => {
       if (own !== generation) return;
       releasePreview();
       preview.src = previewUrl = URL.createObjectURL(blob);
@@ -91,7 +91,8 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
       console.warn("Could not preview the export", error);
       if (own === generation) $("save-censor-state").textContent = "Preview failed. Reopen Censor before saving.";
     });
-    for (const kind of ["jpeg", "png", "foil-png"]) $<HTMLButtonElement>(`export-${kind}`).disabled = !ready || needsReview;
+    $("save-shine").setAttribute("aria-checked", String(shine.get()));
+    for (const kind of ["jpeg", "png"]) $<HTMLButtonElement>(`export-${kind}`).disabled = !ready || needsReview;
   };
 
   const page: Page = { sheet: sheet("save-sheet"), enter: () => { shown = ""; zoom.reset(); render(); }, resume: render, exit: releasePreview };
@@ -109,7 +110,11 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     await nav.back();
     exportZip();
   });
-  for (const kind of ["jpeg", "png", "original", "foil-png"] as const) $(`export-${kind}`).addEventListener("click", () => {
+  $("save-shine").addEventListener("click", () => {
+    shine.set(!shine.get());
+    render();
+  });
+  for (const kind of ["jpeg", "png", "original"] as const) $(`export-${kind}`).addEventListener("click", () => {
     const photo = current();
     if (photo) exportPhoto(photo, kind);
   });

@@ -34,11 +34,18 @@ const GLINT: GradientStops = [
 
 const SHEEN: GradientStops = [
   [0, "rgba(255,255,255,0)"],
-  [0.42, "rgba(255,255,255,0)"],
-  [0.47, "rgba(255,255,255,0.35)"],
-  [0.5, "rgba(255,255,255,0.8)"],
-  [0.53, "rgba(255,255,255,0.35)"],
-  [0.58, "rgba(255,255,255,0)"],
+  [0.44, "rgba(255,255,255,0)"],
+  [0.47, "rgba(255,255,255,0.49)"],
+  [0.5, "rgba(255,255,255,0.62)"],
+  [0.53, "rgba(255,255,255,0.49)"],
+  [0.56, "rgba(255,255,255,0)"],
+  [1, "rgba(255,255,255,0)"]
+];
+
+const WASH: GradientStops = [
+  [0, "rgba(255,255,255,0.15)"],
+  [0.35, "rgba(255,255,255,0.06)"],
+  [0.6, "rgba(255,255,255,0)"],
   [1, "rgba(255,255,255,0)"]
 ];
 
@@ -60,6 +67,7 @@ function stripes(aspect: number, angle: number, repeats: number, period: Gradien
 }
 
 export const glossReflection = (aspect: number) => stripes(aspect, 0.55, 1, SHEEN);
+export const glossWash = (aspect: number) => stripes(aspect, 0.8, 1, WASH);
 
 export const metallicLayers = (aspect: number): FoilLayer[] => [
   { texture: stripes(aspect, 0.75, 9, REFLECTION), blend: "hard-light", opacity: 0.85, shift: 0.8 },

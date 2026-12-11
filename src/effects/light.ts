@@ -1,13 +1,16 @@
+import type { Rect } from "../imaging/innerPhoto";
+import { bevel, fresnel } from "./material";
+
 export type FoilLight = { x: number; y: number };
 export type GradientStops = [offset: number, color: string][];
 
 export const REST_LIGHT: FoilLight = { x: 0.32, y: 0.28 };
 
 export const GLOSS_STOPS: GradientStops = [
-  [0, "rgba(255,255,255,0.85)"],
-  [0.04, "rgba(255,255,255,0.6)"],
-  [0.12, "rgba(255,255,255,0.2)"],
-  [0.28, "rgba(255,255,255,0)"]
+  [0, "rgba(255,255,255,0.46)"],
+  [0.08, "rgba(255,255,255,0.25)"],
+  [0.3, "rgba(255,255,255,0.08)"],
+  [0.6, "rgba(255,255,255,0)"]
 ];
 
 export const SPECULAR_STOPS: GradientStops = [
@@ -30,6 +33,10 @@ export function attachTilt(stage: HTMLElement, restX: number, restY: number) {
   const card = stage.querySelector<HTMLElement>(".foil-card")!;
   const lights = Array.from(stage.querySelectorAll<HTMLElement>(".foil-light"));
   const textures = Array.from(stage.querySelectorAll<HTMLElement>(".foil-layer")).map((node) => ({ node, drift: Number(node.dataset.drift) }));
+  const coats = Array.from(stage.querySelectorAll<HTMLElement>(".foil-gloss"));
+  const rim = stage.querySelector<HTMLElement>(".foil-bevel");
+  const window: Rect | null = rim && JSON.parse(rim.dataset.window!);
+  const edges = rim ? Array.from(rim.children as HTMLCollectionOf<HTMLElement>) : [];
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const rest = { x: restX, y: restY };
   let target = rest;
@@ -45,6 +52,12 @@ export function attachTilt(stage: HTMLElement, restX: number, restY: number) {
     card.style.transform = still.matches ? "" : `rotateY(${lean(x, rest.x)}deg) rotateX(${-lean(y, rest.y)}deg)`;
     for (const light of lights) light.style.transform = `translate(${(x - 0.5) / 3 * 100}%, ${(y - 0.5) / 3 * 100}%)`;
     for (const { node, drift } of textures) node.style.transform = `translate(${(x - 0.5) * drift}%, ${(y - 0.5) * drift}%)`;
+    const grazing = still.matches ? 0 : Math.max(Math.abs(lean(x, rest.x)), Math.abs(lean(y, rest.y))) / TILT_DEG;
+    for (const coat of coats) coat.style.opacity = String(fresnel(grazing));
+    if (window) {
+      const faces = new Map(bevel(window, at).map((face) => [face.edge, face]));
+      for (const edge of edges) edge.style.opacity = String(faces.get(edge.dataset.edge as never)![edge.dataset.tone === "rim" ? "rim" : "shadow"]);
+    }
   };
 
   const step = (now: number) => {
