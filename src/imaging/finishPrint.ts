@@ -20,8 +20,15 @@ async function upscaled(print: RGBAImage, inner: InnerPhoto | null) {
   const fit = Math.min(1, MAX_OUTPUT_SIDE / Math.max(large.width, large.height));
   const out = fit < 1 ? resizeCard(large, Math.round(large.width * fit), Math.round(large.height * fit), false) : large;
   const k = out.width / print.width;
-  return { print: out, inner: inner && { ...inner, rect: { x: inner.rect.x * k, y: inner.rect.y * k, w: inner.rect.w * k, h: inner.rect.h * k } } };
+  return { print: out, inner: inner && scaled(inner, k) };
 }
+
+const scaled = ({ rect, quad, bow, source }: InnerPhoto, k: number): InnerPhoto => ({
+  source,
+  rect: { x: rect.x * k, y: rect.y * k, w: rect.w * k, h: rect.h * k },
+  quad: quad?.map((p) => ({ x: p.x * k, y: p.y * k })) as InnerPhoto["quad"],
+  bow: bow?.map((value) => value * k)
+});
 
 export async function finishPrint(source: RGBAImage, sourceInner: InnerPhoto | null, opts: FinishOptions = {}): Promise<RGBAImage> {
   if (opts.enhance === false) return opts.photoOnly ? cropToInner(source, sourceInner) : source;

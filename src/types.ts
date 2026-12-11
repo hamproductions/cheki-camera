@@ -80,7 +80,7 @@ export const DEFAULT_SETTINGS: Settings = { format: "cheki", chekiType: "auto", 
 
 export const analysisKey = ({ format, chekiType }: Settings) => format === "cheki" ? `cheki:${chekiType}` : format;
 
-const PIPELINE_VERSION = 3;
+const PIPELINE_VERSION = 4;
 
 export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2, pipeline: PIPELINE_VERSION });
 

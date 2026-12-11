@@ -62,6 +62,19 @@ function sample(img: RGBAImage, x: number, y: number, out: Uint8ClampedArray, o:
   for (let c = 0; c < 3; c++) out[o + c] = (data[i00 + c] * (1 - fx) + data[i01 + c] * fx) * (1 - fy) + (data[i10 + c] * (1 - fx) + data[i11 + c] * fx) * fy;
 }
 
+/** Resamples a w×h image, taking each output position (0–1 in both directions) from the source point `at` gives. */
+export function warpPatch(src: RGBAImage, w: number, h: number, at: (u: number, v: number) => Point): RGBAImage {
+  const out = createImage(w, h);
+  for (let y = 0, o = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, o += 4) {
+      const p = at((x + 0.5) / w, (y + 0.5) / h);
+      sample(src, p.x - 0.5, p.y - 0.5, out.data, o);
+      out.data[o + 3] = 255;
+    }
+  }
+  return out;
+}
+
 /** Perspective-rectifies the region bounded by quad into a w×h image. */
 export function warpQuad(src: RGBAImage, quad: Quad, w: number, h: number): RGBAImage | null {
   // Map destination rectangle back to source so every output pixel is sampled once.

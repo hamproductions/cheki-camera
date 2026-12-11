@@ -2,6 +2,7 @@ import { MIN_CONFIDENCE, photoRectFromInner, POSE_PAD, snapToImage } from "./che
 import { detectChekiQuads } from "./chekiVision";
 import { homography, Quad } from "./geometry";
 import { InnerPhoto, Rect } from "./innerPhoto";
+import { snapWindow } from "./innerSnap";
 import { createImage, RGBAImage } from "./raster";
 import { rethrowModelError } from "../engine/errors";
 
@@ -32,7 +33,8 @@ async function windowAt(print: RGBAImage, margin: number): Promise<InnerPhoto | 
 /** The pose model can miss a print that fills the whole image, so a second pass adds a margin around it. */
 export async function modelInnerPhoto(print: RGBAImage): Promise<InnerPhoto | null> {
   try {
-    return await windowAt(print, 0) ?? await windowAt(print, Math.round(Math.max(print.width, print.height) * MARGIN));
+    const found = await windowAt(print, 0) ?? await windowAt(print, Math.round(Math.max(print.width, print.height) * MARGIN));
+    return found && { ...found, ...snapWindow(print, found.rect) };
   } catch (e) {
     rethrowModelError(e);
     console.warn("Photo window detection failed", e);

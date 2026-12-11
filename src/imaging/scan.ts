@@ -1,5 +1,6 @@
 import { detectInnerPhoto, inferPrintProfile, InnerPhoto, profileTurns, Rect, uprightTurns } from "./innerPhoto";
 import { Quad, quadAspect, quadSides } from "./geometry";
+import { cropWindow } from "./innerSnap";
 import { detectPrint, PrintDetection } from "./printDetect";
 import { matchProfile, PRINT_PROFILES, PrintKind, PrintProfile } from "./profiles";
 import { cropImage, downscale, RGBAImage, rotateQuarterTurns, warpQuad } from "./raster";
@@ -100,6 +101,7 @@ export function scanPrint(source: RGBAImage, preferredKind?: PrintKind): ScanRes
 
 export function cropToInner(print: RGBAImage, inner: InnerPhoto | null): RGBAImage {
   if (!inner) return print;
+  if (inner.quad && inner.bow) return cropWindow(print, inner.quad, inner.bow);
   const r: Rect = inner.rect;
   return cropImage(print, r.x, r.y, r.w, r.h);
 }

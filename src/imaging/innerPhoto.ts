@@ -1,3 +1,4 @@
+import type { Quad } from "./geometry";
 import { PRINT_PROFILES, PrintKind } from "./profiles";
 import { RGBAImage } from "./raster";
 
@@ -5,6 +6,8 @@ export type Rect = { x: number; y: number; w: number; h: number };
 
 export type InnerPhoto = {
   rect: Rect;
+  quad?: Quad;
+  bow?: number[];
   source: "detected" | "profile" | "model";
 };
 

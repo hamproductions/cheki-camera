@@ -70,3 +70,7 @@ Copied on 2026-12-10 from the Oshi Diary repository: commit `14e2c05b4dc067cec61
 - `photoNeutral.ts` (local): inside the photo window the correction stops before the photo's neutrals cross grey. Prints overshooting by more than 1 Lab unit: 120 of 209 before, 0 now.
 - `highlights.ts` (local): soft shoulder from 230 to 252 after the gain. Mean share of clipped pixels over the 209: 12.96% before, 0.06% now.
 - `printEnhance.ts`: the frame sample excludes pen strokes; gains are blended into the photo window.
+
+2026-12-11, photo window edges:
+
+- `innerSnap.ts` (local file): each side of the model's window is moved onto the visible frame-to-photo step, as a line with a slight bow because real prints are not flat. A side without a step along at least 45% of its length keeps the model line. Photo only warps along the bowed sides. Against `ml/inner/labels.json` (36 prints, 144 sides): mean error 7.70 to 0.67 px, 90th percentile 13.87 to 1.25, maximum 26.4 to 1.9; on the 12 prints held out from tuning 8.02 to 0.71.
