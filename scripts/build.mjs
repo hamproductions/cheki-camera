@@ -20,7 +20,7 @@ const ORT_FILES = [
   "ort-wasm-simd-threaded.wasm",
   ...ORT_GPU_FILES
 ];
-const DOWNLOAD_ORDER = ["opencv/", "onnxruntime/", "models/cheki-pose", "models/item-type", "models/esrgan", "models/bromide", "models/", "mediapipe/"];
+const DOWNLOAD_ORDER = ["opencv/", "onnxruntime/", "models/cheki-pose", "models/item-type", "models/upscale", "models/bromide", "models/", "mediapipe/"];
 const STATIC_FOLDERS = [["assets/vendor/opencv", "opencv"], ["assets/vendor/mediapipe", "mediapipe"], ["assets/models", "models"]];
 const RUNTIME_FOLDERS = ["onnxruntime", ...STATIC_FOLDERS.map(([, to]) => to)];
 const SHELL = ["index.html", "app.js", "worker.js", "face-worker.js", "tokens.css", "styles.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "assets.json", "THIRD_PARTY_NOTICES.txt"];

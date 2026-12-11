@@ -45,17 +45,39 @@ export function downscale(img: RGBAImage, maxSide: number): { image: RGBAImage; 
   return { image: out, scale: w / img.width };
 }
 
-/** Points outside the image repeat its nearest edge pixel, so a corner past the photo never leaves a flat fill. */
+const CUBIC = -0.75;
+const across = new Float32Array(4), down = new Float32Array(4);
+
+function cubicWeights(t: number, out: Float32Array) {
+  const u = t + 1, v = 1 - t;
+  out[0] = ((CUBIC * u - 5 * CUBIC) * u + 8 * CUBIC) * u - 4 * CUBIC;
+  out[1] = ((CUBIC + 2) * t - (CUBIC + 3)) * t * t + 1;
+  out[2] = ((CUBIC + 2) * v - (CUBIC + 3)) * v * v + 1;
+  out[3] = 1 - out[0] - out[1] - out[2];
+}
+
+/**
+ * Bicubic, which keeps edges that bilinear softens. Points outside the image repeat its nearest edge pixel, so a
+ * corner past the photo never leaves a flat fill.
+ */
 function sample(img: RGBAImage, x: number, y: number, out: Uint8ClampedArray, o: number) {
   const { width, height, data } = img;
-  const x0 = Math.max(0, Math.min(width - 1, Math.floor(x)));
-  const y0 = Math.max(0, Math.min(height - 1, Math.floor(y)));
-  const x1 = Math.min(width - 1, x0 + 1);
-  const y1 = Math.min(height - 1, y0 + 1);
-  const fx = Math.max(0, Math.min(1, x - x0));
-  const fy = Math.max(0, Math.min(1, y - y0));
-  const i00 = (y0 * width + x0) * 4, i01 = (y0 * width + x1) * 4, i10 = (y1 * width + x0) * 4, i11 = (y1 * width + x1) * 4;
-  for (let c = 0; c < 3; c++) out[o + c] = (data[i00 + c] * (1 - fx) + data[i01 + c] * fx) * (1 - fy) + (data[i10 + c] * (1 - fx) + data[i11 + c] * fx) * fy;
+  const ix = Math.floor(x), iy = Math.floor(y);
+  cubicWeights(x - ix, across);
+  cubicWeights(y - iy, down);
+  let r = 0, g = 0, b = 0;
+  for (let j = 0; j < 4; j++) {
+    const row = Math.max(0, Math.min(height - 1, iy + j - 1)) * width;
+    for (let i = 0; i < 4; i++) {
+      const p = (row + Math.max(0, Math.min(width - 1, ix + i - 1))) * 4, w = across[i] * down[j];
+      r += data[p] * w;
+      g += data[p + 1] * w;
+      b += data[p + 2] * w;
+    }
+  }
+  out[o] = r;
+  out[o + 1] = g;
+  out[o + 2] = b;
 }
 
 /** Resamples a w×h image, taking each output position (0–1 in both directions) from the source point `at` gives. */

@@ -35,6 +35,6 @@ export async function finishPrint(source: RGBAImage, sourceInner: InnerPhoto | n
   const skin = faces.length ? timedSync("beauty", () => skinMask(print, faces)) : null;
   const { frame } = opts;
   const white = frame?.kind === "coloured" ? null : inner?.rect ?? null;
-  const enhanced = sameFrame(print, await enhancePrint(print, () => frameGainGrid(print, white, frame?.isInk), skin));
+  const enhanced = sameFrame(print, await enhancePrint(print, () => frameGainGrid(print, white, frame?.isInk), skin, print !== source));
   return opts.photoOnly ? cropToInner(enhanced, inner) : enhanced;
 }

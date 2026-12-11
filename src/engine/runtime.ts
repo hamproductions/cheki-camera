@@ -18,7 +18,7 @@ export const MODEL_FILES: Record<ChekiModelName, string> = {
   bromide: "models/bromide-pose.onnx",
   ink: "models/cheki-ink-seg.onnx",
   type: "models/item-type.onnx",
-  upscale: "models/esrgan-x4v3-dn02.onnx"
+  upscale: "models/upscale-lsdir-c3.onnx"
 };
 
 const nativeImport = new Function("u", "return import(u)") as (u: string) => Promise<unknown>;

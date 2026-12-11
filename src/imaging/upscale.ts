@@ -58,7 +58,7 @@ function fingerprint({ width, height, data }: RGBAImage) {
   return `${width}x${height}:${hash >>> 0}`;
 }
 
-/** Real-ESRGAN x4 (denoise 0.2) in overlapping tiles. Returns the input unchanged when it is larger than UPSCALE_MAX_SIDE. */
+/** 4xLSDIRCompactC3 in overlapping tiles. Returns the input unchanged when it is larger than UPSCALE_MAX_SIDE. */
 export async function upscaleImage(src: RGBAImage): Promise<RGBAImage> {
   if (Math.max(src.width, src.height) > UPSCALE_MAX_SIDE) return src;
   const key = fingerprint(src);

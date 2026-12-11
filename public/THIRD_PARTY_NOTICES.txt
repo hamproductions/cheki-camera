@@ -463,7 +463,18 @@ https://github.com/opencv/opencv
    limitations under the License.
 
 ========================================================================
-Real-ESRGAN (general x4v3 weights, converted to ONNX)
+4xLSDIRCompactC3 upscaling weights by Philip Hofmann (Phhofm)
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://huggingface.co/Phips/4xLSDIRCompactC3
+https://creativecommons.org/licenses/by/4.0/
+========================================================================
+
+Changes: the published weights were placed in an ONNX graph and converted to
+16-bit floating point. No retraining. Provided without warranties, as set out
+in section 5 of the licence.
+
+========================================================================
+Real-ESRGAN (SRVGGNetCompact network architecture used by the model above)
 BSD 3-Clause License
 https://github.com/xinntao/Real-ESRGAN
 ========================================================================

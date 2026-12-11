@@ -1,6 +1,7 @@
+import { blendDetail, CLARITY, denoiseStrength, edgeStrength, noiseLevel } from "./clarity";
 import { rollOff } from "./highlights";
 import { loadOpenCv } from "./openCvScan";
-import { DENOISE, GainGrid, SHARPEN } from "./printEnhance";
+import { GainGrid } from "./printEnhance";
 import { RGBAImage } from "./raster";
 import { BEAUTY, SkinMask } from "./skinMask";
 import { timedSync } from "../engine/progress";
@@ -12,6 +13,8 @@ type Cv = {
   CV_8U: number;
   CV_32F: number;
   CV_32FC3: number;
+  CV_8UC3: number;
+  CV_32FC1: number;
   COLOR_RGBA2RGB: number;
   COLOR_RGB2RGBA: number;
   BORDER_DEFAULT: number;
@@ -29,7 +32,7 @@ type Cv = {
   addWeighted(a: Mat, alpha: number, b: Mat, beta: number, gamma: number, dst: Mat): void;
 };
 
-export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid | null, skin: SkinMask | null = null): Promise<RGBAImage> {
+export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid | null, skin: SkinMask | null = null, upscaled = false): Promise<RGBAImage> {
   const cv = await loadOpenCv() as Cv;
   const { width, height } = print;
   const mats: Mat[] = [];
@@ -42,6 +45,11 @@ export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid |
   const toFloat = (src: Mat, scale = 1) => {
     const out = mat();
     src.convertTo(out, cv.CV_32F, scale);
+    return out;
+  };
+  const blur = (src: Mat, sigma: number) => {
+    const out = mat();
+    cv.GaussianBlur(src, out, new cv.Size(0, 0), sigma, sigma, cv.BORDER_DEFAULT);
     return out;
   };
   const smoothSkin = (base: Mat, sharpened: Mat, mask: SkinMask) => {
@@ -64,25 +72,32 @@ export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid |
   };
   try {
     const rgba = mat(cv.matFromImageData(new ImageData(new Uint8ClampedArray(print.data), width, height)));
-    const rgb = mat(), denoised = mat();
+    const rgb = mat(), detail = mat(), flat = mat(), output = mat();
     cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
-    timedSync("denoise", () => cv.bilateralFilter(rgb, denoised, DENOISE.diameter, DENOISE.sigmaColor, DENOISE.sigmaSpace, cv.BORDER_DEFAULT));
-    let balanced = denoised;
+    const mode = upscaled ? CLARITY.upscaled : CLARITY.captured;
+    timedSync("denoise", () => {
+      const strength = denoiseStrength(noiseLevel(rgb.data, width, height), mode.denoise);
+      cv.bilateralFilter(rgb, detail, CLARITY.diameter, strength.detail, CLARITY.sigmaSpace, cv.BORDER_DEFAULT);
+      cv.bilateralFilter(rgb, flat, CLARITY.diameter, strength.flat, CLARITY.sigmaSpace, cv.BORDER_DEFAULT);
+    });
+    const sharpened = timedSync("sharpen", () => {
+      const blurred = blur(detail, mode.radius), soft = blur(flat, CLARITY.edgeSoftness.before);
+      const raw = mat(cv.matFromArray(height, width, cv.CV_32FC1, edgeStrength(soft.data, width, height)));
+      const edges = blur(raw, CLARITY.edgeSoftness.after);
+      const blended = blendDetail({ flat: flat.data, detail: detail.data, blurred: blurred.data, edges: edges.data32F }, width, height, mode);
+      return mat(cv.matFromArray(height, width, cv.CV_8UC3, blended));
+    });
+    let balanced = sharpened;
     timedSync("balance", () => {
       const gain = frameGain();
       if (!gain) return;
       const scaled = mat();
       balanced = mat();
-      cv.multiply(toFloat(denoised), upsample(gain), scaled, 1);
+      cv.multiply(toFloat(sharpened), upsample(gain), scaled, 1);
       rollOff(scaled.data32F);
       scaled.convertTo(balanced, cv.CV_8U);
     });
-    const blurred = mat(), sharpened = mat(), output = mat();
-    timedSync("sharpen", () => {
-      cv.GaussianBlur(balanced, blurred, new cv.Size(0, 0), SHARPEN.sigma, SHARPEN.sigma, cv.BORDER_DEFAULT);
-      cv.addWeighted(balanced, 1 + SHARPEN.amount, blurred, -SHARPEN.amount, 0, sharpened);
-    });
-    cv.cvtColor(skin ? timedSync("beauty", () => smoothSkin(balanced, sharpened, skin)) : sharpened, output, cv.COLOR_RGB2RGBA);
+    cv.cvtColor(skin ? timedSync("beauty", () => smoothSkin(balanced, balanced, skin)) : balanced, output, cv.COLOR_RGB2RGBA);
     return { width, height, data: new Uint8ClampedArray(output.data) };
   } finally {
     mats.forEach((m) => m.delete());

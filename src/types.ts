@@ -92,7 +92,7 @@ export const DEFAULT_SETTINGS: Settings = { format: "cheki", chekiType: "auto", 
 export const analysisKey = ({ format, chekiType }: Settings) => format === "cheki" ? `cheki:${chekiType}` : format;
 
 /** Bump when rendered pixels change: saved photos re-render in the background. Censor review follows the crop, not this. */
-const PIPELINE_VERSION = 6;
+const PIPELINE_VERSION = 7;
 
 export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2, pipeline: PIPELINE_VERSION });
 

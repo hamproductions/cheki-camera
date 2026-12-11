@@ -51,7 +51,7 @@ Copied on 2026-12-10 from the Oshi Diary repository: commit `14e2c05b4dc067cec61
 2026-12-11, speed and enhancement changes. These files now differ from the source hashes above:
 
 - `raster.ts`: `warpQuad` samples without per-pixel allocations; output is bit-identical.
-- `upscale.ts`: per-tile progress, a one-entry result cache that expires after 60 s, warm-up.
+- `upscale.ts`: per-tile progress, a one-entry result cache that expires after 60 s, warm-up. The model is 4xLSDIRCompactC3 (Philip Hofmann, CC BY 4.0), replacing Real-ESRGAN x4v3: on the owner's prints reduced to 400 px it was 2.5 dB closer to the originals with a quarter of the ringing, and did not repaint eyes.
 - `printEnhance.ts`: white-balance gain may go down to 0.8, so a channel brighter than the target is pulled down. Frame chroma over 207 cheki crops: median 0.38 to 0.26, maximum 7.4 to 2.8, none above 4 (was 11).
 - `skinMask.ts`, `printFilters.ts`: skin smoothing runs on a copy at most 1200 px long, strength 0.8. Stage timing hooks.
 - `autoCropper.ts`: removed the unused `detect`, `detectQuad`, `warpCrop`, `cropQuad`, `enhanceImage` and `crop`.

@@ -5,9 +5,6 @@ import { RGBAImage } from "./raster";
 
 export type GainGrid = { cols: number; rows: number; data: Float32Array };
 
-export const DENOISE = { diameter: 5, sigmaColor: 30, sigmaSpace: 3 };
-export const SHARPEN = { sigma: 2, amount: 0.25 };
-
 const GRID = 129;
 const PEAK_GRID = 17;
 const FEATHER = 0.04;
