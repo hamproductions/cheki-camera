@@ -45,7 +45,7 @@ export function createCameraView() {
   const state = createCameraState(preferences.live);
   const remember = (patch: Partial<typeof preferences>) => saveCameraPreferences(Object.assign(preferences, patch));
   const videoTrack = () => stream?.getVideoTracks()[0];
-  const focus = createCameraFocus(videoTrack);
+  const focus = createCameraFocus(() => !!stream);
   let still: StillCamera | null = null;
   const shots = createShots((size) => { $("camera-photo-size").textContent = dimensions(size); });
   let closed: Promise<unknown> = Promise.resolve();
@@ -126,7 +126,6 @@ export function createCameraView() {
         overlay.setAttribute("viewBox", `0 0 ${imageSize.width} ${imageSize.height}`);
         outline.setAttribute("points", quad?.map((p) => `${p.x},${p.y}`).join(" ") ?? "");
         picker.update(prints, imageSize, detected);
-        if (quad) focus.lock(quad, imageSize);
         if (prints.length > 1) show("found", `${prints.length} prints in view. Tap to select.`);
         else if (quad) show("found", "Print in view");
         else show("searching", "No print in view");

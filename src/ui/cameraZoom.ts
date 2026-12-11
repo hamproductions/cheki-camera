@@ -60,6 +60,7 @@ export function createCameraZoom() {
     const target = track;
     if (!target) return;
     if (!hardware || unresponsive) {
+      if (hardware) optical = (zoomOf(target) ?? hardware.base) / hardware.base;
       wanted = clamp(next, optical, optical * MAX_DIGITAL);
       return scaleDigitally();
     }

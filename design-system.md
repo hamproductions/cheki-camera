@@ -85,7 +85,7 @@ Camera and Gallery are the two root screens. Settings (from the gear on either),
 - On editors one finger draws or drags; two fingers zoom and pan, and the started stroke is reverted.
 - In the viewer a quick horizontal swipe at fit scale changes photo; slower movement moves the reflection light. A pinch on the filmstrip zooms the photo.
 - Camera: zoom text and chips change only after the camera reports the new value; if it doesn't within 1 s, the preview zooms digitally and says "digital".
-- Camera: a tap focuses and meters at that point where the camera supports it; the ring (`.focus-ring`) shows either way and claims nothing. A locked print's centre becomes the focus point. Cameras with at least 2× zoom get 1× / 2× chips (`.zoom-chips`).
+- Camera: a tap shows the ring (`.focus-ring`) and claims nothing; focus stays continuous. No focus points are sent: on a Pixel 3a XL (Chrome 158) a `pointsOfInterest` request never answered and stills stopped working. Cameras with at least 2× zoom get 1× / 2× chips (`.zoom-chips`).
 - Camera: pinch on the preview zooms, double-tap returns to 1×. It uses the track's `zoom` constraint when the camera offers one. Otherwise the preview is scaled and the shot is cropped to the visible area.
 - Gallery: pinch or Ctrl-wheel changes the column count (2 to 5, up to 8 from 700px wide). The choice is saved on the device.
 

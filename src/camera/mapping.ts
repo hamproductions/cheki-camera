@@ -20,10 +20,3 @@ export function videoToStill(video: Size, still: Size) {
     y: (from.y + y / video.height * from.height - to.y) / to.height * still.height
   });
 }
-
-export function sensorPoint({ x, y }: Point, rotation: number): Point {
-  if (rotation === 90) return { x: y, y: 1 - x };
-  if (rotation === 180) return { x: 1 - x, y: 1 - y };
-  if (rotation === 270) return { x: 1 - y, y: x };
-  return { x, y };
-}

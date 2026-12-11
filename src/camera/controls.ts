@@ -1,5 +1,3 @@
-import { sensorPoint } from "./mapping";
-
 type Range = { min: number; max: number; step?: number };
 type Capabilities = MediaTrackCapabilities & { zoom?: Range; focusMode?: string[]; exposureMode?: string[]; whiteBalanceMode?: string[] };
 
@@ -38,14 +36,10 @@ async function useLargestPicture(track: MediaStreamTrack) {
   await request(track, "size", { width: { ideal: long }, height: { ideal: short }, aspectRatio: { ideal: 4 / 3 } });
 }
 
-function continuous(track: MediaStreamTrack, names: readonly (typeof AUTOMATIC)[number][]) {
-  const supported = capabilities(track);
-  return Object.fromEntries(names.filter((name) => supported[name]?.includes("continuous")).map((name) => [name, "continuous"]));
-}
-
 async function useContinuousModes(track: MediaStreamTrack) {
-  const wanted = continuous(track, AUTOMATIC);
-  if (Object.keys(wanted).length) await applyAdvanced(track, "modes", wanted);
+  const supported = capabilities(track);
+  const wanted = AUTOMATIC.filter((name) => supported[name]?.includes("continuous"));
+  if (wanted.length) await applyAdvanced(track, "modes", Object.fromEntries(wanted.map((name) => [name, "continuous"])));
 }
 
 export async function useBestSettings(track: MediaStreamTrack) {
@@ -53,16 +47,3 @@ export async function useBestSettings(track: MediaStreamTrack) {
   await useContinuousModes(track).catch((error) => console.warn("Could not set continuous focus and exposure", error));
   console.info("[camera] track settings", JSON.stringify(track.getSettings()));
 }
-
-export const supportsPointFocus = (track: MediaStreamTrack) =>
-  !!(navigator.mediaDevices.getSupportedConstraints() as { pointsOfInterest?: boolean }).pointsOfInterest
-  && !!capabilities(track).focusMode?.includes("continuous");
-
-function sensorRotation(track: MediaStreamTrack) {
-  if (!/Android/.test(navigator.userAgent)) return 0;
-  const angle = screen.orientation?.angle ?? 0;
-  return track.getSettings().facingMode === "user" ? (270 + angle) % 360 : (450 - angle) % 360;
-}
-
-export const focusAt = (track: MediaStreamTrack, point: { x: number; y: number }) =>
-  applyAdvanced(track, "focus", { pointsOfInterest: [sensorPoint(point, sensorRotation(track))], ...continuous(track, ["focusMode", "exposureMode"]) });
