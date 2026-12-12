@@ -86,6 +86,22 @@ export function packTensor(bytes: ArrayLike<number>, stride: number, count: numb
   return tensor;
 }
 
+export function packLetterbox(bytes: Uint8ClampedArray, box: Letterbox) {
+  const plane = POSE_SIZE * POSE_SIZE;
+  const tensor = new Uint16Array(plane * 3).fill(BYTE_HALF[POSE_PAD]);
+  let source = 0;
+  for (let y = 0; y < box.height; y++) {
+    const row = (box.top + y) * POSE_SIZE + box.left;
+    for (let x = 0; x < box.width; x++, source += 4) {
+      const target = row + x;
+      tensor[target] = BYTE_HALF[bytes[source]];
+      tensor[plane + target] = BYTE_HALF[bytes[source + 1]];
+      tensor[plane * 2 + target] = BYTE_HALF[bytes[source + 2]];
+    }
+  }
+  return tensor;
+}
+
 export function letterbox(width: number, height: number): Letterbox {
   const scale = POSE_CONTENT / Math.max(width, height);
   const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
@@ -122,9 +138,13 @@ export function decodePose(data: ModelOutput, box: Letterbox): ChekiDetectionRes
 
 export function decodeInk(data: ModelOutput) {
   const probability = new Uint8Array(data.length);
-  if (data instanceof Uint16Array) {
+  let half = data instanceof Uint16Array ? data : null;
+  if (!half && ArrayBuffer.isView(data) && Object.prototype.toString.call(data) === "[object Float16Array]") {
+    half = new Uint16Array(data.buffer, data.byteOffset, data.length);
+  }
+  if (half) {
     halfProbability ??= Uint8Array.from({ length: 65536 }, (_, half) => inkProbability(fromHalf(half)) || 0);
-    for (let i = 0; i < probability.length; i++) probability[i] = halfProbability[data[i]];
+    for (let i = 0; i < probability.length; i++) probability[i] = halfProbability[half[i]];
   } else {
     for (let i = 0; i < probability.length; i++) probability[i] = inkProbability(data[i]);
   }

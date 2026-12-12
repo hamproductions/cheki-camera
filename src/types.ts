@@ -80,7 +80,7 @@ export type EngineRequest =
   | { id: number; type: "signature"; image: Blob }
   | { id: number; type: "process"; input: ProcessInput }
   | { id: number; type: "live"; frame: ImageBitmap; mode?: Format }
-  | { id: number; type: "warm" }
+  | { id: number; type: "warm"; mode?: Format }
   | { id: number; type: "cancel" };
 
 export type EngineResponse =

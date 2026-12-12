@@ -37,9 +37,9 @@ export function warpCard(source: RGBAImage, quad: Quad, width: number, height: n
   return card;
 }
 
-export function resizeCard(source: RGBAImage, width: number, height: number, landscape: boolean): RGBAImage {
+export function resizeCard(source: RGBAImage, width: number, height: number, landscape: boolean, quality: ImageSmoothingQuality = "high"): RGBAImage {
   const context = canvasContext(width, height);
-  context.imageSmoothingQuality = "high";
+  context.imageSmoothingQuality = quality;
   if (landscape) {
     context.translate(width, 0);
     context.rotate(Math.PI / 2);

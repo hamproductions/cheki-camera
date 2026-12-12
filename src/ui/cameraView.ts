@@ -115,7 +115,7 @@ export function createCameraView() {
     let updates = 0;
     let since = performance.now();
     try {
-      await engine.warm();
+      await engine.warm(undefined, format);
       while (own === liveRun) {
         if (queue.busy() || video.readyState < 2 || !video.videoWidth) {
           outline.setAttribute("points", "");

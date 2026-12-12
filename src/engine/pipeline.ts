@@ -3,8 +3,8 @@ import { OUTPUT_QUALITY } from "../imaging/finishPrint";
 import type { Quad } from "../imaging/geometry";
 import { turnRect } from "../imaging/innerModel";
 import { sampleOrigin } from "../imaging/origin";
-import { rotateQuarterTurns } from "../imaging/raster";
-import { AutoCropper } from "../imaging/autoCropper";
+import { RGBAImage, rotateQuarterTurns } from "../imaging/raster";
+import { AutoCropper, PhotoDetection } from "../imaging/autoCropper";
 import { UPSCALE_MAX_SIDE } from "../imaging/upscale";
 import { detectLiveFrame } from "../live/detector";
 import { Analysis, analysisKey, Format, LiveResult, ProcessInput, ProcessResult, Settings, StageProgress } from "../types";
@@ -15,13 +15,12 @@ import { endTrace, startTrace, timed } from "./progress";
 
 const CHEKI_FRAME_CONFIDENCE = 0.85;
 
-async function analyze(uri: string, { format, chekiType }: Settings): Promise<Analysis> {
+async function analyze(source: RGBAImage, { format, chekiType }: Settings, detection: PhotoDetection): Promise<Analysis> {
   if (format === "free") {
-    const { width, height } = await decodeToRGBA(uri);
+    const { width, height } = source;
     return { quad: null, candidates: [], kind: "unknown", oriented: false, itemType: null, imageSize: { width, height } };
   }
-  await decodeToRGBA(uri);
-  const result = await AutoCropper.analyze(uri, { mode: format, chekiType });
+  const result = await AutoCropper.analyze(source, { mode: format, chekiType }, detection);
   if (!result) throw new Error("Couldn't analyse this photo.");
   return { quad: result.quad, candidates: result.candidates ?? [], selectionCandidates: result.selectionCandidates ?? result.candidates ?? [], kind: result.kind, oriented: !!result.oriented, confidence: result.confidence, itemType: result.itemType?.type ?? null, imageSize: result.imageSize };
 }
@@ -58,11 +57,12 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
   try {
     const uri = holdBlob(id, original);
     const found = { ...analyses };
+    const detection: PhotoDetection = {};
     const analysisFor = async (next: Settings) => {
       const key = analysisKey(next);
       if (!found[key] || (next.format !== "free" && (!found[key].selectionCandidates || found[key].confidence === undefined))) {
-        await decodeToRGBA(uri);
-        found[key] = await timed("detect", () => analyze(uri, next));
+        const source = await decodeToRGBA(uri);
+        found[key] = await timed("detect", () => analyze(source, next, detection));
       }
       return found[key];
     };

@@ -1,4 +1,5 @@
-import { fromHalf, fullImageQuad, Letterbox, letterbox, MIN_CONFIDENCE, ModelOutput, packTensor, POSE_PAD, POSE_SIZE } from "./chekiModel";
+import { refineBromide } from "./outerSnap";
+import { fromHalf, fullImageQuad, Letterbox, letterbox, MIN_CONFIDENCE, ModelOutput, packLetterbox, POSE_SIZE } from "./chekiModel";
 import { runChekiModel } from "./chekiRuntime";
 import { resizeCard } from "./chekiVision";
 import { dist, isConvexQuad, polygonArea, Quad } from "./geometry";
@@ -86,17 +87,16 @@ export function decodeBromides(data: ModelOutput, box: Letterbox, size: Size): B
   return selectPrints(kept, size).filter((detection) => detection.bromide).map(({ quad, confidence }) => ({ quad, confidence }));
 }
 
-function padded(source: RGBAImage, box: Letterbox) {
-  const content = resizeCard(source, box.width, box.height, false);
-  const pixels = new Uint8ClampedArray(POSE_SIZE * POSE_SIZE * 4).fill(POSE_PAD);
-  for (let y = 0; y < box.height; y++) {
-    pixels.set(content.data.subarray(y * box.width * 4, (y + 1) * box.width * 4), ((box.top + y) * POSE_SIZE + box.left) * 4);
-  }
-  return pixels;
-}
-
 export async function detectBromides(source: RGBAImage): Promise<BromideDetection[]> {
   const box = letterbox(source.width, source.height);
-  const tensor = packTensor(padded(source, box), 4, POSE_SIZE * POSE_SIZE);
-  return decodeBromides(await runChekiModel("bromide", tensor, [1, 3, POSE_SIZE, POSE_SIZE]), box, source);
+  const atModelSize = box.width === source.width && box.height === source.height;
+  const content = atModelSize ? source : resizeCard(source, box.width, box.height, false, "low");
+  const tensor = packLetterbox(content.data, box);
+  const output = await runChekiModel("bromide", tensor, [1, 3, POSE_SIZE, POSE_SIZE]);
+  const detections = decodeBromides(output, { ...box, scale: 1 }, content);
+  return detections.map(({ quad, confidence }) => {
+    const refined = refineBromide(content, quad);
+    const scaled = atModelSize ? refined : refined.map(({ x, y }) => ({ x: x * source.width / content.width, y: y * source.height / content.height })) as Quad;
+    return { quad: scaled, confidence };
+  });
 }

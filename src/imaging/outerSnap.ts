@@ -1,4 +1,4 @@
-import { dist, Point, polygonArea, Quad } from "./geometry";
+import { dist, isConvexQuad, Point, polygonArea, Quad } from "./geometry";
 import { RGBAImage } from "./raster";
 
 const SNAP = {
@@ -88,8 +88,7 @@ function support(peaks: Peak[], curve: Curve, tolerance: number) {
     if (error > tolerance || error >= (best.get(peak.sample)?.error ?? Infinity)) continue;
     best.set(peak.sample, { ...peak, error });
   }
-  const inliers = Array.from(best.values());
-  return { inliers, score: inliers.reduce((sum, peak) => sum + peak.weight * (1 - 0.5 * (peak.error / tolerance) ** 2), 0) };
+  return Array.from(best.values());
 }
 
 function leastSquares(points: (Peak & { error: number })[], tolerance: number, maxBow: number): Curve | null {
@@ -119,26 +118,44 @@ function random(seed: number) {
   return () => (state = (state * 48271) % 2147483647) / 2147483647;
 }
 
+function rankLine(peaks: Peak[], offset: number, slope: number, tolerance: number) {
+  let score = 0, sample = -1, closest = Infinity, weight = 0;
+  for (const peak of peaks) {
+    const error = Math.abs(peak.t - (offset + slope * peak.u));
+    if (error > tolerance) continue;
+    if (peak.sample !== sample) {
+      score += weight;
+      sample = peak.sample;
+      closest = Infinity;
+    }
+    if (error < closest) {
+      closest = error;
+      weight = peak.weight * (1 - 0.5 * (error / tolerance) ** 2);
+    }
+  }
+  return score + weight;
+}
+
 /**
  * The straight edge most places along the side agree on. A line whose steps all go the same way (light to dark
  * or dark to light) is preferred; a borderless print changes direction with its picture, so a mixed line can win
  * when it has clearly more support. Lines nearer the model's get a bonus, so a sleeve edge further out doesn't
  * take over.
  */
-function fitSide(peaks: Peak[], band: number, tolerance: number, length: number) {
+function fitSide(peaks: Peak[], band: number, tolerance: number, length: number, trials: number) {
   const stepping = (polarity: number) => polarity ? peaks.filter((peak) => peak.polarity === polarity) : peaks;
   let best: { curve: Curve; rank: number; polarity: number } | null = null;
   for (const polarity of [1, -1, 0]) {
     const same = stepping(polarity);
     if (same.length < 8) continue;
     const next = random(same.length + 7);
-    for (let i = 0; i < SNAP.trials; i++) {
+    for (let i = 0; i < trials; i++) {
       const p = same[Math.floor(next() * same.length)], q = same[Math.floor(next() * same.length)];
       if (Math.abs(p.u - q.u) < 0.35) continue;
       const slope = (q.t - p.t) / (q.u - p.u);
       const curve = { offset: p.t - slope * p.u, slope, bow: 0 };
       if (Math.abs(slope) > band) continue;
-      const rank = support(same, curve, tolerance).score * (1 - SNAP.nearBias * Math.min(1, Math.abs(curve.offset) / band)) * (polarity ? 1 : SNAP.mixed);
+      const rank = rankLine(same, curve.offset, curve.slope, tolerance) * (1 - SNAP.nearBias * Math.min(1, Math.abs(curve.offset) / band)) * (polarity ? 1 : SNAP.mixed);
       if (!best || rank > best.rank) best = { curve, rank, polarity };
     }
   }
@@ -146,28 +163,28 @@ function fitSide(peaks: Peak[], band: number, tolerance: number, length: number)
   const same = stepping(best.polarity);
   let curve = best.curve;
   for (const width of [tolerance * 1.6, tolerance * 1.2, tolerance, tolerance]) {
-    const refit = leastSquares(support(same, curve, width).inliers, width, SNAP.maxBow * length);
+    const refit = leastSquares(support(same, curve, width), width, SNAP.maxBow * length);
     if (!refit) break;
     curve = refit;
   }
-  return { curve, inliers: support(same, curve, tolerance * 1.5).inliers.length };
+  return { curve, inliers: support(same, curve, tolerance * 1.5).length };
 }
 
 /** The edge near one side of the model's quad as a line, or null when it isn't visible along enough of the side. */
-function snapSide(image: RGBAImage, side: Side, size: number, share: number): Line | null {
+function snapSide(image: RGBAImage, side: Side, size: number, share: number, samples = SNAP.samples, trials = SNAP.trials, minSupport = SNAP.support): Line | null {
   const band = Math.max(SNAP.minBand, size * share);
   const length = dist(side.a, side.b);
   const peaks: Peak[] = [];
   let usable = 0;
-  for (let sample = 0; sample < SNAP.samples; sample++) {
-    const s = SNAP.corner + (1 - 2 * SNAP.corner) * sample / (SNAP.samples - 1);
+  for (let sample = 0; sample < samples; sample++) {
+    const s = SNAP.corner + (1 - 2 * SNAP.corner) * sample / (samples - 1);
     const found = peaksAt(image, side, s, band);
     if (!found) continue;
     usable++;
     for (const { t, size: step, polarity } of found) peaks.push({ sample, u: 2 * s - 1, t, weight: Math.min(step, SNAP.strength), polarity });
   }
-  const fit = usable >= SNAP.samples / 2 ? fitSide(peaks, band, Math.max(SNAP.minTolerance, size * SNAP.tolerance), length) : null;
-  if (!fit || fit.inliers < usable * SNAP.support) return null;
+  const fit = usable >= samples / 2 ? fitSide(peaks, band, Math.max(SNAP.minTolerance, size * SNAP.tolerance), length, trials) : null;
+  if (!fit || fit.inliers < usable * minSupport) return null;
   const at = (u: number): Point => {
     const s = (u + 1) / 2, t = depth(fit.curve, u);
     return { x: side.a.x + (side.b.x - side.a.x) * s + side.nx * t, y: side.a.y + (side.b.y - side.a.y) * s + side.ny * t };
@@ -275,4 +292,20 @@ export function snapDetected<T extends Detected>(image: RGBAImage, detected: T):
     candidates: detected.candidates?.map(snap),
     selectionCandidates: detected.selectionCandidates?.map(snap)
   };
+}
+
+export function refineBromide(image: RGBAImage, quad: Quad): Quad {
+  const size = Math.sqrt(polygonArea(quad));
+  const samples = 40;
+  if (size < samples) return quad;
+  const lines = sidesOf(quad).map((side) => {
+    if (onBorder(image, side.a, side.b)) return null;
+    const near = snapSide(image, side, size, 0.04, samples, 64, 0.65);
+    if (near) return near;
+    const shift = size * 0.085;
+    const move = (p: Point) => ({ x: p.x + side.nx * shift, y: p.y + side.ny * shift });
+    return snapSide(image, { ...side, a: move(side.a), b: move(side.b) }, size, 0.055, samples, 64, 0.65);
+  });
+  const refined = cornersFrom(quad, lines, size * 0.18);
+  return isConvexQuad(refined) && refined.every(({ x, y }) => x >= 0 && y >= 0 && x <= image.width && y <= image.height) ? refined : quad;
 }

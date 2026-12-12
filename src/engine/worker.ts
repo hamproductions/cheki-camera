@@ -2,7 +2,7 @@ import "./shims";
 import { loadOpenCv } from "../imaging/openCvScan";
 import { warmUpscale } from "../imaging/upscale";
 import { warmType } from "../imaging/warm";
-import type { EngineRequest, EngineResponse } from "../types";
+import type { EngineRequest, EngineResponse, Format } from "../types";
 import { cancelBackground, CANCELLED, inBackground, requestBackground } from "./background";
 import { ModelError } from "./errors";
 import { hasF16Gpu } from "./gpu";
@@ -32,11 +32,11 @@ async function warmExtras() {
   for (const step of [warmType, prepareUpscale]) await enqueue<unknown>(step);
 }
 
-async function warm(id: number) {
+async function warm(id: number, mode?: Format) {
   startTrace((progress) => send({ id, progress }));
   try {
     await loadOpenCv();
-    await loadSession("pose");
+    await loadSession(mode === "bromide" ? "bromide" : "pose");
   } finally {
     endTrace();
   }
@@ -50,7 +50,7 @@ function handle(request: Exclude<EngineRequest, { type: "cancel" }>) {
   }
   if (request.type === "live") return detectLive(request.frame, request.mode);
   if (request.type === "signature") return findSignature(request.image);
-  return warm(request.id);
+  return warm(request.id, request.mode);
 }
 
 self.addEventListener("message", async ({ data }: MessageEvent<EngineRequest>) => {

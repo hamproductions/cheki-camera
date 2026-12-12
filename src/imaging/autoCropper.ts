@@ -11,7 +11,7 @@ import { FinishOptions, finishPrint, OUTPUT_QUALITY } from "./finishPrint";
 import { detectChekiPrint } from "./chekiAnalysis";
 import { snapDetected } from "./outerSnap";
 import { ChekiFrame, findChekiFrame } from "./chekiFrame";
-import { chekiMissed, detectBromides, enclosingPrint, isTinyPrint, withClassicalQuad } from "./bromideModel";
+import { BromideDetection, chekiMissed, detectBromides, enclosingPrint, isTinyPrint, withClassicalQuad } from "./bromideModel";
 import { fullImageQuad, imageBoundsTurn } from "./chekiModel";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { filmShape } from "./filmShape";
@@ -60,6 +60,9 @@ async function uprightByFaces(image: RGBAImage) {
 
 export type CropVariants = { plain: string; enhanced: string; photoWindow: Rect | null; frame: FrameCall | null };
 type PreparedPrint = { print: RGBAImage; inner: InnerPhoto | null; photoOnly: boolean };
+export type PhotoDetection = { bromides?: BromideDetection[] };
+
+const bromidesFor = async (source: RGBAImage, detection: PhotoDetection) => detection.bromides ??= await detectBromides(source);
 
 const unsleeve = (print: RGBAImage, sleeveOnly = false) => {
   const sleeve = sleeveQuad(print, sleeveOnly);
@@ -119,12 +122,11 @@ function framedAnalysis(result: PrintAnalysis, frame: ChekiFrame, source: RGBAIm
 
 export const AutoCropper = {
   /** In-house four-corner print detection (runs locally; nothing is uploaded). */
-  analyze: async (uri: string, opts?: CropOptions): Promise<PrintAnalysis | null> => {
+  analyze: async (source: RGBAImage, opts?: CropOptions, detection: PhotoDetection = {}): Promise<PrintAnalysis | null> => {
     try {
-      const source = await decodeToRGBA(uri);
-      const detected = await AutoCropper.detectPrint(source, opts);
+      const detected = await AutoCropper.detectPrint(source, opts, detection);
       if (!detected || opts?.mode === "free") return detected;
-      const result = snapDetected(source, detected);
+      const result = opts?.mode === "bromide" && detected.status === "ok" ? detected : snapDetected(source, detected);
       const chekiMode = (opts?.mode ?? "cheki") === "cheki";
       const frame = chekiMode ? findChekiFrame(source, result.quad) : null;
       if (frame) {
@@ -132,7 +134,7 @@ export const AutoCropper = {
         return { ...framed, itemType: await classifyItemType(source, framed.quad, true) };
       }
       const cheki = detected.oriented ? detected.quad : null;
-      const print = chekiMode && chekiMissed(cheki, source) ? enclosingPrint(await detectBromides(source), cheki, source) : undefined;
+      const print = chekiMode && chekiMissed(cheki, source) ? enclosingPrint(await bromidesFor(source, detection), cheki, source) : undefined;
       return { ...result, itemType: print ? { type: "bromide", confidence: print.confidence } : await classifyItemType(source, detected.quad) };
     } catch (e) {
       rethrowModelError(e);
@@ -141,13 +143,13 @@ export const AutoCropper = {
     }
   },
 
-  detectPrint: async (source: RGBAImage, opts?: CropOptions): Promise<PrintAnalysis | null> => {
+  detectPrint: async (source: RGBAImage, opts?: CropOptions, detection: PhotoDetection = {}): Promise<PrintAnalysis | null> => {
     try {
       if (opts?.mode === "free") {
         return { status: "none", confidence: 0, quad: null, candidates: [], kind: "unknown", imageSize: { width: source.width, height: source.height } };
       }
       if (opts?.mode === "bromide") {
-        const found = await detectBromides(source);
+        const found = await bromidesFor(source, detection);
         if (found.length) {
           const detected = found.map(({ quad }) => quad);
           const quads = detected.every((quad) => isTinyPrint(quad, source))

@@ -50,6 +50,6 @@ export const engine = {
   process: (input: ProcessInput, onProgress: (progress: StageProgress) => void) => call<ProcessResult>({ type: "process", input }, [], onProgress),
   live: (frame: ImageBitmap, mode?: Format) => call<LiveResult>({ type: "live", frame, mode }, [frame]),
   signature: (image: Blob) => call<SignatureLayer | null>({ type: "signature", image }),
-  warm: (onProgress?: Pending["onProgress"]) => call<null>({ type: "warm" }, [], onProgress),
+  warm: (onProgress?: Pending["onProgress"], mode?: Format) => call<null>({ type: "warm", mode }, [], onProgress),
   cancelBackground: () => worker?.postMessage({ type: "cancel", id: 0 })
 };
