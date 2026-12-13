@@ -39,7 +39,8 @@ async function crop(uri: string, settings: Settings, analysis: Analysis) {
     photoOnly: format === "cheki" && settings.photoOnly,
     oriented: format === "cheki" && analysis.oriented && !settings.quad,
     beauty,
-    upscale
+    upscale,
+    upright: settings.upright
   };
   const variants = await AutoCropper.cropVariants(uri, quad, { ...options, enhance });
   if (!variants) throw new Error("Couldn't crop with these corners. Adjust them and try again.");
@@ -49,7 +50,7 @@ async function crop(uri: string, settings: Settings, analysis: Analysis) {
 
 const hasChekiFrame = async (uri: string, settings: Settings, analysis: Analysis) =>
   analysis.oriented && (analysis.confidence ?? 0) >= CHEKI_FRAME_CONFIDENCE
-  && !!(await crop(uri, { ...settings, enhance: false, photoOnly: false }, analysis))?.photoWindow;
+  && !!(await crop(uri, { ...settings, enhance: false, photoOnly: false, upright: false }, analysis))?.photoWindow;
 
 export async function processPhoto({ id, original, settings, formatChosen, analyses, background }: ProcessInput, onProgress: (progress: StageProgress) => void): Promise<ProcessResult> {
   startTrace(onProgress);

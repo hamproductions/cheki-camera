@@ -17,11 +17,12 @@ import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { filmShape } from "./filmShape";
 import { modelInnerPhoto } from "./innerModel";
 import { FrameCall, judgeFrame } from "./frameDecision";
+import { cardTurns, photoTurns } from "./faceOrientation";
 import { warpCard } from "./chekiVision";
 import { sleeveQuad, trimEdges } from "./edgeTrim";
 import { classifyItemType, DetectedItemType } from "./itemType";
 import { decodeToRGBA, encodeJpegDataUrl } from "../engine/codec";
-import FaceDetector from "../engine/faces";
+import FaceDetector, { readFaces } from "../engine/faces";
 import { timed } from "../engine/progress";
 import { rethrowModelError } from "../engine/errors";
 
@@ -78,6 +79,17 @@ const chekiPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind
   return { print: fitted, inner: inner && scaleInner(inner, fitted.width / trimmed.width, fitted.height / trimmed.height), photoOnly };
 };
 
+const noTurn = (error: unknown) => {
+  console.warn("Face orientation failed", error);
+  return 0;
+};
+
+const uprightPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind): Promise<PreparedPrint> => {
+  const prepared = await chekiPrint(print, photoOnly, kind);
+  const turns = await cardTurns(prepared.print, prepared.inner?.rect, readFaces).catch(noTurn);
+  return turns ? chekiPrint(rotateQuarterTurns(print, turns), photoOnly, kind) : prepared;
+};
+
 const normalizedWindow = ({ print, inner }: PreparedPrint): Rect | null => inner && { x: inner.rect.x / print.width, y: inner.rect.y / print.height, w: inner.rect.w / print.width, h: inner.rect.h / print.height };
 
 const encodePrint = (print: RGBAImage) => encodeJpegDataUrl(print, OUTPUT_QUALITY / 100);
@@ -89,18 +101,22 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
   if (opts?.mode && opts.mode !== "cheki") {
     const print = rectifyPhoto(source, quad, opts.mode);
     if (!print) throw new Error("Could not correct the selected corners");
-    const keep = opts.mode === "bromide" || opts.mode === "free" || imageBoundsTurn(quad, source) !== null;
-    return { print: keep ? print : unsleeve(print, true), inner: null, photoOnly: false };
+    const whole = imageBoundsTurn(quad, source) !== null;
+    const flat = opts.mode === "bromide" || opts.mode === "free" || whole ? print : unsleeve(print, true);
+    const turns = opts.mode === "bromide" && opts.upright !== false && !whole ? await photoTurns(flat, readFaces).catch(noTurn) : 0;
+    return { print: turns ? rotateQuarterTurns(flat, turns) : flat, inner: null, photoOnly: false };
   }
   const kind = opts?.chekiType && opts.chekiType !== "auto" ? opts.chekiType : nearestKind(quad, source);
   const boundsTurn = imageBoundsTurn(quad, source);
   if (boundsTurn !== null) {
     const whole = rotateQuarterTurns(source, opts?.oriented ? (4 - boundsTurn) % 4 : 0);
-    return chekiPrint(whole, !!opts?.photoOnly, kind);
+    const prepare = opts?.oriented && opts.upright !== false ? uprightPrint : chekiPrint;
+    return prepare(whole, !!opts?.photoOnly, kind);
   }
   const r = rectifyOpenCvQuad(source, quad, kind, opts?.oriented);
   if (!r.print) return null;
-  return chekiPrint(opts?.oriented ? r.print : await uprightByFaces(r.print), !!opts?.photoOnly);
+  const prepare = opts?.upright === false ? chekiPrint : uprightPrint;
+  return prepare(opts?.oriented ? r.print : await uprightByFaces(r.print), !!opts?.photoOnly);
 }
 
 const FRAME_CONFIDENCE = 0.9;

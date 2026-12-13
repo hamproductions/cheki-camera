@@ -15,6 +15,7 @@ export type Settings = {
   chekiType: ChekiTypeSetting;
   quad: Quad | null;
   turns: number;
+  upright: boolean;
   photoOnly: boolean;
   enhance: boolean;
   beauty: boolean;
@@ -88,7 +89,7 @@ export type EngineResponse =
   | { id: number; result: unknown }
   | { id: number; error: string; fault?: ModelFault };
 
-export const DEFAULT_SETTINGS: Settings = { format: "cheki", chekiType: "auto", quad: null, turns: 0, photoOnly: false, enhance: true, beauty: false, upscale: true, foil: "none" };
+export const DEFAULT_SETTINGS: Settings = { format: "cheki", chekiType: "auto", quad: null, turns: 0, upright: true, photoOnly: false, enhance: true, beauty: false, upscale: true, foil: "none" };
 
 export const analysisKey = ({ format, chekiType }: Settings) => format === "cheki" ? `cheki:${chekiType}` : format;
 
@@ -97,12 +98,12 @@ const PIPELINE_VERSION = 8;
 
 export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2, pipeline: PIPELINE_VERSION });
 
-export const signatureKey = ({ format, chekiType, quad, turns, photoOnly }: Settings) => JSON.stringify([format, chekiType, quad, turns, photoOnly]);
+export const signatureKey = ({ format, chekiType, quad, turns, photoOnly, upright = false }: Settings) => JSON.stringify([format, chekiType, quad, turns, photoOnly, upright]);
 
 function savedSignatureKey(key: string) {
   try {
     const parsed = JSON.parse(key);
-    return Array.isArray(parsed) ? JSON.stringify(parsed) : signatureKey(parsed);
+    return Array.isArray(parsed) ? JSON.stringify(parsed.length === 5 ? [...parsed, false] : parsed) : signatureKey(parsed);
   } catch {
     return null;
   }

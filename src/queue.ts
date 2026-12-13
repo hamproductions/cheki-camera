@@ -1,4 +1,4 @@
-import { carryCensor } from "./censor/carry";
+import { carryCensor, sameGeometry } from "./censor/carry";
 import { CANCELLED } from "./engine/background";
 import { engine } from "./engine/client";
 import type { Quad } from "./imaging/geometry";
@@ -102,13 +102,15 @@ async function processOne({ id, original, settings, formatChosen, analyses }: Ph
   const saving = performance.now();
   try {
     const before = store.get(id);
+    const keptSignature = before?.signature && signatureOf(before) && before.geometry && result.geometry && sameGeometry(before.geometry, result.geometry)
+      ? { ...before.signature, key: renderKey(applied) } : null;
     const censoring = before && await carryCensor(before, result, renderKey(applied)).catch((error) => {
       console.warn("Could not move the censor to the new crop", error);
       return { censorReview: true };
     });
     await store.update(id, (current) => stale(current)
       ? { analyses: { ...current.analyses, ...result.analyses } }
-      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? current.thumb, renderedKey: renderKey(applied), skipped: result.skipped, upscaleDue: result.upscaleDue, error: "", ...(current.censor?.mask === before?.censor?.mask ? censoring : current.censor && { censorReview: true }) });
+      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? current.thumb, renderedKey: renderKey(applied), skipped: result.skipped, upscaleDue: result.upscaleDue, error: "", ...(keptSignature && current.signature?.blob === before?.signature?.blob && { signature: keptSignature }), ...(current.censor?.mask === before?.censor?.mask ? censoring : current.censor && { censorReview: true }) });
     timings = { ...result.timings, save: performance.now() - saving };
     report({ stage: "save", fraction: 1 });
     console.info("[timing]", JSON.stringify(timings, (_, value) => typeof value === "number" ? Math.round(value) : value));

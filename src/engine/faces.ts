@@ -1,9 +1,11 @@
+import type { FaceMarks } from "../imaging/faceOrientation";
+import type { RGBAImage } from "../imaging/raster";
 import { heldImage } from "./codec";
 import { modelError } from "./errors";
 import { timed } from "./progress";
 
 type MpDetector = {
-  detect: (image: ImageData) => { detections: { boundingBox?: { originX: number; originY: number; width: number; height: number } }[] };
+  detect: (image: ImageData) => { detections: { boundingBox?: { originX: number; originY: number; width: number; height: number }; categories: { score: number }[]; keypoints: { x: number; y: number }[] }[] };
 };
 type MpVision = {
   FilesetResolver: { forVisionTasks: (base: string) => Promise<unknown> };
@@ -29,6 +31,11 @@ function getDetector() {
     console.warn("Face detection unavailable", error);
     throw modelError("load", "blaze_face_short_range.tflite", error);
   });
+}
+
+export async function readFaces(image: RGBAImage): Promise<FaceMarks[]> {
+  const { detections } = (await getDetector()).detect(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height));
+  return detections.map(({ categories, keypoints: [right, left, , mouth] }) => ({ score: categories[0]?.score ?? 0, eyes: [right, left], mouth }));
 }
 
 export default {

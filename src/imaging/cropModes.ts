@@ -3,7 +3,7 @@ import { PrintKind } from "./profiles";
 import { RGBAImage, warpQuad } from "./raster";
 
 export type CropMode = "cheki" | "bromide" | "L" | "2L" | "free";
-export type CropOptions = { mode?: CropMode; chekiType?: Exclude<PrintKind, "unknown"> | "auto"; photoOnly?: boolean; oriented?: boolean; beauty?: boolean; upscale?: boolean; enhance?: boolean };
+export type CropOptions = { mode?: CropMode; chekiType?: Exclude<PrintKind, "unknown"> | "auto"; photoOnly?: boolean; oriented?: boolean; beauty?: boolean; upscale?: boolean; enhance?: boolean; upright?: boolean };
 
 export function photoOutputSize(source: RGBAImage, quad: Quad, mode: CropMode) {
   const sides = quadSides(quad);

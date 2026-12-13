@@ -69,7 +69,7 @@ export const store = {
   get: (id: string) => photos.find((photo) => photo.id === id),
   load: () => serialize(async () => {
     const saved = await transact<Photo[]>("readonly", (s) => s.getAll());
-    publish(saved.map((photo) => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings }, error: "" })).sort((a, b) => a.createdAt - b.createdAt));
+    publish(saved.map((photo) => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings, upright: photo.settings.upright ?? !photo.settings.turns }, error: "" })).sort((a, b) => a.createdAt - b.createdAt));
   }),
   add: (photo: Photo) => serialize(async () => {
     await transact("readwrite", (s) => s.put(photo));
