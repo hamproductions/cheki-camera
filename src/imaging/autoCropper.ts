@@ -30,6 +30,7 @@ export type PrintAnalysis = {
   confidence: number;
   quad: Quad | null;
   candidates?: Quad[];
+  innerCandidates?: Quad[];
   selectionCandidates?: Quad[];
   kind: PrintKind;
   itemType?: DetectedItemType | null;
@@ -88,7 +89,7 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
   if (opts?.mode && opts.mode !== "cheki") {
     const print = rectifyPhoto(source, quad, opts.mode);
     if (!print) throw new Error("Could not correct the selected corners");
-    const keep = opts.mode === "free" || imageBoundsTurn(quad, source) !== null;
+    const keep = opts.mode === "bromide" || opts.mode === "free" || imageBoundsTurn(quad, source) !== null;
     return { print: keep ? print : unsleeve(print, true), inner: null, photoOnly: false };
   }
   const kind = opts?.chekiType && opts.chekiType !== "auto" ? opts.chekiType : nearestKind(quad, source);

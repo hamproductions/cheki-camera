@@ -10,8 +10,13 @@ export type LiveBackend = "webgpu" | "wasm";
 type Runtime = typeof import("onnxruntime-web");
 
 const ASSET_BASE = "onnxruntime";
+const PARAMS = new URLSearchParams(self.name);
+export const LIVE_WORKER = PARAMS.get("role") === "live";
 const MAX_THREADS = /Android|Mobi/.test(navigator.userAgent) ? 2 : 4;
-const GPU_ALLOWED = new URLSearchParams(self.name).get("live") !== "wasm";
+const THREADS = LIVE_WORKER
+  ? Math.min(2, Math.floor(navigator.hardwareConcurrency / 4) || 1)
+  : Math.min(MAX_THREADS, Math.ceil(navigator.hardwareConcurrency / 2) || 1);
+const GPU_ALLOWED = PARAMS.get("live") !== "wasm";
 
 export const MODEL_FILES: Record<ChekiModelName, string> = {
   pose: "models/cheki-pose.onnx",
@@ -33,7 +38,7 @@ const gpuSessions: Partial<Record<ChekiModelName, Promise<{ ort: Runtime; sessio
 async function importRuntime(bundle: string) {
   const ort = (await nativeImport(new URL(`${ASSET_BASE}/${bundle}`, self.location.href).href)) as Runtime;
   ort.env.wasm.wasmPaths = new URL(`${ASSET_BASE}/`, self.location.href).href;
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(MAX_THREADS, Math.ceil(navigator.hardwareConcurrency / 2) || 1) : 1;
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? THREADS : 1;
   ort.env.wasm.proxy = !("importScripts" in self);
   return ort;
 }

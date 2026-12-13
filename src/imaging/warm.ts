@@ -2,17 +2,16 @@ import { POSE_SIZE } from "./chekiModel";
 import { runChekiModel } from "./chekiRuntime";
 
 const SIZE = 224;
-const blank = (size: number) => runChekiModel(size === SIZE ? "type" : "pose", new Uint16Array(size * size * 3), [1, 3, size, size]);
+const blank = (model: "pose" | "bromide" | "type", size: number) => runChekiModel(model, new Uint16Array(size * size * 3), [1, 3, size, size]);
 
-let pose: Promise<unknown> | undefined;
-let type: Promise<unknown> | undefined;
+function once(run: () => Promise<unknown>) {
+  let done: Promise<unknown> | undefined;
+  return () => done ??= run().catch((error) => {
+    done = undefined;
+    throw error;
+  });
+}
 
-export const warmPose = () => pose ??= blank(POSE_SIZE).catch((error) => {
-  pose = undefined;
-  throw error;
-});
-
-export const warmType = () => type ??= blank(SIZE).catch((error) => {
-  type = undefined;
-  throw error;
-});
+export const warmPose = once(() => blank("pose", POSE_SIZE));
+export const warmType = once(() => blank("type", SIZE));
+export const warmBromide = once(() => blank("bromide", POSE_SIZE));

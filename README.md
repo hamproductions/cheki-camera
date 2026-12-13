@@ -18,6 +18,20 @@ bun run start      # build, then serve
 
 `PORT` and `HOST` override `3200` and `127.0.0.1`.
 
+## Shared imaging changes
+
+The standalone app owns its imaging snapshot. Oshi Diary keeps a checked copy of portable algorithms, with separate web and native pixel adapters. Neither app needs the other checkout to build or run.
+
+From this checkout, with Oshi Diary beside it:
+
+```sh
+bun run sync:main          # dry run
+bun run sync:main --write  # apply safe shared-source updates
+bun run sync:main --check  # compare both checkouts
+```
+
+Use `--target /path/to/oshi-diary` for another location. The manifest in Oshi Diary records shared-file hashes and reviewed platform adaptations. Local conflicts, new unclassified imaging files and changed platform adaptations stop writes. Native adapters are never overwritten. Port adaptation changes explicitly, then update their reviewed hashes. Run both projects' checks after synchronization; source equality does not establish device parity.
+
 ## Static hosting
 
 Upload `dist/` to any folder of an origin (asset paths are relative). Pushing to `main` deploys to GitHub Pages ([workflow](.github/workflows/pages.yml)).
@@ -161,6 +175,9 @@ Inside the photo window the correction stops before the photo's own greys and wh
 Upscaling runs on WebGPU when the adapter has `shader-f16`. Otherwise a photo is saved without it first, and a background pass upscales it on WASM while the queue is idle and the camera and editors are closed. Everything that decides crop geometry stays on WASM, so corners are the same on every device.
 
 ## Live outline benchmark
+
+Live and still processing use separate persistent workers. Camera startup warms the live model ahead of optional enhancement models, and photo processing does not pause detection. Hosts already providing cross-origin isolation headers start model warm-up immediately; other hosts retain service-worker isolation negotiation. The first visit still needs local runtime/model downloads.
+
 
 ```sh
 bun run build

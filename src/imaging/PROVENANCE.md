@@ -74,3 +74,30 @@ Copied on 2026-12-10 from the Oshi Diary repository: commit `14e2c05b4dc067cec61
 2026-12-11, photo window edges:
 
 - `innerSnap.ts` (local file): each side of the model's window is moved onto the visible frame-to-photo step, as a line with a slight bow because real prints are not flat. A side without a step along at least 45% of its length keeps the model line. Photo only warps along the bowed sides. Against `ml/inner/labels.json` (36 prints, 144 sides): mean error 7.70 to 0.67 px, 90th percentile 13.87 to 1.25, maximum 26.4 to 1.9; on the 12 prints held out from tuning 8.02 to 0.71.
+
+2026-12-12, output-preserving inference overhead changes:
+
+- `autoCropper.ts`: accepts decoded pixels and reuses Bromide results within one processing request, including an empty result.
+- `bromideModel.ts`, `chekiModel.ts`: pack the existing resized letterbox directly into planar FP16 input; resize, padding, model input and decoder outputs are unchanged.
+- `chekiModel.ts`: native Float16 ink logits use a bounded Uint16 view and the existing exact probability lookup. Float32 decoding is unchanged.
+- Bromide r4 and ink r15 weights remain unchanged. Experimental replacement weights and learned matte were rejected for accuracy regressions.
+
+2026-12-12, Bromide corner alignment:
+
+- `bromideModel.ts`, `chekiVision.ts`: use low smoothing for Bromide model input to match the camera downsample. Skip resampling at input size. Map the refined points back with the actual width and height ratios. The final warp still reads the original resolution.
+- `outerSnap.ts`: fit each side on the model input, first near the predicted side and then farther out only when the near fit fails. Require agreement at 65% of usable samples. Keep the model geometry below 40 pixels in geometric mean size, or if the result is nonconvex or out of bounds. Score line candidates without allocating a map per trial.
+- `autoCropper.ts`: skip a second full-resolution edge fit for trusted Bromide detections. The classical fallback retains its previous refinement. No new weights, inference passes or changes to class confidence thresholds.
+
+## Shared outer-edge refinement (2026-12-13)
+
+`outerSnapCore.ts` holds common Cheki/Bromide edge-fitting logic. `outerSnap.ts` re-exports it, and `outerProfile.ts` supplies browser RGBA sampling. Oshi Diary keeps the same core with separate native OpenCV and web sampling adapters. `chekiBoundary.ts` guards pale, low-contrast Cheki edges using the learned inner/outer geometry; overlapping candidates retain previous behavior. Weights and confidence thresholds are unchanged.
+
+Use `bun run sync:main` to inspect changes, `bun run sync:main --write` to apply safe portable updates and `bun run sync:main --check` to compare snapshots. Oshi Diary's `scripts/camera-imaging.manifest.json` supersedes the historical table above as the current synchronization hash authority. Neither project imports the other at runtime or build time.
+
+## Bromide border preservation (2026-12-13)
+
+Bromide crops now retain the selected outer quad without automatic sleeve/white-strip removal. A uniform light margin can be intentional print content; its colour and an inner image step alone do not establish that it is a sleeve. Cheki, L and 2L cleanup are unchanged.
+
+Shared `refineBromides` samples all candidate profiles within one adapter lifetime. For isolated prints, pale low-contrast sides reject inward line fits beyond half a model-input pixel; outward refinement remains available. Candidates with intersecting bounds retain the previous fitting behavior because their surrounding pixels can belong to another print. No model weights or confidence thresholds changed.
+
+Controlled border compositions reproduce both inward snapping and destructive post-crop trimming. They are development/regression evidence, not a held-out real-white-background model-accuracy result. Raw learned corners can still land inside an invisible white border. The fix prevents subsequent processing from erasing an already selected margin; it does not infer arbitrary border width.

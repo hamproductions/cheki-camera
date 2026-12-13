@@ -9,6 +9,7 @@ const scenes = resolve(process.argv[2]);
 
 await mkdir(bench, { recursive: true });
 await cp(join(tools, "liveBenchmark.js"), join(bench, "live.js"));
+await cp(join(tools, "concurrentBenchmark.js"), join(bench, "concurrent.js"));
 await cp(scenes, join(bench, "scenes"), { recursive: true });
 await writeFile(join(bench, "scenes.json"), JSON.stringify((await readdir(scenes)).filter((name) => name.endsWith(".jpg")).sort()));
-console.log("Benchmark staged. In the app tab run: (await import('/bench/live.js')).run()");
+console.log("Benchmark staged. In the app tab run: (await import('/bench/live.js')).run() or (await import('/bench/concurrent.js')).run()");

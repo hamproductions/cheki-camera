@@ -1,11 +1,12 @@
 {
   "name": "cheki-camera",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "typecheck": "tsc",
+    "sync:main": "node scripts/sync-main.mjs",
     "build": "tsc && node scripts/build.mjs",
     "serve": "node scripts/serve.mjs",
     "start": "bun run build && bun run serve"

@@ -8,7 +8,10 @@ export const pageReady = new Promise<void>((resolve) => {
     resolve();
   };
   const serviceWorker = navigator.serviceWorker;
-  if (self.crossOriginIsolated) sessionStorage.removeItem(RELOADED);
+  if (self.crossOriginIsolated) {
+    sessionStorage.removeItem(RELOADED);
+    return settle();
+  }
   if (!serviceWorker || !window.isSecureContext) return settle();
   const reload = !self.crossOriginIsolated && !sessionStorage.getItem(RELOADED);
   const controlled = () => {

@@ -4,7 +4,6 @@ import { loadCameraPreferences, saveCameraPreferences } from "../camera/preferen
 import { CameraState, createCameraState } from "../camera/state";
 import { createStillCamera, StillCamera } from "../camera/stills";
 import { engine } from "../engine/client";
-import { queue } from "../queue";
 import type { Quad } from "../imaging/geometry";
 import type { Format, Size } from "../types";
 import { createCameraFocus } from "./cameraFocus";
@@ -15,7 +14,7 @@ import { captures, createShots } from "./shots";
 
 const LIVE_SIDE = 480;
 const LOG_EVERY_MS = 2000;
-const BUSY_GAP_MS = 500;
+const VIDEO_GAP_MS = 500;
 const OFF_MESSAGE = "Camera is off.";
 const CAMERA_ERRORS: Record<string, string> = {
   NotAllowedError: "Camera access is blocked. Allow it in your browser's site settings, then turn the camera on. Import still works.",
@@ -40,6 +39,7 @@ export function createCameraView() {
   let liveRun = 0;
   let wanted = true;
   let torchQueue: Promise<unknown> = Promise.resolve();
+  let flight: Promise<unknown> = Promise.resolve();
   const zoom = createCameraZoom();
   const preferences = loadCameraPreferences();
   const state = createCameraState(preferences.live);
@@ -115,21 +115,24 @@ export function createCameraView() {
     let updates = 0;
     let since = performance.now();
     try {
-      await engine.warm(undefined, format);
+      await engine.warmLive(format);
       while (own === liveRun) {
-        if (queue.busy() || video.readyState < 2 || !video.videoWidth) {
+        await flight.catch(() => undefined);
+        if (own !== liveRun) return;
+        if (video.readyState < 2 || !video.videoWidth) {
           outline.setAttribute("points", "");
           picker.clear();
-          if (queue.busy()) show("paused", "Outline paused while shots process");
-          else show("loading", "");
-          await delay(BUSY_GAP_MS);
+          show("loading", "");
+          await delay(VIDEO_GAP_MS);
           continue;
         }
         const upcoming = nextFrame(video);
         const scale = Math.min(1, LIVE_SIDE / Math.max(video.videoWidth, video.videoHeight));
         const frame = await createImageBitmap(video, { resizeWidth: Math.round(video.videoWidth * scale), resizeHeight: Math.round(video.videoHeight * scale) });
         if (own !== liveRun) return frame.close();
-        const { quad, prints = [], format: detected, imageSize, ms } = await engine.live(frame, format);
+        const request = engine.live(frame, format);
+        flight = request;
+        const { quad, prints = [], format: detected, imageSize, ms } = await request;
         if (own !== liveRun) return;
         overlay.setAttribute("viewBox", `0 0 ${imageSize.width} ${imageSize.height}`);
         outline.setAttribute("points", quad?.map((p) => `${p.x},${p.y}`).join(" ") ?? "");
@@ -291,6 +294,7 @@ export function createCameraView() {
   });
   window.addEventListener("pagehide", release);
   showOff(OFF_MESSAGE);
+  if (preferences.live) engine.warmLive().catch((error) => console.warn("Live warm-up failed", error));
 
   return {
     format: () => format,

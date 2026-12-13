@@ -1,4 +1,4 @@
-import { refineBromide } from "./outerSnap";
+import { refineBromides } from "./outerSnap";
 import { fromHalf, fullImageQuad, Letterbox, letterbox, MIN_CONFIDENCE, ModelOutput, packLetterbox, POSE_SIZE } from "./chekiModel";
 import { runChekiModel } from "./chekiRuntime";
 import { resizeCard } from "./chekiVision";
@@ -94,8 +94,9 @@ export async function detectBromides(source: RGBAImage): Promise<BromideDetectio
   const tensor = packLetterbox(content.data, box);
   const output = await runChekiModel("bromide", tensor, [1, 3, POSE_SIZE, POSE_SIZE]);
   const detections = decodeBromides(output, { ...box, scale: 1 }, content);
-  return detections.map(({ quad, confidence }) => {
-    const refined = refineBromide(content, quad);
+  const refinedQuads = refineBromides(content, detections.map(({ quad }) => quad));
+  return detections.map(({ confidence }, i) => {
+    const refined = refinedQuads[i];
     const scaled = atModelSize ? refined : refined.map(({ x, y }) => ({ x: x * source.width / content.width, y: y * source.height / content.height })) as Quad;
     return { quad: scaled, confidence };
   });
