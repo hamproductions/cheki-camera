@@ -60,14 +60,15 @@ export async function exportPhoto(photo: Photo, kind: ExportKind) {
   }
 }
 
-async function zipPhotos(photos: Photo[]) {
+async function zipPhotos(photos: Photo[], onProgress: (current: number) => void) {
   const parts: Blob[] = [];
   let failure: Error | null = null;
   const zip = new Zip((error, chunk) => {
     if (error) failure = error;
     else parts.push(new Blob([chunk as Uint8Array<ArrayBuffer>]));
   });
-  for (const photo of photos) {
+  for (const [index, photo] of photos.entries()) {
+    onProgress(index + 1);
     const [blob, name] = await build(photo, "jpeg");
     const entry = new ZipPassThrough(name);
     zip.add(entry);
@@ -79,15 +80,27 @@ async function zipPhotos(photos: Photo[]) {
   return new Blob(parts, { type: "application/zip" });
 }
 
+const PROGRESS_MS = 1000;
+let zipping = false;
+
 export async function exportZip(photos = store.all()) {
+  if (zipping) return;
   if (photos.some(censorNeedsReview)) return notify("Crop changed. Review censor on affected photos before exporting ZIP.");
   const ready = photos.filter((photo) => photoState(photo) === "ready");
   const skipped = photos.length - ready.length;
   if (!ready.length) return notify("No cropped photos to export yet.");
+  let shownAt = -Infinity;
+  zipping = true;
   try {
-    download(await zipPhotos(ready), "cheki-photos.zip");
+    download(await zipPhotos(ready, (current) => {
+      if (performance.now() - shownAt < PROGRESS_MS) return;
+      shownAt = performance.now();
+      notify(`Saving ZIP: ${current} of ${ready.length}`);
+    }), "cheki-photos.zip");
     notify(skipped ? `Exported ${ready.length}. Skipped ${skipped} without a finished crop.` : `Exported ${ready.length}.`);
   } catch (error) {
     notify(`ZIP export failed: ${errorText(error)}`);
+  } finally {
+    zipping = false;
   }
 }

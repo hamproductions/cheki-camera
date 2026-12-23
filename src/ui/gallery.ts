@@ -13,7 +13,8 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
 
   const toggle = (id: string) => {
     if (!selected!.delete(id)) selected!.add(id);
-    render();
+    list.refresh(id);
+    chrome();
   };
 
   const list = createPhotoList($("photos-grid"), (id) => selected ? toggle(id) : onOpen(id), (button, id) => {
@@ -87,7 +88,18 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
   });
   $("empty-camera").addEventListener("click", () => nav.show("camera"));
 
+  let newest = "";
+  nav.subscribe((tab) => {
+    const latest = store.all().at(-1)?.id ?? "";
+    if (tab !== "gallery" || latest === newest) return;
+    newest = latest;
+    const body = $("gallery-body");
+    body.scrollTop = body.scrollHeight;
+  });
+
   store.subscribe(chrome);
   chrome();
   setUpGalleryColumns();
+
+  return { reveal: (id: string) => list.reveal(id, true) };
 }

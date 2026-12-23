@@ -360,6 +360,7 @@ export const TEMPLATES: [string, string][] = [
   ["Export failed: {x}", "書き出しに失敗しました：$1"],
   ["ZIP export failed: {x}", "ZIP の書き出しに失敗しました：$1"],
   ["Exported {n}. Skipped {n} without a finished crop.", "$1枚を書き出しました。切り抜きが未完了の$2枚は除外しました。"],
+  ["Saving ZIP: {n} of {n}", "ZIPを作成中 $1/$2"],
   ["Exported {n}.", "$1枚を書き出しました。"],
   ["Couldn't add {n} of {n}. Use JPEG or PNG and check free storage.", "$2枚中$1枚を追加できませんでした。JPEG または PNG を使い、空き容量を確認してください。"],
   ["{p}…", "$1…"]

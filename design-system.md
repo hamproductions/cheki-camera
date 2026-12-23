@@ -65,10 +65,10 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 | Error states | `.notice`, `.empty.broken`, `#gallery-error`, `.banner` | Name the cause and the next action. Unopenable photo: placeholder with Delete. Storage cannot open: persistent screen with Try again. Shot that could not be saved: banner with Retry and Download. Anything unexpected: toast. |
 | Inline status | `.status` | One muted line; collapses when empty. |
 | Notice | `.notice` | Error on the photo: cause, then Try again / Set corners. |
-| Toast | `.toast[popover]` | Result messages, above sheets. |
+| Toast | `.toast[popover]` | Result messages, above sheets. A ZIP export updates it every second ("Saving ZIP: 12 of 150"); a second export can't start meanwhile. |
 | Empty state | `.empty` | Icon, why it is empty, the one action that fills it. |
 | Text page | `.license-text` | Licenses, reached from Settings → About. |
-| Bottom sheet | `dialog.sheet` | Save, Other formats, delete confirmation. Closes with Close, backdrop, Escape or browser Back. |
+| Bottom sheet | `dialog.sheet` | Save, Other formats, delete confirmation. Closes with Close, backdrop, Escape or browser Back. The delete confirmation opens with Cancel focused. |
 | Zoom surface | `.zoom` via `attachZoom()` | Every inspectable image. No zoom buttons. |
 | Zoom readout | `.pill.pill-zoom` | Camera only. Shows the factor and which zoom is active: "camera zoom" or "digital zoom". |
 | Photo | `.photo` in `.photo-grid` or `.filmstrip` | Whole print, `object-fit: contain`. |
@@ -78,6 +78,8 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 Crop and Enhance edit a draft held in memory: only Done writes it, one Done is one Undo step, and Cancel or a reload returns to the last committed state.
 
 Camera and Gallery are the two root screens. Settings (from the gear on either), viewer, editors, sheets and selection mode are pushed on one stack in [src/ui/nav.ts](src/ui/nav.ts) backed by `history`. Browser Back, Escape, Back and Cancel all pop it. Cancel discards the editor's changes; Done keeps them.
+
+The gallery lists oldest first. It opens at the newest photo when one was added since the last visit, and otherwise keeps its scroll position. Closing the viewer scrolls to the photo last shown and focuses it.
 
 ## Gestures
 

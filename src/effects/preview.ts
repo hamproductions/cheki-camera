@@ -32,9 +32,9 @@ function picture(url: string, className: string) {
 }
 
 function paintNode(paint: FoilPaint) {
-  const node = element("div", paint.texture ? "foil-layer" : "foil-light");
+  const node = paint.texture ?? element("div", "foil-light");
   if (paint.texture) {
-    node.style.backgroundImage = `url("${paint.texture.toDataURL("image/png")}")`;
+    node.className = "foil-layer";
     node.dataset.drift = String((1 - TEXTURE_SCALE) / TEXTURE_SCALE * paint.shift * 100);
   } else {
     node.style.background = radialCss(paint.stops);

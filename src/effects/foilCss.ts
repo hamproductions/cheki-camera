@@ -48,7 +48,7 @@ export const FOIL_CSS = `
 .foil-edge[data-tone="shadow"][data-edge="left"] { background: linear-gradient(90deg, rgba(0, 0, 0, ${STEP_SHADOW_ALPHA}), transparent); }
 .foil-edge[data-tone="shadow"][data-edge="right"] { background: linear-gradient(90deg, transparent, rgba(0, 0, 0, ${STEP_SHADOW_ALPHA})); }
 .foil-card .foil-light { inset: auto; left: -100%; top: -100%; width: 300%; height: 300%; will-change: transform; }
-.foil-card .foil-layer { inset: auto; left: ${OFFSET}%; top: ${OFFSET}%; width: ${TEXTURE_SCALE * 100}%; height: ${TEXTURE_SCALE * 100}%; background-size: 100% 100%; will-change: transform; }
+.foil-card .foil-layer { inset: auto; left: ${OFFSET}%; top: ${OFFSET}%; width: ${TEXTURE_SCALE * 100}%; height: ${TEXTURE_SCALE * 100}%; will-change: transform; }
 .foil-status { margin: 0; padding: 24px 0; text-align: center; }
 @media (prefers-reduced-motion: reduce) {
   .foil-card[data-foil] { transform: none !important; }

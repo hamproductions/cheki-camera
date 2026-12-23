@@ -24,14 +24,17 @@ setUpUnsaved();
 const camera = createCameraView();
 bindCameraControls(camera);
 
-const editor = createEditor();
-createGallery(editor.open, editor.checkCrop);
+const editor = createEditor((id) => gallery.reveal(id));
+const gallery = createGallery(editor.open, editor.checkCrop);
 watchLatest();
 watchProgress();
 
 nav.subscribe((tab) => tab === "camera" ? camera.resume() : camera.pause());
 nav.show("camera");
-for (const id of ["review", "review-empty"]) $(id).addEventListener("click", () => nav.show("gallery"));
+for (const id of ["review", "review-empty"]) $(id).addEventListener("click", () => {
+  nav.show("gallery");
+  document.querySelector<HTMLElement>('[data-tab="gallery"]')?.focus();
+});
 
 const settings: Page = {
   screen: "settings-view",

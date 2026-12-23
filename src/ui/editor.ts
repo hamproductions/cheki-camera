@@ -30,7 +30,7 @@ const OPENING_CENSOR = `
 </div>
 `;
 
-export function createEditor() {
+export function createEditor(onClose: (id: string) => void) {
   let opened: Opened | null = null;
   let extracting = false;
   let commit = () => {};
@@ -105,6 +105,7 @@ export function createEditor() {
     resume: render,
     exit: () => {
       review.hide();
+      if (opened) onClose(opened.id);
       opened = null;
     }
   };
@@ -259,18 +260,21 @@ export function createEditor() {
     nav.back();
   });
   for (const id of ["crop-cancel", "enhance-cancel", "signature-discard"]) $(id).addEventListener("click", nav.back);
+  const keepFocus = () => { if ($("undo").hidden && nav.screen() === "review-view") $("done").focus(); };
   $("undo").addEventListener("click", async () => {
     const target = opened;
     const previous = target?.history.pop();
     if (!target || !previous) return;
     if (!await save(target.id, () => previous)) target.history.push(previous);
     render();
+    keepFocus();
   });
   $("cancel").addEventListener("click", async () => {
     const target = opened;
     if (!target || !await save(target.id, () => target.initial)) return;
     target.history = [];
     render();
+    keepFocus();
   });
   for (const id of ["retry", "crop-retry", "enhance-retry"]) $(id).addEventListener("click", () => opened && save(opened.id, () => ({})));
   $("skipped-retry").addEventListener("click", () => opened && save(opened.id, () => ({ renderedKey: "", analyses: {}, skipped: [] })));

@@ -37,6 +37,7 @@ function showPhoto(image: HTMLImageElement, photo: Photo) {
 
 export function createPhotoList(list: HTMLElement, onSelect: (id: string) => void, mark: (button: HTMLButtonElement, id: string) => void) {
   const items = new Map<string, HTMLLIElement>();
+  const drawn = new WeakMap<HTMLLIElement, { photo: Photo; index: number }>();
 
   const create = (id: string) => {
     const item = document.createElement("li");
@@ -56,21 +57,29 @@ export function createPhotoList(list: HTMLElement, onSelect: (id: string) => voi
     return item;
   };
 
+  const draw = (item: HTMLLIElement, button: HTMLButtonElement, photo: Photo, index: number) => {
+    const last = drawn.get(item);
+    if (last?.photo === photo && last.index === index) return;
+    drawn.set(item, { photo, index });
+    const [image, label] = button.children as unknown as [HTMLImageElement, HTMLSpanElement];
+    const state = photoState(photo);
+    showPhoto(image, photo);
+    label.textContent = button.hasAttribute("data-review") ? "Review censor" : LABELS[state];
+    button.dataset.state = state;
+    button.setAttribute("aria-label", `Photo ${index + 1}, ${button.hasAttribute("data-review") ? "censor needs review" : DESCRIPTIONS[state]}`);
+  };
+
   const render = () => {
+    const live = new Set(store.all().map((photo) => photo.id));
     items.forEach((item, id) => {
-      if (store.get(id)) return;
+      if (live.has(id)) return;
       item.remove();
       items.delete(id);
     });
     store.all().forEach((photo, index) => {
       const item = items.get(photo.id) ?? create(photo.id);
       const button = item.firstElementChild as HTMLButtonElement;
-      const [image, label] = button.children as unknown as [HTMLImageElement, HTMLSpanElement];
-      const state = photoState(photo);
-      showPhoto(image, photo);
-      label.textContent = button.hasAttribute("data-review") ? "Review censor" : LABELS[state];
-      button.dataset.state = state;
-      button.setAttribute("aria-label", `Photo ${index + 1}, ${button.hasAttribute("data-review") ? "censor needs review" : DESCRIPTIONS[state]}`);
+      draw(item, button, photo, index);
       mark(button, photo.id);
       if (list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null);
     });
@@ -81,7 +90,15 @@ export function createPhotoList(list: HTMLElement, onSelect: (id: string) => voi
 
   return {
     render,
-    reveal: (id: string) => requestAnimationFrame(() => items.get(id)?.scrollIntoView({ block: "nearest", inline: "center" }))
+    refresh: (id: string) => {
+      const button = items.get(id)?.firstElementChild;
+      if (button) mark(button as HTMLButtonElement, id);
+    },
+    reveal: (id: string, focus = false) => requestAnimationFrame(() => {
+      const item = items.get(id);
+      item?.scrollIntoView({ block: "nearest", inline: "center" });
+      if (focus) item?.querySelector("button")?.focus({ preventScroll: true });
+    })
   };
 }
 
