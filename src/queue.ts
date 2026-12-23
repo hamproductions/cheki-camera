@@ -124,6 +124,8 @@ async function processOne({ id, original, settings, formatChosen, analyses }: Ph
 const needsInk = (photo: Photo | undefined): photo is Photo & { output: Blob } =>
   !!photo?.output && photoState(photo) === "ready" && photo.settings.format === "cheki" && photo.inkChecked !== signatureKey(photo.settings) && !signatureOf(photo);
 
+const CLEAR_INK = 0.05;
+const MIN_PLAIN_INK = 0.008;
 let inking = false;
 
 async function inkBacklog() {
@@ -137,10 +139,17 @@ async function inkBacklog() {
   }
 }
 
+async function signedInk(output: Blob, plain: Blob | null) {
+  const found = await engine.signature(output);
+  if (!found || found.coverage >= CLEAR_INK) return found;
+  const { coverage } = plain ? await engine.signature(plain) ?? { coverage: 0 } : found;
+  return coverage >= MIN_PLAIN_INK ? found : null;
+}
+
 async function findInk(id: string) {
   const photo = store.get(id);
   if (!needsInk(photo)) return;
-  const found = await engine.signature(photo.output).catch((error) => {
+  const found = await signedInk(photo.output, photo.plain).catch((error) => {
     console.warn("Ink detection failed", error);
     return null;
   });
