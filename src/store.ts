@@ -67,6 +67,8 @@ export const store = {
   subscribe: (listener: () => void) => { listeners.add(listener); },
   all: () => photos,
   get: (id: string) => photos.find((photo) => photo.id === id),
+  /** The photo without the changes of an editor that is still open. */
+  saved: (id: string) => drafts.get(id) ?? store.get(id),
   load: () => serialize(async () => {
     const saved = await transact<Photo[]>("readonly", (s) => s.getAll());
     publish(saved.map((photo) => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings, upright: photo.settings.upright ?? !photo.settings.turns }, error: "" })).sort((a, b) => a.createdAt - b.createdAt));

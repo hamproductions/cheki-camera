@@ -4,7 +4,7 @@ import { surfaceOf } from "./effects/surface";
 import { PRINT_PROFILES } from "./imaging/profiles";
 import { takenAt } from "./photoFile";
 import { safeSave } from "./safeBase";
-import { ensureInk } from "./queue";
+import { ensureInk, queue } from "./queue";
 import { store } from "./store";
 import { analysisKey, censorNeedsReview, censorOf, Photo, photoState, signatureOf } from "./types";
 import { download, errorText, notify } from "./ui/dom";
@@ -30,8 +30,9 @@ const extension = (type: string) => ({ "image/png": "png", "image/webp": "webp",
 function filmInches({ settings, analyses, size }: Photo) {
   if (settings.format !== "cheki" || settings.photoOnly || !size) return null;
   const long = Math.max(size.width, size.height), short = Math.min(size.width, size.height);
+  const landscape = size.width > size.height !== !!(settings.turns % 2);
   /** Other corners than the detected ones may hold another film. Square and wide have nearly the same shape, but only wide is landscape. */
-  const shaped = long / short > 1.4 ? "mini" : size.width > size.height ? "wide" : "square";
+  const shaped = long / short > 1.4 ? "mini" : landscape ? "wide" : "square";
   const kind = settings.quad ? shaped : analyses[analysisKey(settings)]?.kind;
   const film = PRINT_PROFILES.find((profile) => profile.kind === kind);
   return film ? Math.max(film.width, film.height) / 25.4 : null;
@@ -40,8 +41,7 @@ function filmInches({ settings, analyses, size }: Photo) {
 type File = { blob: Blob; name: string; reduced?: boolean };
 
 /** The saved file: rendered again from the original at full size. The PNG has no lossy step on the way. */
-async function build(photo: Photo, kind: ExportKind, preview = false): Promise<File> {
-  const name = baseName(photo);
+async function build(photo: Photo, kind: ExportKind, preview = false, name = baseName(photo)): Promise<File> {
   if (kind === "original") return { blob: photo.original, name: `${name}-original.${extension(photo.original.type)}` };
   if (photoState(photo) !== "ready") throw new Error("Wait for this photo to finish processing.");
   const safe = await safeSave(photo);
@@ -101,8 +101,8 @@ export async function exportPhoto(photo: Photo, kind: ExportKind) {
   }
 }
 
-/** A ZIP without the 64-bit extension ends at 4 GB, and phones handle smaller files better anyway. */
-const ZIP_BYTES = 1.5e9;
+/** A ZIP without the 64-bit extension ends at 4 GB. */
+const ZIP_BYTES = 3.5e9;
 
 function openZip() {
   const parts: Blob[] = [];
@@ -128,18 +128,28 @@ function openZip() {
   };
 }
 
+const PENDING_MS = 300;
+
+/** The photo as it was last confirmed, once it has finished processing. Changes in an open editor don't count. */
+async function confirmed(id: string) {
+  while (store.saved(id) && photoState(store.saved(id)!) === "pending" && queue.busy()) await new Promise((resolve) => setTimeout(resolve, PENDING_MS));
+  await ensureInk(id);
+  return store.saved(id);
+}
+
 /** Each photo is read again when its turn comes, so a censor or crop changed meanwhile counts. */
-async function zipPhotos(ids: string[], onProgress: (current: number) => void) {
+async function zipPhotos(names: Map<string, string>, onProgress: (current: number) => void) {
   let zip = openZip(), files = 0, written = 0, reduced = 0;
   const finish = (last: boolean) => {
     files++;
     download(zip.close(), last && files === 1 ? "cheki-photos.zip" : `cheki-photos-${files}.zip`);
   };
-  for (const [index, id] of ids.entries()) {
-    onProgress(index + 1);
-    const photo = await current(id);
+  let index = 0;
+  for (const [id, name] of names) {
+    onProgress(++index);
+    const photo = await confirmed(id);
     if (!photo || censorNeedsReview(photo) || photoState(photo) !== "ready") continue;
-    const file = await build(photo, "png");
+    const file = await build(photo, "png", false, name);
     if (zip.size() && zip.size() + file.blob.size > ZIP_BYTES) {
       finish(false);
       zip = openZip();
@@ -163,13 +173,14 @@ export async function exportZip(photos = store.all()) {
   let shownAt = -Infinity;
   zipping = true;
   try {
-    const { written, reduced } = await zipPhotos(ready.map(({ id }) => id), (count) => {
+    const { written, reduced } = await zipPhotos(new Map(ready.map((photo) => [photo.id, baseName(photo)])), (count) => {
       if (performance.now() - shownAt < PROGRESS_MS) return;
       shownAt = performance.now();
       notify(`Saving ZIP: ${count} of ${ready.length}`);
     });
     const skipped = photos.length - written;
-    notify(reduced ? `Exported ${written}. ${reduced} at screen size only.` : skipped ? `Exported ${written}. Skipped ${skipped} without a finished crop.` : `Exported ${written}.`);
+    const notes = [skipped && `Skipped ${skipped}: no finished crop, or the censor needs a review.`, reduced && `${reduced} at screen size only.`].filter(Boolean);
+    notify([`Exported ${written}.`, ...notes].join(" "));
   } catch (error) {
     notify(`ZIP export failed: ${errorText(error)}`);
   } finally {

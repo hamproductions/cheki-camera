@@ -75,7 +75,7 @@ async function upscaleWhenIdle() {
     return;
   }
   if (inking || !mayUpscale()) return;
-  if (store.all().some(needsInk)) return inkBacklog();
+  if (store.all().some(inkDue)) return inkBacklog();
   const photo = store.all().find((candidate) => candidate.upscaleDue && photoState(candidate) === "ready");
   if (!photo) return mergeOne();
   upscaling = true;
@@ -153,16 +153,18 @@ const needsInk = (photo: Photo | undefined): photo is Photo & { output: Blob } =
 const CLEAR_INK = 0.05;
 const MIN_PLAIN_INK = 0.008;
 let inking = false;
+const searches = new Map<string, Promise<void>>();
+/** Photos whose result could not be stored. Trying again would repeat the search for nothing. */
+const unstored = new Set<string>();
+
+const inkDue = (photo: Photo | undefined): photo is Photo & { output: Blob } => needsInk(photo) && !unstored.has(photo.id);
 
 /** Signatures wait until every print of a stack is done, then follow one after the other. */
 async function inkBacklog() {
   if (inking) return;
   inking = true;
   try {
-    for (let photo = store.all().find(needsInk); photo && mayUpscale(); photo = store.all().find(needsInk)) {
-      await findInk(photo.id);
-      if (needsInk(store.get(photo.id))) break;
-    }
+    for (let photo = store.all().find(inkDue); photo && mayUpscale(); photo = store.all().find(inkDue)) await findInk(photo.id);
   } finally {
     inking = false;
   }
@@ -170,7 +172,7 @@ async function inkBacklog() {
 
 /** Before a print is saved its signature has to be known, or the file would miss the ink's shine. */
 export async function ensureInk(id: string) {
-  if (needsInk(store.get(id))) await findInk(id);
+  if (inkDue(store.get(id))) await findInk(id);
 }
 
 async function signedInk(output: Blob, plain: Blob | null) {
@@ -180,7 +182,17 @@ async function signedInk(output: Blob, plain: Blob | null) {
   return coverage >= MIN_PLAIN_INK ? found : null;
 }
 
-async function findInk(id: string) {
+/** One search per photo at a time, shared by everyone who waits for it. It never fails: a print can be saved without. */
+function findInk(id: string) {
+  const running = searches.get(id) ?? searchInk(id).catch((error) => {
+    unstored.add(id);
+    console.warn("Could not store the signature", error);
+  }).finally(() => searches.delete(id));
+  searches.set(id, running);
+  return running;
+}
+
+async function searchInk(id: string) {
   const photo = store.get(id);
   if (!needsInk(photo)) return;
   const found = await signedInk(photo.output, photo.plain).catch((error) => {
