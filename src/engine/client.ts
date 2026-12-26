@@ -1,4 +1,5 @@
 import type { EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, ProcessInput, ProcessResult, SavedFile, SaveInput, SignatureLayer, StageProgress } from "../types";
+import type { Quad } from "../imaging/geometry";
 import { ModelError } from "./errors";
 import { pageReady } from "../isolation";
 
@@ -58,7 +59,12 @@ const still = createLane();
 const frames = createLane();
 const warmed = new Map<string, Promise<null>>();
 const live = createLane({ name: "role=live" }, () => warmed.clear());
-let liveWarm: Promise<unknown> = Promise.resolve();
+let outlined = () => {};
+/** Settles with the first live outline, or after a while without one. Until then nothing else may compete for the processor. */
+let firstOutline: Promise<unknown> = Promise.resolve();
+const OUTLINE_WAIT_MS = 8000;
+
+let liveAsked = false;
 
 function warmLive(mode?: Format) {
   const model = mode === "bromide" ? "bromide" : "pose";
@@ -68,18 +74,23 @@ function warmLive(mode?: Format) {
     warm.catch(() => warmed.delete(model));
     warmed.set(model, warm);
   }
-  return liveWarm = warm;
+  if (!liveAsked) {
+    liveAsked = true;
+    firstOutline = Promise.race([new Promise<void>((resolve) => { outlined = resolve; }), new Promise((resolve) => setTimeout(resolve, OUTLINE_WAIT_MS)), warm.then(() => new Promise(() => {}), () => undefined)]);
+  }
+  return warm;
 }
 
 export const engine = {
   process: (input: ProcessInput, onProgress: (progress: StageProgress) => void) => still.call<ProcessResult>({ type: "process", input }, [], onProgress),
-  live: (frame: ImageBitmap, mode?: Format) => live.call<LiveResult>({ type: "live", frame, mode }, [frame]),
+  live: (frame: ImageBitmap, mode?: Format, calm = false) => live.call<LiveResult>({ type: "live", frame, mode, calm }, [frame]).finally(outlined),
+  quick: (frame: ImageBitmap, quad: Quad) => frames.call<Blob>({ type: "quick", frame, quad }, [frame]),
   save: (input: SaveInput) => still.call<SavedFile>({ type: "save", input }),
   png: (frame: ImageBitmap) => frames.call<Blob>({ type: "png", frame }, [frame]),
   merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
   releaseSave: () => still.call<null>({ type: "release" }),
   signature: (image: Blob) => still.call<SignatureLayer | null>({ type: "signature", image }),
-  warm: (onProgress?: Pending["onProgress"], mode?: Format) => liveWarm.catch(() => undefined).then(() => still.call<null>({ type: "warm", mode }, [], onProgress)),
+  warm: (onProgress?: Pending["onProgress"], mode?: Format) => firstOutline.then(() => still.call<null>({ type: "warm", mode }, [], onProgress)),
   warmLive,
   cancelBackground: () => still.post({ type: "cancel", id: 0 })
 };

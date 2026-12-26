@@ -25,7 +25,7 @@ async function analyze(source: RGBAImage, { format, chekiType }: Settings, detec
   }
   const result = await AutoCropper.analyze(source, { mode: format, chekiType }, detection);
   if (!result) throw new Error("Couldn't analyse this photo.");
-  return { quad: result.quad, candidates: result.candidates ?? [], selectionCandidates: result.selectionCandidates ?? result.candidates ?? [], kind: result.kind, oriented: !!result.oriented, confidence: result.confidence, itemType: result.itemType?.type ?? null, imageSize: result.imageSize };
+  return { quad: result.quad, candidates: result.candidates ?? [], selectionCandidates: result.selectionCandidates ?? result.candidates ?? [], kind: result.kind, inner: result.inner ?? null, oriented: !!result.oriented, confidence: result.confidence, itemType: result.itemType?.type ?? null, imageSize: result.imageSize };
 }
 
 const reachesOutside = (quad: Quad, { width, height }: Analysis["imageSize"]) =>
@@ -38,6 +38,7 @@ async function crop(uri: string, settings: Settings, analysis: Analysis) {
   const primary = !settings.quad || JSON.stringify(settings.quad) === JSON.stringify(analysis.quad);
   const options = {
     mode: format,
+    inner: primary ? analysis.inner : null,
     chekiType: chekiType === "auto" && primary && analysis.kind !== "unknown" ? analysis.kind : chekiType,
     photoOnly: format === "cheki" && settings.photoOnly,
     oriented: format === "cheki" && analysis.oriented && !settings.quad,
@@ -102,6 +103,6 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
   }
 }
 
-export function detectLive(frame: ImageBitmap, mode?: Format): Promise<LiveResult> {
-  return detectLiveFrame(readBitmap(frame), mode);
+export function detectLive(frame: ImageBitmap, mode?: Format, calm?: boolean): Promise<LiveResult> {
+  return detectLiveFrame(readBitmap(frame), mode, calm);
 }

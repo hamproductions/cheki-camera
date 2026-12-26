@@ -15,7 +15,7 @@ import { BromideDetection, chekiMissed, detectBromides, enclosingPrint, isTinyPr
 import { fullImageQuad, imageBoundsTurn } from "./chekiModel";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { filmShape } from "./filmShape";
-import { modelInnerPhoto } from "./innerModel";
+import { knownInnerPhoto, modelInnerPhoto } from "./innerModel";
 import { FrameCall, judgeFrame } from "./frameDecision";
 import { cropGain, frameGainGrid, GainGrid } from "./printEnhance";
 import { cardTurns, photoTurns } from "./faceOrientation";
@@ -33,6 +33,7 @@ export type PrintAnalysis = {
   quad: Quad | null;
   candidates?: Quad[];
   innerCandidates?: Quad[];
+  inner?: Quad | null;
   selectionCandidates?: Quad[];
   kind: PrintKind;
   itemType?: DetectedItemType | null;
@@ -73,9 +74,11 @@ const unsleeve = (print: RGBAImage, sleeveOnly = false) => {
 };
 
 /** `kind` is given for an already-cropped import, whose shape is then corrected to the film size once the photo window confirms it is a cheki. */
-const chekiPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind): Promise<PreparedPrint> => {
+type KnownWindow = { quad: Quad; photo: { width: number; height: number } } | null;
+
+const chekiPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind, known: KnownWindow = null): Promise<PreparedPrint> => {
   const trimmed = unsleeve(print);
-  const inner = await modelInnerPhoto(trimmed) ?? filmWindow(trimmed);
+  const inner = (known && knownInnerPhoto(trimmed, known.quad, known.photo)) ?? await modelInnerPhoto(trimmed) ?? filmWindow(trimmed);
   const fitted = kind && inner ? filmShape(trimmed, kind) : trimmed;
   return { print: fitted, inner: inner && scaleInner(inner, fitted.width / trimmed.width, fitted.height / trimmed.height), photoOnly };
 };
@@ -85,10 +88,10 @@ const noTurn = (error: unknown) => {
   return 0;
 };
 
-const uprightPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind): Promise<PreparedPrint> => {
-  const prepared = await chekiPrint(print, photoOnly, kind);
+const uprightPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind, known: KnownWindow = null): Promise<PreparedPrint> => {
+  const prepared = await chekiPrint(print, photoOnly, kind, known);
   const turns = await cardTurns(prepared.print, prepared.inner?.rect, readFaces).catch(noTurn);
-  return turns ? chekiPrint(rotateQuarterTurns(print, turns), photoOnly, kind) : prepared;
+  return turns ? chekiPrint(rotateQuarterTurns(print, turns), photoOnly, kind, known) : prepared;
 };
 
 const normalizedWindow = ({ print, inner }: PreparedPrint): Rect | null => inner && { x: inner.rect.x / print.width, y: inner.rect.y / print.height, w: inner.rect.w / print.width, h: inner.rect.h / print.height };
@@ -117,8 +120,11 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
   const r = rectifyOpenCvQuad(source, quad, kind, opts?.oriented);
   if (!r.print) return null;
   const prepare = opts?.upright === false ? chekiPrint : uprightPrint;
-  return prepare(opts?.oriented ? r.print : await uprightByFaces(r.print), !!opts?.photoOnly);
+  return prepare(opts?.oriented ? r.print : await uprightByFaces(r.print), !!opts?.photoOnly, undefined, opts?.inner ? { quad: opts.inner, photo: source } : null);
 }
+
+/** The window that belongs to the chosen quad; a quad from elsewhere has none. */
+const windowOf = ({ quad, candidates, innerCandidates }: PrintAnalysis) => quad && innerCandidates?.[candidates?.indexOf(quad) ?? -1] || null;
 
 const FRAME_CONFIDENCE = 0.9;
 
@@ -132,6 +138,7 @@ function framedAnalysis(result: PrintAnalysis, frame: ChekiFrame, source: RGBAIm
     confidence: FRAME_CONFIDENCE,
     quad,
     candidates: [quad],
+    innerCandidates: undefined,
     selectionCandidates: [quad],
     kind: chosen && chosen !== "auto" ? chosen : frame.kind,
     oriented: false
@@ -160,7 +167,7 @@ async function secondOpinion(result: PrintAnalysis, source: RGBAImage, detection
   const quad = other?.quad ?? detectPhotoQuad(await loadOpenCv(), source, "bromide");
   if (!quad || !around(quad)) return null;
   const film = filmOf(source, quad);
-  if (film) return { ...result, quad: film.quad, candidates: [film.quad], selectionCandidates: [film.quad], kind: film.kind };
+  if (film) return { ...result, quad: film.quad, candidates: [film.quad], innerCandidates: undefined, selectionCandidates: [film.quad], kind: film.kind };
   return other && sidesOnEdge(source, quad) >= sidesOnEdge(source, cheki) ? "bromide" : null;
 }
 
@@ -183,11 +190,11 @@ export const AutoCropper = {
       }
       if (frame) {
         const framed = framedAnalysis(result, frame, source, opts?.chekiType);
-        return { ...framed, itemType: await classifyItemType(source, framed.quad, true) };
+        return { ...framed, inner: windowOf(framed), itemType: await classifyItemType(source, framed.quad, true) };
       }
       const cheki = detected.oriented ? detected.quad : null;
       const print = chekiMode && chekiMissed(cheki, source) ? enclosingPrint(await bromidesFor(source, detection), cheki, source) : undefined;
-      return { ...result, itemType: print ? { type: "bromide", confidence: print.confidence } : await classifyItemType(source, detected.quad) };
+      return { ...result, inner: windowOf(result), itemType: print ? { type: "bromide", confidence: print.confidence } : await classifyItemType(source, detected.quad) };
     } catch (e) {
       rethrowModelError(e);
       console.warn("Print analysis failed", e);

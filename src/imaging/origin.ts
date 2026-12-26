@@ -25,6 +25,12 @@ export function derive(from: RGBAImage, to: RGBAImage, at: Origin) {
 
 export const sameFrame = (from: RGBAImage, to: RGBAImage) => derive(from, to, (u, v) => ({ x: u, y: v }));
 
+/** Where an image's own corners lie in the original photo (0–1 both ways), or null if any step lost track. */
+export function cornersInPhoto(image: RGBAImage) {
+  const origin = origins.get(image);
+  return origin ? [origin(0, 0), origin(1, 0), origin(1, 1), origin(0, 1)] : null;
+}
+
 /** The image's footprint in the original photo as a grid of x,y pairs, or null if any step lost track. */
 export function sampleOrigin(image: RGBAImage) {
   const origin = origins.get(image);

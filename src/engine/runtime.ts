@@ -26,6 +26,9 @@ export const MODEL_FILES: Record<ChekiModelName, string> = {
   upscale: "models/upscale-lsdir-c3.onnx"
 };
 
+/** Their graphs were optimised ahead of time (`assets/models-web`). */
+const PREPARED: ChekiModelName[] = ["pose", "bromide", "ink", "type"];
+
 const nativeImport = new Function("u", "return import(u)") as (u: string) => Promise<unknown>;
 
 let runtime: Promise<Runtime> | undefined;
@@ -78,7 +81,7 @@ async function createSession(ort: Runtime, model: ChekiModelName, provider: Live
   const file = MODEL_FILES[model];
   const bytes = await fetchModel(file).catch((error) => { throw modelError("unavailable", file, error); });
   const started = performance.now();
-  const session = await ort.InferenceSession.create(bytes, { executionProviders: [provider] }).catch((error) => { throw modelError("load", file, error); });
+  const session = await ort.InferenceSession.create(bytes, { executionProviders: [provider], ...(provider === "wasm" && PREPARED.includes(model) && { graphOptimizationLevel: "disabled" as const }) }).catch((error) => { throw modelError("load", file, error); });
   console.info(`[model] ${model} loaded on ${provider} in ${Math.round(performance.now() - started)} ms, threads ${ort.env.wasm.numThreads}, crossOriginIsolated ${self.crossOriginIsolated}`);
   return session;
 }
@@ -119,6 +122,12 @@ export function loadSession(model: ChekiModelName) {
     delete sessions[model];
     throw error;
   });
+}
+
+/** Gets a model ready for the live outline without running it, so that the first real frame is the first to be looked at. */
+export async function loadLiveSession(model: ChekiModelName) {
+  if (model === "pose" && await loadGpuSession(model)) return;
+  await loadSession(model);
 }
 
 export async function runChekiModel(model: ChekiModelName, input: Uint16Array, dims: number[]): Promise<ModelOutput> {

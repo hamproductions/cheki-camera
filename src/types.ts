@@ -29,6 +29,8 @@ export type Analysis = {
   quad: Quad | null;
   candidates: Quad[];
   selectionCandidates?: Quad[];
+  /** The photo window inside `quad`, as the corner model saw it. */
+  inner?: Quad | null;
   kind: PrintKind;
   oriented: boolean;
   confidence?: number;
@@ -44,6 +46,8 @@ export type Photo = {
   settings: Settings;
   formatChosen: boolean;
   extracted?: boolean;
+  /** A first look at the crop, shown until the exact one is there. */
+  quick?: Blob;
   analyses: Record<string, Analysis>;
   plain: Blob | null;
   output: Blob | null;
@@ -115,7 +119,8 @@ export type EngineRequest =
   | { id: number; type: "release" }
   | { id: number; type: "merge"; input: MergeInput }
   | { id: number; type: "png"; frame: ImageBitmap }
-  | { id: number; type: "live"; frame: ImageBitmap; mode?: Format }
+  | { id: number; type: "live"; frame: ImageBitmap; mode?: Format; calm?: boolean }
+  | { id: number; type: "quick"; frame: ImageBitmap; quad: Quad }
   | { id: number; type: "warm"; mode?: Format }
   | { id: number; type: "cancel" };
 

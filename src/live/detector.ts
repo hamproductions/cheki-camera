@@ -35,16 +35,17 @@ function createFollower() {
 }
 
 const follower = createFollower();
-const target = createTargetLock(follower, (source) => withLiveBackend(() => finder.find(source)), TRACKING);
+const target = createTargetLock(follower, (source, calm) => withLiveBackend(() => finder.find(source, calm)), TRACKING);
 
-export async function detectLiveFrame(source: RGBAImage, mode?: Format): Promise<LiveDiagnostics> {
+/** `calm` is set while a print is being processed: the outline goes on following, but the models run rarely. */
+export async function detectLiveFrame(source: RGBAImage, mode?: Format, calm = false): Promise<LiveDiagnostics> {
   const started = performance.now();
   const switched = mode !== finder.mode();
   if (switched || started - finishedAt > STALE_MS) {
     target.reset();
     finder.reset(mode);
   }
-  const sighting = await target.see(source);
+  const sighting = await target.see(source, calm);
   follower.load();
   finishedAt = performance.now();
   return { ...sighting, format: finder.format(), imageSize: { width: source.width, height: source.height }, ms: finishedAt - started, backend: liveBackend };

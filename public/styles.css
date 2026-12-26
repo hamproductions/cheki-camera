@@ -230,7 +230,7 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .stage-overlay button, .stage-overlay > .notice { pointer-events: auto; }
 .stage-banner { position: absolute; inset: var(--space-2) var(--space-4) auto; z-index: 2; max-width: 320px; margin-inline: auto; border-radius: var(--radius-md); background: var(--color-scrim); pointer-events: none; }
 .overlay-anchor { position: relative; z-index: 2; height: 0; }
-.stage[aria-busy="true"] .zoom { opacity: .6; }
+.stage[aria-busy="true"] .zoom:not([data-quick]) { opacity: .6; }
 .status-reserved.status { display: flex; flex-wrap: nowrap; height: 36px; overflow: hidden; line-height: 18px; }
 .invisible { visibility: hidden; }
 #hero > .zoom-content { bottom: calc(var(--touch) + var(--space-5)); }

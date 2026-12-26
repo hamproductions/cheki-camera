@@ -9,6 +9,7 @@ import type { Format, Size } from "../types";
 import { createCameraFocus } from "./cameraFocus";
 import { createCameraZoom } from "./cameraZoom";
 import { $, errorText } from "./dom";
+import { queue } from "../queue";
 import { createLivePicker, Picked } from "./livePicker";
 import { captures, createShots } from "./shots";
 
@@ -132,7 +133,7 @@ export function createCameraView() {
         const scale = Math.min(1, LIVE_SIDE / Math.max(video.videoWidth, video.videoHeight));
         const frame = await createImageBitmap(video, { resizeWidth: Math.round(video.videoWidth * scale), resizeHeight: Math.round(video.videoHeight * scale) });
         if (own !== liveRun) return frame.close();
-        const request = engine.live(frame, format);
+        const request = engine.live(frame, format, queue.busy());
         flight = request;
         const { quad, prints = [], format: detected, imageSize, ms } = await request;
         if (own !== liveRun) return;
@@ -283,7 +284,7 @@ export function createCameraView() {
     const inVideo = (quad: Quad, frame: Size) => quad.map((point) => ({ x: point.x * video.videoWidth / frame.width, y: point.y * video.videoHeight / frame.height })) as Quad;
     const quads = picked?.quads.map((quad) => inVideo(quad, picked.frame));
     const target = !picked && seen ? inVideo(seen.quad, seen.frame) : null;
-    shots.take({ still, video, view: zoom.crop(), target, quads, format: picked?.format ?? format, flash: state.get().torch });
+    shots.take({ still, video, view: zoom.crop(), target, live: preferences.live, quads, format: picked?.format ?? format, flash: state.get().torch });
   };
   const picker = createLivePicker(snap);
 

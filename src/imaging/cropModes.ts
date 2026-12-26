@@ -4,7 +4,7 @@ import { RGBAImage, warpQuad } from "./raster";
 import { SCREEN_SIDE } from "./scan";
 
 export type CropMode = "cheki" | "bromide" | "L" | "2L" | "free";
-export type CropOptions = { mode?: CropMode; chekiType?: Exclude<PrintKind, "unknown"> | "auto"; photoOnly?: boolean; oriented?: boolean; beauty?: boolean; upscale?: boolean; enhance?: boolean; upright?: boolean };
+export type CropOptions = { mode?: CropMode; chekiType?: Exclude<PrintKind, "unknown"> | "auto"; photoOnly?: boolean; oriented?: boolean; beauty?: boolean; upscale?: boolean; enhance?: boolean; upright?: boolean; inner?: Quad | null };
 
 export function photoOutputSize(source: RGBAImage, quad: Quad, mode: CropMode) {
   const sides = quadSides(quad);

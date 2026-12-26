@@ -58,7 +58,8 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     const original = !photo.output && !broken && mayShowOriginal(photo);
     pending.hidden = !original;
     if (original) {
-      const url = urlFor(photo.original);
+      const url = urlFor(photo.quick ?? photo.original);
+      hero.toggleAttribute("data-quick", !!photo.quick);
       if (pending.getAttribute("src") !== url) pending.src = url;
     }
     const message = broken ? "" : {

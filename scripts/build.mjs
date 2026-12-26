@@ -22,9 +22,11 @@ const ORT_FILES = [
   "ort-wasm-simd-threaded.wasm",
   ...ORT_GPU_FILES
 ];
-const DOWNLOAD_ORDER = ["opencv/", "onnxruntime/", "models/cheki-pose", "models/bromide", "models/item-type", "models/upscale", "models/", "mediapipe/"];
-const STATIC_FOLDERS = [["assets/vendor/opencv", "opencv"], ["assets/vendor/mediapipe", "mediapipe"], ["assets/models", "models"]];
-const RUNTIME_FOLDERS = ["onnxruntime", ...STATIC_FOLDERS.map(([, to]) => to)];
+const DOWNLOAD_ORDER = ["onnxruntime/", "models/cheki-pose", "opencv/", "models/bromide", "models/item-type", "models/upscale", "models/", "mediapipe/"];
+/** Models rewritten ahead of time replace the shared originals of the same name (`assets/models-web/README.md`). */
+const STATIC_FOLDERS = [["assets/vendor/opencv", "opencv"], ["assets/vendor/mediapipe", "mediapipe"], ["assets/models", "models"], ["assets/models-web", "models"]];
+const OPENCV = "opencv/4.12.0-release.1/opencv";
+const RUNTIME_FOLDERS = ["onnxruntime", ...new Set(STATIC_FOLDERS.map(([, to]) => to))];
 const SHELL = ["index.html", "app.js", "worker.js", "face-worker.js", "tokens.css", "styles.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "assets.json", "THIRD_PARTY_NOTICES.txt"];
 const { "Cache-Control": _, ...SERVED_HEADERS } = HEADERS;
 
@@ -39,6 +41,15 @@ async function copy(from, to) {
     recursive: true,
     filter: (path) => !!inside(path) && !path.endsWith(".md")
   });
+}
+
+/** The vendored OpenCV carries its WebAssembly as text. As a file it is a quarter smaller, compiles while it downloads and stays compiled in the browser's cache. */
+async function splitOpenCv() {
+  const script = await readFile(join(dist, `${OPENCV}.js`), "latin1");
+  const embedded = /"data:application\/octet-stream;base64,([A-Za-z0-9+/=]{1000,})"/.exec(script);
+  if (!embedded) throw new Error("No embedded WebAssembly in opencv.js");
+  await writeFile(join(dist, `${OPENCV}.wasm`), Buffer.from(embedded[1], "base64"));
+  await writeFile(join(dist, `${OPENCV}.js`), script.replace(embedded[0], () => `"${OPENCV}.wasm"`), "latin1");
 }
 
 async function bundle(entry, outfile, options) {
@@ -78,6 +89,7 @@ export async function build({ offline = true } = {}) {
   await mkdir(join(dist, "onnxruntime"), { recursive: true });
   await copy("public", ".");
   for (const [from, to] of STATIC_FOLDERS) await copy(from, to);
+  await splitOpenCv();
   for (const file of ORT_FILES) await copy(`${ORT_DIST}/${file}`, `onnxruntime/${file}`);
 
   const inputs = (await Promise.all([

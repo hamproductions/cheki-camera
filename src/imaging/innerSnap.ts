@@ -189,14 +189,16 @@ const bulge = (edge: Edge, from: number, to: number, a: number, b: number) => ed
  * Moves each side of a predicted photo window onto the visible edge. A side without a clear edge moves along
  * with the opposite side, so the window keeps the predicted size; with neither visible both stay put.
  */
-export function snapWindow(image: RGBAImage, { x, y, w, h }: Rect): { rect: Rect; quad: Quad; bow: number[] } {
+export function snapWindow(image: RGBAImage, { x, y, w, h }: Rect): { rect: Rect; quad: Quad; bow: number[]; found: number } {
   const right = x + w, bottom = y + h;
+  let found = 0;
   const straight = (at: number): Edge => ({ at: () => at, bow: 0 });
   const pair = (vertical: boolean, first: number, second: number, from: number, to: number) => {
     const size = vertical ? image.width : image.height;
     const a = snapSide(image, { vertical, at: first, from, to, inward: 1, size });
     const b = snapSide(image, { vertical, at: second, from, to, inward: -1, size });
     const middle = (from + to) / 2;
+    found += Number(!!a) + Number(!!b);
     return [a ?? straight(first + (b ? b.at(middle) - second : 0)), b ?? straight(second + (a ? a.at(middle) - first : 0))];
   };
   const [top, low] = pair(false, y, bottom, x, right);
@@ -206,7 +208,7 @@ export function snapWindow(image: RGBAImage, { x, y, w, h }: Rect): { rect: Rect
   const bow = [bulge(top, a.x, b.x, a.y, b.y), bulge(far, b.y, c.y, b.x, c.x), bulge(low, d.x, c.x, d.y, c.y), bulge(left, a.y, d.y, a.x, d.x)];
   const side = (from: number, to: number, n: number) => (from + to) / 2 + bow[n] * 2 / 3;
   const x0 = side(a.x, d.x, 3), y0 = side(a.y, b.y, 0);
-  return { rect: { x: x0, y: y0, w: side(b.x, c.x, 1) - x0, h: side(d.y, c.y, 2) - y0 }, quad, bow };
+  return { rect: { x: x0, y: y0, w: side(b.x, c.x, 1) - x0, h: side(d.y, c.y, 2) - y0 }, quad, bow, found };
 }
 
 /** Flattens a window with bowed sides into a rectangle (a Coons patch), trimmed by a hair so no frame shows at the edges. */

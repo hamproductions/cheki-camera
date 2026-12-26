@@ -30,7 +30,7 @@ export function createCardFinder(now = () => performance.now()) {
     classifiedAt = -Infinity;
   };
 
-  const find = async (source: RGBAImage): Promise<Card[]> => {
+  const find = async (source: RGBAImage, calm = false): Promise<Card[]> => {
     if (mode === "bromide") return bromideCards(source);
     let found: BromideDetection[] | undefined;
     if (bromide) {
@@ -41,7 +41,7 @@ export function createCardFinder(now = () => performance.now()) {
     const cards = await detectRefinedQuads(source);
     const first = !shown;
     shown = true;
-    if (mode || first || now() - classifiedAt < CLASSIFY_MS) return cards;
+    if (mode || first || calm || now() - classifiedAt < CLASSIFY_MS) return cards;
     classifiedAt = now();
     found ??= await detectBromides(source);
     bromide = await looksBromide(source, cards, found);

@@ -1,7 +1,7 @@
 import "./shims";
 import { loadOpenCv } from "../imaging/openCvScan";
 import { warmUpscale } from "../imaging/upscale";
-import { warmBromide, warmPose, warmType } from "../imaging/warm";
+import { warmType } from "../imaging/warm";
 import type { EngineRequest, EngineResponse, Format } from "../types";
 import { cancelBackground, CANCELLED, inBackground, requestBackground } from "./background";
 import { toPng } from "./codec";
@@ -10,7 +10,8 @@ import { mergeNegative } from "./fullSize";
 import { hasF16Gpu } from "./gpu";
 import { detectLive, processPhoto } from "./pipeline";
 import { endTrace, startTrace } from "./progress";
-import { LIVE_WORKER, loadSession, withLiveBackend } from "./runtime";
+import { quickCrop } from "./quick";
+import { LIVE_WORKER, loadLiveSession, loadSession } from "./runtime";
 import { releaseSave, saveFile } from "./saveFile";
 import { findSignature } from "./signature";
 
@@ -26,16 +27,12 @@ function enqueue<T>(task: () => Promise<T>) {
 
 const EXTRAS_DELAY_MS = 1000;
 
-let framed = () => {};
-const firstFrame = new Promise<void>((resolve) => { framed = resolve; });
+/** Without a fast GPU the upscaler runs in the background only, and loads when it is needed. */
+const prepareUpscale = async () => { if (await hasF16Gpu().catch(() => false)) await warmUpscale(); };
 
-const prepareUpscale = async () => await hasF16Gpu().catch(() => false) ? warmUpscale() : loadSession("upscale");
-
-async function warmExtras(mode?: Format) {
-  const delay = new Promise<void>((resolve) => setTimeout(resolve, EXTRAS_DELAY_MS));
-  await (LIVE_WORKER ? Promise.race([firstFrame, delay]) : delay);
-  const steps = !LIVE_WORKER ? [warmType, prepareUpscale] : mode ? [] : [warmBromide, warmType];
-  for (const step of steps) await enqueue<unknown>(step);
+async function warmExtras() {
+  await new Promise<void>((resolve) => setTimeout(resolve, EXTRAS_DELAY_MS));
+  for (const step of [warmType, prepareUpscale]) await enqueue<unknown>(step);
 }
 
 async function warm(id: number, mode?: Format) {
@@ -44,8 +41,7 @@ async function warm(id: number, mode?: Format) {
     if (!LIVE_WORKER) {
       await loadOpenCv();
       await loadSession(mode === "bromide" ? "bromide" : "pose");
-    } else if (mode === "bromide") await warmBromide();
-    else await withLiveBackend(warmPose);
+    } else await loadLiveSession(mode === "bromide" ? "bromide" : "pose");
   } finally {
     endTrace();
   }
@@ -57,7 +53,8 @@ function handle(request: Exclude<EngineRequest, { type: "cancel" }>) {
     const process = () => processPhoto(request.input, (progress) => send({ id: request.id, progress }));
     return request.input.background ? inBackground(process) : process();
   }
-  if (request.type === "live") return detectLive(request.frame, request.mode).finally(framed);
+  if (request.type === "live") return detectLive(request.frame, request.mode, request.calm);
+  if (request.type === "quick") return quickCrop(request.frame, request.quad);
   if (request.type === "save") return saveFile(request.input);
   if (request.type === "release") return releaseSave();
   if (request.type === "merge") return mergeNegative(request.input);
@@ -71,7 +68,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<EngineRequest>) =
   if (data.type === "process" && data.input.background) requestBackground();
   try {
     send({ id: data.id, result: await enqueue<unknown>(() => handle(data)) });
-    if (data.type === "warm") warmExtras(data.mode).catch((error) => console.warn("Engine warm-up failed", error));
+    if (data.type === "warm" && !LIVE_WORKER) warmExtras().catch((error) => console.warn("Engine warm-up failed", error));
   } catch (error) {
     if (!(error instanceof Error && error.message === CANCELLED)) console.warn("Engine request failed", error);
     send({ id: data.id, error: error instanceof Error ? error.message : String(error), fault: error instanceof ModelError ? error.fault : undefined });
