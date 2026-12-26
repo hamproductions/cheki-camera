@@ -1,0 +1,215 @@
+import { isSaved, looksKey, markSaved, printFile, SavedPrint } from "./exporting";
+import { handOver, sharesToPhotos } from "./handOver";
+import { ensureInk, holdSpare, queue } from "./queue";
+import { store } from "./store";
+import { censorNeedsReview, Photo, photoState } from "./types";
+
+const STORED = "cheki-camera.saving";
+/** What one share sheet gets. More would have to be held in memory at once. */
+const GROUP = { files: 30, bytes: 250e6 };
+const DOWNLOAD_GAP_MS = 400;
+const PENDING_MS = 300;
+
+/** Why a photo was left out. */
+type Reason = "check" | "failed";
+export type Saving = {
+  phase: "preparing" | "tap" | "saving" | "done";
+  total: number;
+  saved: number;
+  /** Saved before, unchanged since, and therefore not saved again. */
+  before: number;
+  check: number;
+  failed: number;
+  reduced: number;
+  prepared: number;
+  group: number;
+  /** Whether the share sheet is used, and how many files went which way. */
+  sharing: boolean;
+  shared: number;
+  downloaded: number;
+};
+
+type Item = { id: string; looks: string } & SavedPrint;
+/** Photos still to be saved. `again` also saves those that were saved before. */
+type Run = { ids: string[]; again: boolean };
+type Job = Run & { left: string[]; group: Item[]; state: Saving; stopped: boolean };
+
+let job: Job | null = null;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((listener) => listener());
+
+const unfinished = ({ group, left }: Job) => [...group.map(({ id }) => id), ...left];
+
+function readRuns(): Run[] {
+  try {
+    return JSON.parse(localStorage.getItem(STORED) ?? "[]");
+  } catch {
+    return [];
+  }
+}
+
+/** Runs the browser cut off earlier and nobody has continued yet. */
+let others = readRuns();
+
+/** Writes down what is still to be saved, so that a run can go on after the browser cut it off. */
+function remember() {
+  const runs = [...job ? [{ ids: unfinished(job), again: job.again }] : [], ...others].filter(({ ids }) => ids.length);
+  try {
+    if (runs.length) localStorage.setItem(STORED, JSON.stringify(runs));
+    else localStorage.removeItem(STORED);
+  } catch (error) {
+    console.warn("Could not remember what is being saved", error);
+  }
+}
+
+function change(own: Job, next: Partial<Saving>) {
+  own.state = { ...own.state, ...next };
+  if (own !== job) return;
+  remember();
+  emit();
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const presentable = (photo: Photo) => photoState(photo) === "ready" && !censorNeedsReview(photo);
+
+/** The photo as it was last confirmed, once it has finished processing. Changes in an open editor don't count. */
+async function confirmed(id: string) {
+  while (store.saved(id) && photoState(store.saved(id)!) === "pending" && queue.busy()) await pause(PENDING_MS);
+  await ensureInk(id);
+  return store.saved(id);
+}
+
+async function prepare(own: Job, id: string): Promise<Item | Reason | "before" | "gone"> {
+  const photo = await confirmed(id);
+  if (!photo) return "gone";
+  if (censorNeedsReview(photo) || photoState(photo) === "corners") return "check";
+  if (photoState(photo) !== "ready") return "failed";
+  if (!own.again && await isSaved(photo)) return "before";
+  try {
+    return { id, ...await printFile(photo) };
+  } catch (error) {
+    console.warn("Could not make the file", error);
+    return "failed";
+  }
+}
+
+/** Only files that still show the photo as it is now may leave the app. A censor may have been added since they were made. */
+async function current(own: Job, items: Item[]) {
+  const good: Item[] = [], outdated: string[] = [];
+  let gone = 0;
+  for (const item of items) {
+    const photo = store.saved(item.id);
+    if (!photo) gone++;
+    else if (presentable(photo) && await looksKey(photo) === item.looks) good.push(item);
+    else outdated.push(item.id);
+  }
+  own.left.unshift(...outdated);
+  if (gone || outdated.length) change(own, { total: own.state.total - gone, prepared: own.state.prepared - gone - outdated.length });
+  return good;
+}
+
+async function finish(own: Job, items: Item[], way: "shared" | "downloaded") {
+  for (const { id, looks } of items) await markSaved(id, looks).catch((error) => console.warn("Could not mark the photo as saved", error));
+  change(own, { [way]: own.state[way] + items.length, saved: own.state.saved + items.length, reduced: own.state.reduced + items.filter((item) => item.reduced).length });
+}
+
+/** Opens the share sheet for the files that are ready. Without a fresh tap it stays closed and the button asks for one. */
+async function shareGroup(own: Job) {
+  own.group = await current(own, own.group);
+  if (own.stopped) return false;
+  if (!own.group.length) return true;
+  change(own, { phase: "saving", group: own.group.length });
+  const handed = await handOver(own.group);
+  if (handed === "closed" || handed === "tap") {
+    change(own, { phase: "tap" });
+    return false;
+  }
+  if (handed === "downloaded") change(own, { sharing: false });
+  const done = own.group;
+  own.group = [];
+  await finish(own, done, handed);
+  return true;
+}
+
+async function work(own: Job) {
+  if (!await shareGroup(own)) return;
+  change(own, { phase: "preparing" });
+  while (own.left.length && !own.stopped) {
+    const id = own.left[0], made = await prepare(own, id);
+    if (own.stopped) return;
+    own.left.shift();
+    if (typeof made === "string") {
+      change(own, made === "gone" ? { total: own.state.total - 1 } : { [made]: own.state[made] + 1 });
+      continue;
+    }
+    own.group.push(made);
+    change(own, { prepared: own.state.prepared + 1 });
+    if (!own.state.sharing) {
+      const items = own.group = await current(own, own.group);
+      if (!items.length) continue;
+      await handOver(items);
+      own.group = [];
+      await finish(own, items, "downloaded");
+      await pause(DOWNLOAD_GAP_MS);
+      continue;
+    }
+    const full = own.group.length >= GROUP.files || own.group.reduce((sum, { blob }) => sum + blob.size, 0) >= GROUP.bytes;
+    if ((full || !own.left.length) && !await shareGroup(own)) return;
+    if (own.left.length) change(own, { phase: "preparing" });
+  }
+  if (own.stopped) return;
+  if (own.group.length && !await shareGroup(own)) return;
+  if (own.left.length) return work(own);
+  change(own, { phase: "done" });
+}
+
+async function run(own: Job) {
+  holdSpare(true);
+  try {
+    await work(own);
+  } finally {
+    if (own === job || !job) holdSpare(false);
+  }
+}
+
+function begin({ ids, again }: Run) {
+  const own: Job = job = { ids, again, left: ids.slice(), group: [], stopped: false, state: { phase: "preparing", total: ids.length, saved: 0, before: 0, check: 0, failed: 0, reduced: 0, prepared: 0, group: 0, sharing: sharesToPhotos(), shared: 0, downloaded: 0 } };
+  remember();
+  emit();
+  void run(own);
+}
+
+export const saving = {
+  subscribe: (listener: () => void) => { listeners.add(listener); },
+  state: () => job?.state ?? null,
+  /** Saves these photos. A run that is still going takes them in, so that nothing it had left is lost. */
+  start: (ids: string[]) => {
+    if (!job || job.state.phase === "done") return begin({ ids, again: false });
+    const waiting = new Set(unfinished(job)), added = ids.filter((id) => !waiting.has(id));
+    job.ids = [...new Set([...job.ids, ...added])];
+    job.left.push(...added);
+    change(job, { total: job.state.total + added.length });
+  },
+  /** Goes on after a tap: with the files that are ready, then with the rest. */
+  proceed: () => { if (job?.state.phase === "tap") void run(job); },
+  again: () => { if (job) begin({ ids: job.ids, again: true }); },
+  forget: () => {
+    if (job) job.stopped = true;
+    else others = others.slice(1);
+    job = null;
+    holdSpare(false);
+    remember();
+    emit();
+  },
+  /** How many photos of a run that was cut off are still to be saved. */
+  interrupted: () => {
+    others = others.map((run) => ({ ...run, ids: run.ids.filter((id) => store.get(id)) })).filter(({ ids }) => ids.length);
+    return others[0]?.ids.length ?? 0;
+  },
+  resume: () => {
+    const [first, ...rest] = others;
+    if (!first) return;
+    others = rest;
+    begin(first);
+  }
+};

@@ -1,3 +1,4 @@
+import { isSaved, shine } from "../exporting";
 import { queue } from "../queue";
 import { store } from "../store";
 import { censoredThumb } from "../safeBase";
@@ -9,6 +10,7 @@ import { downloadText } from "./stages";
 
 const LABELS = { pending: "Waiting", corners: "Check", error: "Failed", ready: "" };
 const DESCRIPTIONS = { pending: "waiting to process", corners: "needs corners", error: "failed", ready: "ready" };
+const SAVED = `<span class="photo-saved" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>`;
 const CHECK = `<span class="photo-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>`;
 
 const setSource = (image: HTMLImageElement, blob: Blob) => {
@@ -37,7 +39,7 @@ function showPhoto(image: HTMLImageElement, photo: Photo) {
 
 export function createPhotoList(list: HTMLElement, onSelect: (id: string) => void, mark: (button: HTMLButtonElement, id: string) => void) {
   const items = new Map<string, HTMLLIElement>();
-  const drawn = new WeakMap<HTMLLIElement, { photo: Photo; index: number }>();
+  const drawn = new WeakMap<HTMLLIElement, { photo: Photo; index: number; shiny: boolean }>();
 
   const create = (id: string) => {
     const item = document.createElement("li");
@@ -50,7 +52,7 @@ export function createPhotoList(list: HTMLElement, onSelect: (id: string) => voi
     button.className = "photo";
     label.className = "photo-label";
     button.append(image, label);
-    button.insertAdjacentHTML("beforeend", CHECK);
+    button.insertAdjacentHTML("beforeend", CHECK + SAVED);
     button.addEventListener("click", () => onSelect(id));
     item.append(button);
     items.set(id, item);
@@ -58,15 +60,20 @@ export function createPhotoList(list: HTMLElement, onSelect: (id: string) => voi
   };
 
   const draw = (item: HTMLLIElement, button: HTMLButtonElement, photo: Photo, index: number) => {
-    const last = drawn.get(item);
-    if (last?.photo === photo && last.index === index) return;
-    drawn.set(item, { photo, index });
+    const last = drawn.get(item), shiny = shine.get();
+    if (last?.photo === photo && last.index === index && last.shiny === shiny) return;
+    drawn.set(item, { photo, index, shiny });
     const [image, label] = button.children as unknown as [HTMLImageElement, HTMLSpanElement];
     const state = photoState(photo);
     showPhoto(image, photo);
     label.textContent = button.hasAttribute("data-review") ? "Review censor" : LABELS[state];
     button.dataset.state = state;
-    button.setAttribute("aria-label", `Photo ${index + 1}, ${button.hasAttribute("data-review") ? "censor needs review" : DESCRIPTIONS[state]}`);
+    const describe = (saved: boolean) => {
+      button.toggleAttribute("data-saved", saved);
+      button.setAttribute("aria-label", `Photo ${index + 1}, ${button.hasAttribute("data-review") ? "censor needs review" : saved ? "saved" : DESCRIPTIONS[state]}`);
+    };
+    describe(!!photo.saved && button.hasAttribute("data-saved"));
+    if (photo.saved) isSaved(photo).then((saved) => { if (drawn.get(item)?.photo === photo) describe(saved); }, () => {});
   };
 
   const render = () => {
@@ -86,6 +93,7 @@ export function createPhotoList(list: HTMLElement, onSelect: (id: string) => voi
   };
 
   store.subscribe(render);
+  shine.subscribe(render);
   render();
 
   return {

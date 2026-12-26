@@ -12,7 +12,6 @@
     "start": "bun run build && bun run serve"
   },
   "dependencies": {
-    "fflate": "0.8.2",
     "onnxruntime-web": "1.31.1"
   },
   "devDependencies": {

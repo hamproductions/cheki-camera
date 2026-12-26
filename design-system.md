@@ -17,7 +17,7 @@ Tokens live in [public/tokens.css](public/tokens.css). Components live in [publi
 | `--color-outline` | `#45454e` | segment dividers, empty thumbnail border | |
 | `--color-text` | `#f4f4f6` | text, icons, every selected state | 17.9:1 on bg |
 | `--color-text-muted` | `#aaaab4` | hints, labels, unselected segments, switch outline | 6.7:1 or better |
-| `--color-accent` | `#6ab7ff` | shutter, the commit button (Save, Save photo, Save ZIP, Done) and picked print outlines | |
+| `--color-accent` | `#6ab7ff` | shutter, the commit button (Save, Save photo, Save photos, Done) and picked print outlines | |
 | `--color-on-accent` | `#04131f` | content on accent | 8.8:1 |
 | `--color-danger` | `#ff6b5e` | Delete, failed badge | 5.5:1 or better |
 | `--color-on-danger` | `#200604` | content on danger fill | 6.9:1 |
@@ -65,7 +65,8 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 | Error states | `.notice`, `.empty.broken`, `#gallery-error`, `.banner` | Name the cause and the next action. Unopenable photo: placeholder with Delete. Storage cannot open: persistent screen with Try again. Shot that could not be saved: banner with Retry and Download. Anything unexpected: toast. |
 | Inline status | `.status` | One muted line; collapses when empty. |
 | Notice | `.notice` | Error on the photo: cause, then Try again / Set corners. |
-| Toast | `.toast[popover]` | Result messages, above sheets. Save says "Saving…" when it takes longer than 0.4 s, then "Saved.". A ZIP export updates it every second ("Saving ZIP: 12 of 150"); a second export can't start meanwhile. |
+| Toast | `.toast[popover]` | Result messages, above sheets. Save says "Saving…" when it takes longer than 0.4 s, then "Saved.". |
+| Save many | `#many-sheet`, `#saving-banner`, `.photo-saved` | One tap on Save photos starts at once; the sheet shows "12 of 20 saved" with a bar and what was left out. iPhone and iPad get the share sheet in groups of up to 30, everything else a row of downloads. Closed or cut off, it leaves a banner in the gallery with Continue. Saved, unchanged prints carry a small check at the top left and are passed over next time. |
 | Empty state | `.empty` | Icon, why it is empty, the one action that fills it. |
 | Text page | `.license-text` | Licenses, reached from Settings → About. |
 | Bottom sheet | `dialog.sheet` | Save, Other formats, delete confirmation. Closes with Close, backdrop, Escape or browser Back. The delete confirmation opens with Cancel focused. |

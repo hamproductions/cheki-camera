@@ -1,10 +1,11 @@
-import { endPreview, exportPhoto, exportPreview, exportZip, shine } from "../exporting";
+import { endPreview, exportPhoto, exportPreview, shine } from "../exporting";
 import { mayShowOriginal } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, censorOf, Photo, photoState, signatureOf } from "../types";
 import { $, urlFor } from "./dom";
 import { explain } from "./errors";
 import { nav, Page } from "./nav";
+import { saveAll } from "./saveManySheet";
 import { attachZoom } from "./zoom";
 
 function sheet(id: string) {
@@ -60,7 +61,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     const ready = photoState(photo) === "ready";
     const needsReview = censorNeedsReview(photo);
     const censor = censorOf(photo);
-    $<HTMLButtonElement>("export-zip").disabled = !store.all().some((other) => photoState(other) === "ready");
+    $<HTMLButtonElement>("export-all").disabled = !store.all().some((other) => photoState(other) === "ready");
     const key = JSON.stringify([photo.id, photo.renderedKey, photo.output && urlFor(photo.output), censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview, shine.get(), !!signatureOf(photo)]);
     if (key === shown) return;
     shown = key;
@@ -107,9 +108,9 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     if (photo) exportPhoto(photo, "original");
   });
   $("save-formats").addEventListener("click", () => nav.open(formats));
-  $("export-zip").addEventListener("click", async () => {
+  $("export-all").addEventListener("click", async () => {
     await nav.back();
-    exportZip();
+    saveAll();
   });
   $("save-shine").addEventListener("click", () => {
     shine.set(!shine.get());

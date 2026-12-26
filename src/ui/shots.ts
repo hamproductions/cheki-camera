@@ -2,7 +2,7 @@ import { videoToStill } from "../camera/mapping";
 import type { StillCamera } from "../camera/stills";
 import type { Quad } from "../imaging/geometry";
 import { addPhotos, queue } from "../queue";
-import { store } from "../store";
+import { roomLeft, store } from "../store";
 import { engine } from "../engine/client";
 import type { BurstFrame, Format, Size } from "../types";
 import { errorText, notify } from "./dom";
@@ -20,7 +20,6 @@ const EXTRA_WAIT_MS = 700;
 /** Frames much smaller than the photo would blur it. */
 const EXTRA_SIZE = 0.7;
 const TARGET_MARGIN = 0.12;
-const MAX_STORAGE = 0.5;
 
 type Capturing = { count: number; preview: string | null };
 let capturing: Capturing = { count: 0, preview: null };
@@ -89,11 +88,6 @@ async function extras(video: HTMLVideoElement, area: Rect) {
   }
   return found;
 }
-
-const roomLeft = async () => {
-  const { usage = 0, quota = 0 } = await navigator.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? {};
-  return !quota || usage / quota < MAX_STORAGE;
-};
 
 /** Frames of this many shots may wait in memory for the finished print, which comes first. */
 const HELD_SHOTS = 2;

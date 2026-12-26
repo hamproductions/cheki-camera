@@ -106,7 +106,7 @@ Photos live in IndexedDB (`cheki-camera`): original, extra frames of the shot or
 
 ## Saved files
 
-Save and ZIP write a lossless PNG. Nothing on the way from the camera file to it is encoded, and it has no size limit.
+Save writes a lossless PNG for each print. Nothing on the way from the camera file to it is encoded, and it has no size limit.
 
 1. `src/engine/fullSize.ts` cuts the print out of the original once more, in one resample, at the resolution the camera delivered (`photo.geometry` says where it was).
 2. `src/engine/burst.ts` averages the extra frames of the shot into it. The camera keeps two preview frames taken with each photo when they are at least 70% of its size. Each is aligned on the flat print and left out when it does not line up, is blurred, or shows something else. While the app is idle, a burst is merged into one PNG (`photo.negative`) and its frames are deleted.
@@ -116,6 +116,10 @@ Save and ZIP write a lossless PNG. Nothing on the way from the camera file to it
 The PNG carries the capture date, the print's real size as resolution, and Display P3 when the original has it. The location is not copied. JPEG is offered under Other formats for sharing; it is limited to 16.7 megapixels, which is what one canvas may hold in Safari.
 
 A print shown in fewer than 640 px is enlarged by the upscaler when Upscale is on. Its stored output is then the largest version and is what gets saved.
+
+Several prints are saved with one tap, each as its own file (`src/saveMany.ts`, `src/handOver.ts`). iPhone and iPad open the share sheet, whose "Save Images" puts them into Photos; groups hold up to 30 files or 250 MB. All other browsers get a row of downloads, 0.4 s apart. Chrome's share sheet is not used, because it takes 10 files and 50 MB at most and has no entry that saves pictures. While the app is idle it makes each finished print's file ahead of time (`src/fileCache.ts`, a database of its own) as long as storage is at most 30% full; those files are dropped first when a photo no longer fits. `photo.saved` holds the key of the version that was saved; the key covers everything a person can change, so an edited print counts as unsaved again and one the app merely upscaled does not. Right before files are handed over each one is checked against the photo, so a censor added meanwhile is never missed.
+
+File names are `cheki-<day taken>-<time taken>-<number>.png`. The number and its four last characters belong to the photo, so saving again gives the same name.
 
 RAW files are opened through the JPEG the camera stored inside them (`openRaw` in `src/photoFile.ts`). Some cameras only store a small one, and the app says so.
 
@@ -205,7 +209,7 @@ Then, in the running app's console: `(await import('/bench/live.js')).run()`.
 
 Save shows a preview and a Censor before saving entry. Face detection runs locally in a worker; each circle follows the detected face size, with adjustable radius. Circles remain editable after saving. Add, move, remove, brush and erase are available with Blur, Pixelate and Mosaic.
 
-Censor edits apply to previews, PNG and JPEG files and the ZIP. Original downloads are explicitly unedited and uncensored. A changed crop moves the censor with the picture and blocks the viewer and edited exports until it is reviewed. Detection can miss faces; inspect the preview before exporting.
+Censor edits apply to previews and to every saved PNG and JPEG. Original downloads are explicitly unedited and uncensored. A changed crop moves the censor with the picture and blocks the viewer and edited exports until it is reviewed. Detection can miss faces; inspect the preview before exporting.
 
 ### The censor rule
 

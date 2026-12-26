@@ -7,6 +7,7 @@ import { skinMask } from "../imaging/skinMask";
 import type { FullSizeInput, MergeInput, Negative, Size } from "../types";
 import FaceDetector from "./faces";
 import { colourChunks, createPngWriter } from "./png";
+import { checkpoint } from "./background";
 import { cutFlat, mergeBurst } from "./burst";
 import { encodeJpegDataUrl, readArea, releaseImages } from "./codec";
 
@@ -80,8 +81,10 @@ async function cutFullSize({ original, burst, negative, geometry, size, colorSpa
     const quad = corners.map(local) as Quad;
     const plane = homography([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }], quad);
     const flat = plane && nodes.every((point, i) => distance(local(point), applyHomography(plane, { x: i % GEOMETRY_GRID / LAST, y: Math.floor(i / GEOMETRY_GRID) / LAST })) < FLAT);
+    await checkpoint();
     const print = flat ? await cutFlat(area, quad, width, height) : warpPatch(area, width, height, (u, v) => local(at(u, v)));
     if (flat && burst.length && !merged) {
+      await checkpoint();
       const started = performance.now(), used = await mergeBurst(print, corners, photo, burst, colorSpace);
       console.info(`[burst] averaged ${used + 1} of ${burst.length + 1} frames in ${Math.round(performance.now() - started)} ms`);
     }
@@ -96,10 +99,13 @@ export async function renderFullSize(input: FullSizeInput): Promise<RGBAImage | 
   const started = performance.now();
   try {
     const print = await cutFullSize(input), cut = performance.now();
+    await checkpoint();
     if (!print || !input.enhance) return print;
     const field = input.gain && { ...input.gain, data: new Float32Array(await input.gain.data.arrayBuffer()) };
     const gain = field && input.colorSpace === "display-p3" ? wideGain(field) : field;
-    const finished = await enhancePrint(print, gain, input.beauty ? await skinOf(print) : null, false, true);
+    const skin = input.beauty ? await skinOf(print) : null;
+    await checkpoint();
+    const finished = await enhancePrint(print, gain, skin, false, true);
     console.info(`[save] ${print.width}×${print.height}: cut ${Math.round(cut - started)} ms, clean ${Math.round(performance.now() - cut)} ms`);
     return finished;
   } finally {

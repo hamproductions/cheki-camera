@@ -65,6 +65,8 @@ export type Photo = {
   gain?: StoredGain | null;
   burst?: BurstFrame[];
   negative?: Negative | null;
+  /** Names the version that was last saved (`looksKey`). */
+  saved?: string;
   signature: { key: string; blob: Blob } | null;
   inkChecked?: string;
   renderedKey: string;
@@ -94,6 +96,7 @@ export type SaveInput = {
   full: FullSizeInput | null;
   output: Blob;
   preview: boolean;
+  background?: boolean;
   type: "image/png" | "image/jpeg";
   edit: CensorEdit | null;
   signature: Blob | null;
