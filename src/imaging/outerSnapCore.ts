@@ -256,11 +256,11 @@ function reachOut(image: ProfileImage, quad: Quad, found: boolean[]) {
  * model's quad, a robust line through them, and corners where neighbouring lines cross. A side with a weak or
  * hidden edge keeps the model's line.
  */
-function snapQuadInternal(image: ProfileImage, quad: Quad): { quad: Quad; sides: boolean[] } {
-  const near = passes(image, quad, SNAP.bands);
+function snapQuadInternal(image: ProfileImage, quad: Quad, bands = SNAP.bands): { quad: Quad; sides: boolean[] } {
+  const near = passes(image, quad, bands);
   const wider = near.sides.every(Boolean) ? null : reachOut(image, near.quad, near.sides);
   if (!wider) return near;
-  const settled = passes(image, wider, SNAP.bands.slice(1));
+  const settled = passes(image, wider, bands.slice(1));
   return { quad: settled.quad, sides: settled.sides.map((found, i) => found || near.sides[i]) };
 }
 
@@ -342,8 +342,8 @@ function withProfiles<T>(image: RGBAImage, operation: (source: ProfileImage) => 
 
 export const snapQuad = (image: RGBAImage, quad: Quad) => withProfiles(image, (source) => snapQuadInternal(source, quad));
 export const snapDetected = <T extends Detected>(image: RGBAImage, detected: T, refine?: (quad: Quad) => Quad): T => !detected.quad && !detected.candidates?.length && !detected.selectionCandidates?.length ? detected : withProfiles(image, (source) => snapDetectedInternal(source, detected, refine));
-/** Last correction of corners the model's own refinement has already placed. */
-export const settleDetected = <T extends Detected>(image: RGBAImage, detected: T): T => withProfiles(image, (source) => snapDetectedInternal(source, detected, (quad) => passes(source, quad, SETTLED_BANDS).quad));
+/** Last correction of corners the model's own refinement has already placed. A side without an edge under it still looks further out, never further in. */
+export const settleDetected = <T extends Detected>(image: RGBAImage, detected: T): T => withProfiles(image, (source) => snapDetectedInternal(source, detected, (quad) => snapQuadInternal(source, quad, SETTLED_BANDS).quad));
 
 /** How many of a quad's sides lie on a visible straight edge. */
 export const sidesOnEdge = (image: RGBAImage, quad: Quad) => withProfiles(image, (source) => {

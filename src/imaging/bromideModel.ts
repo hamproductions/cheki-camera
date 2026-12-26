@@ -6,8 +6,7 @@ import { dist, isConvexQuad, polygonArea, Quad } from "./geometry";
 import { quadContains, quadOverlap } from "./quadOverlap";
 import { RGBAImage } from "./raster";
 
-/** `raw` is where the model put the corners, before they were moved onto edges. */
-export type BromideDetection = { quad: Quad; confidence: number; raw?: Quad };
+export type BromideDetection = { quad: Quad; confidence: number };
 type Size = { width: number; height: number };
 
 const ROWS = 18;
@@ -97,7 +96,8 @@ export async function detectBromides(source: RGBAImage): Promise<BromideDetectio
   const detections = decodeBromides(output, { ...box, scale: 1 }, content);
   const refinedQuads = refineBromides(content, detections.map(({ quad }) => quad));
   return detections.map(({ confidence }, i) => {
-    const scaled = (quad: Quad) => atModelSize ? quad : quad.map(({ x, y }) => ({ x: x * source.width / content.width, y: y * source.height / content.height })) as Quad;
-    return { quad: scaled(refinedQuads[i]), raw: scaled(detections[i].quad), confidence };
+    const refined = refinedQuads[i];
+    const scaled = atModelSize ? refined : refined.map(({ x, y }) => ({ x: x * source.width / content.width, y: y * source.height / content.height })) as Quad;
+    return { quad: scaled, confidence };
   });
 }
