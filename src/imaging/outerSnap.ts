@@ -1,1 +1,1 @@
-export { snapQuad, snapDetected, refineBromide, refineBromides } from "./outerSnapCore";
+export { snapQuad, snapDetected, settleDetected, sidesOnEdge, refineBromide, refineBromides } from "./outerSnapCore";

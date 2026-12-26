@@ -27,6 +27,10 @@ const SNAP = {
   outward: [0.06, 0.12, 0.18],
   outwardBand: 0.04
 };
+/** For a quad already on its edges: less than a cheki's side margin, so that it cannot jump onto the photo window. */
+const SETTLED_BANDS = [0.03, 0.0125];
+/** How far a side may still move when its edge is confirmed. */
+const ON_EDGE = 0.012;
 /** The detection's own pick and the first few alternatives; a fallback scan can offer dozens of guesses. */
 const MAX_SNAPPED = 6;
 
@@ -338,6 +342,15 @@ function withProfiles<T>(image: RGBAImage, operation: (source: ProfileImage) => 
 
 export const snapQuad = (image: RGBAImage, quad: Quad) => withProfiles(image, (source) => snapQuadInternal(source, quad));
 export const snapDetected = <T extends Detected>(image: RGBAImage, detected: T, refine?: (quad: Quad) => Quad): T => !detected.quad && !detected.candidates?.length && !detected.selectionCandidates?.length ? detected : withProfiles(image, (source) => snapDetectedInternal(source, detected, refine));
+/** Last correction of corners the model's own refinement has already placed. */
+export const settleDetected = <T extends Detected>(image: RGBAImage, detected: T): T => withProfiles(image, (source) => snapDetectedInternal(source, detected, (quad) => passes(source, quad, SETTLED_BANDS).quad));
+
+/** How many of a quad's sides lie on a visible straight edge. */
+export const sidesOnEdge = (image: RGBAImage, quad: Quad) => withProfiles(image, (source) => {
+  const size = Math.sqrt(polygonArea(quad));
+  return sidesOf(quad).filter((side) => snapSide(source, side, size, ON_EDGE)).length;
+});
+
 export const refineBromide = (image: RGBAImage, quad: Quad): Quad => withProfiles(image, (source) => refineBromideInternal(source, quad));
 
 export const refineBromides = (image: RGBAImage, quads: Quad[]): Quad[] => !quads.length ? [] : withProfiles(image, (source) => quads.map((quad) => refineBromideInternal(source, quad, !quads.some((other) => other !== quad && overlapsPrint(quad, other)))));

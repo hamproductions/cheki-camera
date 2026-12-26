@@ -1,16 +1,16 @@
 import { scanOpenCvPrint, rectifyOpenCvQuad, loadOpenCv } from "./openCvScan";
 import { CropOptions, rectifyPhoto } from "./cropModes";
 import { detectPhotoQuad } from "./photoDetect";
-import { Quad, polygonArea } from "./geometry";
-import { quadContains } from "./quadOverlap";
+import { Quad, polygonArea, quadAspect } from "./geometry";
+import { quadContains, quadOverlap } from "./quadOverlap";
 import { DetectionStatus } from "./printDetect";
-import { PrintKind } from "./profiles";
+import { matchProfile, PrintKind } from "./profiles";
 import { RGBAImage, rotateQuarterTurns } from "./raster";
 import { nearestKind } from "./scan";
 import { FinishOptions, finishPrint, OUTPUT_QUALITY } from "./finishPrint";
 import { detectChekiPrint } from "./chekiAnalysis";
-import { snapDetected } from "./outerSnap";
-import { ChekiFrame, findChekiFrame } from "./chekiFrame";
+import { settleDetected, sidesOnEdge, snapDetected } from "./outerSnap";
+import { ChekiFrame, filmOf, filmWindow, findChekiFrame } from "./chekiFrame";
 import { BromideDetection, chekiMissed, detectBromides, enclosingPrint, isTinyPrint, withClassicalQuad } from "./bromideModel";
 import { fullImageQuad, imageBoundsTurn } from "./chekiModel";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
@@ -75,7 +75,7 @@ const unsleeve = (print: RGBAImage, sleeveOnly = false) => {
 /** `kind` is given for an already-cropped import, whose shape is then corrected to the film size once the photo window confirms it is a cheki. */
 const chekiPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind): Promise<PreparedPrint> => {
   const trimmed = unsleeve(print);
-  const inner = await modelInnerPhoto(trimmed);
+  const inner = await modelInnerPhoto(trimmed) ?? filmWindow(trimmed);
   const fitted = kind && inner ? filmShape(trimmed, kind) : trimmed;
   return { print: fitted, inner: inner && scaleInner(inner, fitted.width / trimmed.width, fitted.height / trimmed.height), photoOnly };
 };
@@ -138,15 +138,49 @@ function framedAnalysis(result: PrintAnalysis, frame: ChekiFrame, source: RGBAIm
   };
 }
 
+/** The corner model learned mini prints. On other shapes it is less sure of itself, or its corners fit no film. */
+const DOUBT = { confidence: 0.945, shape: 0.04, same: 0.96 };
+
+function doubtful({ quad, confidence }: PrintAnalysis, source: RGBAImage) {
+  if (!quad) return false;
+  const aspect = quadAspect(quad, source);
+  return confidence < DOUBT.confidence || matchProfile(Math.max(aspect, 1 / aspect)).error > DOUBT.shape;
+}
+
+/**
+ * Asks the Bromide model, which finds prints of any shape, when the cheki corners are in doubt. Its print wins when
+ * it plainly is an instax film, such as a wide one, or when more of its sides lie on real edges.
+ */
+async function secondOpinion(result: PrintAnalysis, source: RGBAImage, detection: PhotoDetection): Promise<PrintAnalysis | "bromide" | null> {
+  if (!result.oriented || !result.quad || !doubtful(result, source)) return null;
+  const cheki = result.quad;
+  const centre = { x: cheki.reduce((sum, p) => sum + p.x, 0) / 4, y: cheki.reduce((sum, p) => sum + p.y, 0) / 4 };
+  const around = (quad: Quad) => quadContains(quad, [centre, centre, centre, centre]) && quadOverlap(quad, cheki) < DOUBT.same;
+  const other = (await bromidesFor(source, detection)).find(({ quad }) => around(quad));
+  const quad = other?.quad ?? detectPhotoQuad(await loadOpenCv(), source, "bromide");
+  if (!quad || !around(quad)) return null;
+  const film = filmOf(source, quad);
+  if (film) return { ...result, quad: film.quad, candidates: [film.quad], selectionCandidates: [film.quad], kind: film.kind };
+  return other && sidesOnEdge(source, quad) >= sidesOnEdge(source, cheki) ? "bromide" : null;
+}
+
 export const AutoCropper = {
   /** In-house four-corner print detection (runs locally; nothing is uploaded). */
   analyze: async (source: RGBAImage, opts?: CropOptions, detection: PhotoDetection = {}): Promise<PrintAnalysis | null> => {
     try {
       const detected = await AutoCropper.detectPrint(source, opts, detection);
       if (!detected || opts?.mode === "free") return detected;
-      const result = opts?.mode === "bromide" && detected.status === "ok" ? detected : snapDetected(source, detected);
       const chekiMode = (opts?.mode ?? "cheki") === "cheki";
-      const frame = chekiMode ? findChekiFrame(source, result.quad) : null;
+      let result = opts?.mode === "bromide" && detected.status === "ok" ? detected : (detected.oriented ? settleDetected : snapDetected)(source, detected);
+      let frame = chekiMode ? findChekiFrame(source, result.quad) : null;
+      if (chekiMode && !frame) {
+        const other = await secondOpinion(result, source, detection);
+        if (other === "bromide") return { ...result, oriented: false, itemType: { type: "bromide", confidence: DOUBT.confidence } };
+        if (other) {
+          result = other;
+          frame = findChekiFrame(source, other.quad);
+        }
+      }
       if (frame) {
         const framed = framedAnalysis(result, frame, source, opts?.chekiType);
         return { ...framed, itemType: await classifyItemType(source, framed.quad, true) };

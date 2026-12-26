@@ -1,6 +1,7 @@
 import { Quad } from "./geometry";
 import { cropImage, RGBAImage } from "./raster";
 
+/** Of the print's shorter side: 2.2 mm on a mini and 3.4 mm on a wide print, both less than their white margin. */
 const BAND = 0.04;
 const STRENGTH = 2.5;
 const MIN_STEP = 6;
@@ -35,7 +36,7 @@ function sideCut(img: RGBAImage, gray: Float32Array, side: Side, sleeveOnly: boo
     }
     return light >= total * BARE.share;
   };
-  const band = Math.max(3, Math.floor(depth * BAND));
+  const band = Math.max(3, Math.floor(Math.min(width, height) * BAND));
   const from = Math.floor(span * .1), to = Math.floor(span * .9);
   const step = (d: number) => {
     const diffs: number[] = [];
@@ -87,7 +88,7 @@ function fitLine(xs: number[], ys: number[]): Line | null {
 function sleeveSide(img: RGBAImage, side: Side, sleeveOnly: boolean): Line | null {
   const vertical = side === "top" || side === "bottom";
   const depthMax = vertical ? img.height : img.width, span = vertical ? img.width : img.height;
-  const band = Math.max(3, Math.floor(depthMax * SLEEVE.band));
+  const band = Math.max(3, Math.floor(Math.min(img.width, img.height) * SLEEVE.band));
   const pixel = (d: number, s: number) => {
     const dd = side === "bottom" || side === "right" ? depthMax - 1 - d : d;
     const o = (vertical ? dd * img.width + s : s * img.width + dd) * 4;

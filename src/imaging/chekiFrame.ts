@@ -1,8 +1,8 @@
 import { fullImageQuad } from "./chekiModel";
 import { warpCard } from "./chekiVision";
 import { polygonArea, Quad, quadSides } from "./geometry";
-import { TOP_MARGIN_MM } from "./innerPhoto";
-import { snapSide } from "./innerSnap";
+import { InnerPhoto, TOP_MARGIN_MM } from "./innerPhoto";
+import { snapSide, snapWindow } from "./innerSnap";
 import { toLab } from "./photoNeutral";
 import { PRINT_PROFILES, PrintProfile } from "./profiles";
 import { RGBAImage } from "./raster";
@@ -95,6 +95,23 @@ function isStrong({ edges, bands }: FrameEvidence) {
 }
 
 const misfit = ({ edges }: FrameEvidence) => edges.reduce<number>((sum, offset) => sum + Math.abs(offset ?? 0), 0);
+
+/** The instax film a quad plainly is, turned upright, or null. */
+export function filmOf(source: RGBAImage, quad: Quad): Pick<FrameEvidence, "kind" | "quad"> | null {
+  const [found] = frameEvidence(source, quad).filter(isStrong).sort((a, b) => misfit(a) - misfit(b));
+  return found ?? null;
+}
+
+/** The photo window of an upright wide or square print, whose frame the corner model doesn't know. */
+export function filmWindow(print: RGBAImage): InnerPhoto | null {
+  const whole = fullImageQuad(print);
+  const found = filmOf(print, whole);
+  if (!found || found.kind === "mini" || found.quad[0] !== whole[0]) return null;
+  const { width, photo } = PRINT_PROFILES.find(({ kind }) => kind === found.kind)!;
+  const mm = print.height / 86, scale = print.width / width;
+  const rect = { x: (width - photo.width) / 2 * scale, y: TOP_MARGIN_MM * mm, w: photo.width * scale, h: photo.height * mm };
+  return { source: "profile", ...snapWindow(print, rect) };
+}
 
 export type ChekiFrame = { kind: FrameEvidence["kind"]; wholeImage: boolean };
 

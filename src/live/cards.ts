@@ -1,6 +1,6 @@
 import { BromideDetection, chekiMissed, detectBromides, enclosingPrint, isTinyPrint } from "../imaging/bromideModel";
 import { ChekiDetectionResult, MIN_CONFIDENCE } from "../imaging/chekiModel";
-import { detectChekiQuads } from "../imaging/chekiVision";
+import { detectRefinedQuads } from "../imaging/chekiAnalysis";
 import { classifyItemType } from "../imaging/itemType";
 import type { RGBAImage } from "../imaging/raster";
 import type { Format } from "../types";
@@ -38,7 +38,7 @@ export function createCardFinder(now = () => performance.now()) {
       if (found.length) return asCards(found);
       bromide = false;
     }
-    const cards = await detectChekiQuads(source);
+    const cards = await detectRefinedQuads(source);
     const first = !shown;
     shown = true;
     if (mode || first || now() - classifiedAt < CLASSIFY_MS) return cards;
