@@ -1,3 +1,4 @@
+import { engine } from "./engine/client";
 import { isSaved, looksKey, markSaved, printFile, SavedPrint } from "./exporting";
 import { handOver, sharesToPhotos } from "./handOver";
 import { ensureInk, holdSpare, queue } from "./queue";
@@ -32,7 +33,7 @@ export type Saving = {
 type Item = { id: string; looks: string } & SavedPrint;
 /** Photos still to be saved. `again` also saves those that were saved before. */
 type Run = { ids: string[]; again: boolean };
-type Job = Run & { left: string[]; group: Item[]; state: Saving; stopped: boolean };
+type Job = Run & { left: string[]; group: Item[]; handled: Set<string>; repeated: Set<string>; state: Saving; stopped: boolean };
 
 let job: Job | null = null;
 const listeners = new Set<() => void>();
@@ -84,8 +85,8 @@ async function prepare(own: Job, id: string): Promise<Item | Reason | "before" |
   if (!photo) return "gone";
   if (censorNeedsReview(photo) || photoState(photo) === "corners") return "check";
   if (photoState(photo) !== "ready") return "failed";
-  if (!own.again && await isSaved(photo)) return "before";
   try {
+    if ((!own.repeated.has(id) || own.handled.has(id)) && await isSaved(photo)) return "before";
     return { id, ...await printFile(photo) };
   } catch (error) {
     console.warn("Could not make the file", error);
@@ -100,7 +101,7 @@ async function current(own: Job, items: Item[]) {
   for (const item of items) {
     const photo = store.saved(item.id);
     if (!photo) gone++;
-    else if (presentable(photo) && await looksKey(photo) === item.looks) good.push(item);
+    else if (presentable(photo) && await looksKey(photo).catch(() => "") === item.looks) good.push(item);
     else outdated.push(item.id);
   }
   own.left.unshift(...outdated);
@@ -109,6 +110,7 @@ async function current(own: Job, items: Item[]) {
 }
 
 async function finish(own: Job, items: Item[], way: "shared" | "downloaded") {
+  for (const { id } of items) own.handled.add(id);
   for (const { id, looks } of items) await markSaved(id, looks).catch((error) => console.warn("Could not mark the photo as saved", error));
   change(own, { [way]: own.state[way] + items.length, saved: own.state.saved + items.length, reduced: own.state.reduced + items.filter((item) => item.reduced).length });
 }
@@ -139,7 +141,9 @@ async function work(own: Job) {
     if (own.stopped) return;
     own.left.shift();
     if (typeof made === "string") {
-      change(own, made === "gone" ? { total: own.state.total - 1 } : { [made]: own.state[made] + 1 });
+      const counted = own.handled.has(id);
+      own.handled.add(id);
+      change(own, made === "gone" || counted && made === "before" ? { total: own.state.total - 1 } : { [made]: own.state[made] + 1 });
       continue;
     }
     own.group.push(made);
@@ -147,7 +151,7 @@ async function work(own: Job) {
     if (!own.state.sharing) {
       const items = own.group = await current(own, own.group);
       if (!items.length) continue;
-      await handOver(items);
+      await handOver(items, false);
       own.group = [];
       await finish(own, items, "downloaded");
       await pause(DOWNLOAD_GAP_MS);
@@ -169,11 +173,12 @@ async function run(own: Job) {
     await work(own);
   } finally {
     if (own === job || !job) holdSpare(false);
+    void engine.releaseSave();
   }
 }
 
 function begin({ ids, again }: Run) {
-  const own: Job = job = { ids, again, left: ids.slice(), group: [], stopped: false, state: { phase: "preparing", total: ids.length, saved: 0, before: 0, check: 0, failed: 0, reduced: 0, prepared: 0, group: 0, sharing: sharesToPhotos(), shared: 0, downloaded: 0 } };
+  const own: Job = job = { ids, again, left: ids.slice(), group: [], handled: new Set(), repeated: new Set(again ? ids : []), stopped: false, state: { phase: "preparing", total: ids.length, saved: 0, before: 0, check: 0, failed: 0, reduced: 0, prepared: 0, group: 0, sharing: sharesToPhotos(), shared: 0, downloaded: 0 } };
   remember();
   emit();
   void run(own);

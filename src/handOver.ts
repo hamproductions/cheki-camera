@@ -25,8 +25,8 @@ export const sharesToPhotos = () => {
 export type Handed = "shared" | "downloaded" | "closed" | "tap";
 
 /** Gives files to the device. "closed" means the share sheet was dismissed, "tap" that it needs a fresh tap to open. */
-export async function handOver(files: Named[]): Promise<Handed> {
-  if (sharesToPhotos()) {
+export async function handOver(files: Named[], sharing = sharesToPhotos()): Promise<Handed> {
+  if (sharing) {
     try {
       await navigator.share({ files: files.map(asFile) });
       return "shared";

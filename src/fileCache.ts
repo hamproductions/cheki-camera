@@ -58,8 +58,8 @@ export const files = {
     await transact("readwrite", (store) => store.clear());
     return true;
   },
-  /** Finds the files of the last visit and drops those whose photo is gone. */
-  load: async (photos: Set<string>) => {
+  /** Finds the files of the last visit and drops those nobody needs any more. */
+  load: async (wanted: Set<string>) => {
     const db = await open();
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(STORE, "readwrite");
@@ -68,7 +68,7 @@ export const files = {
         const cursor = request.result;
         if (!cursor) return;
         const { id, key } = cursor.value as Entry;
-        if (photos.has(id)) ready.set(id, key);
+        if (wanted.has(id)) ready.set(id, key);
         else cursor.delete();
         cursor.continue();
       };

@@ -2,6 +2,7 @@ import { videoToStill } from "../camera/mapping";
 import type { StillCamera } from "../camera/stills";
 import type { Quad } from "../imaging/geometry";
 import { addPhotos, queue } from "../queue";
+import { files } from "../fileCache";
 import { roomLeft, store } from "../store";
 import { engine } from "../engine/client";
 import type { BurstFrame, Format, Size } from "../types";
@@ -158,7 +159,7 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
   const ids: string[] = [];
   keepUnsaved(await addPhotos([blob], format, mapped, ids));
   const found = await more;
-  const useful = ids.length > 0 && found.length > 0 && Math.max(preview.width, preview.height) >= EXTRA_SIZE * Math.max(source.width, source.height) && await roomLeft();
+  const useful = ids.length > 0 && found.length > 0 && Math.max(preview.width, preview.height) >= EXTRA_SIZE * Math.max(source.width, source.height) && (await roomLeft() || await files.clear() && await roomLeft());
   if (useful) void keepExtras(ids, found, map, area).catch((error) => {
     found.forEach(({ bitmap }) => bitmap.close());
     console.warn("Could not keep the extra frames", error);

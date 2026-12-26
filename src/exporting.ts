@@ -96,11 +96,8 @@ export async function printFile(photo: Photo): Promise<SavedPrint & { looks: str
 
 export const isSaved = async (photo: Photo) => !!photo.saved && photo.saved === await looksKey(photo);
 
-/** Remembers that this very version was saved. The prepared file has done its work then. */
-export async function markSaved(id: string, looks: string) {
-  await store.keep(id, { saved: looks });
-  await files.drop(id);
-}
+/** Remembers that this very version was saved. Its file stays until the next visit, in case the browser swallowed the download. */
+export const markSaved = (id: string, looks: string) => store.keep(id, { saved: looks });
 
 /** Prepared files may fill this much of what the browser allows, well below what extra frames may use. */
 const FILES_SHARE = 0.3;
@@ -110,10 +107,10 @@ const unmade = new Set<string>();
 async function prepareOne() {
   if (!await roomLeft(FILES_SHARE)) return false;
   for (const photo of store.all()) {
-    if (unmade.has(photo.id) || photoState(photo) !== "ready" || censorNeedsReview(photo) || await isSaved(photo)) continue;
-    const shiny = shine.get(), key = await fileKey(photo, shiny);
-    if (files.keyOf(photo.id) === key) continue;
+    if (unmade.has(photo.id) || photoState(photo) !== "ready" || censorNeedsReview(photo)) continue;
     try {
+      const shiny = shine.get(), key = await fileKey(photo, shiny);
+      if (files.keyOf(photo.id) === key || await isSaved(photo)) continue;
       const { blob, reduced } = await build(photo, "png", { background: true, shiny });
       if (reduced) unmade.add(photo.id);
       else if (store.get(photo.id)) await files.put({ id: photo.id, key, blob });

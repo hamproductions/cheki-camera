@@ -92,7 +92,7 @@ export const store = {
   load: () => serialize(async () => {
     const saved = await transact<Photo[]>("readonly", (s) => s.getAll());
     publish(saved.map((photo) => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings, upright: photo.settings.upright ?? !photo.settings.turns }, error: "" })).sort((a, b) => a.createdAt - b.createdAt));
-    await files.load(new Set(saved.map(({ id }) => id))).catch((error) => console.warn("Could not open the prepared files", error));
+    await files.load(new Set(saved.filter((photo) => !photo.saved).map(({ id }) => id))).catch((error) => console.warn("Could not open the prepared files", error));
   }),
   add: (photo: Photo) => serialize(async () => {
     await write((s) => s.put(photo));
