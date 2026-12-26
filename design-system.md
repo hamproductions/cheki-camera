@@ -65,7 +65,7 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 | Error states | `.notice`, `.empty.broken`, `#gallery-error`, `.banner` | Name the cause and the next action. Unopenable photo: placeholder with Delete. Storage cannot open: persistent screen with Try again. Shot that could not be saved: banner with Retry and Download. Anything unexpected: toast. |
 | Inline status | `.status` | One muted line; collapses when empty. |
 | Notice | `.notice` | Error on the photo: cause, then Try again / Set corners. |
-| Toast | `.toast[popover]` | Result messages, above sheets. A ZIP export updates it every second ("Saving ZIP: 12 of 150"); a second export can't start meanwhile. |
+| Toast | `.toast[popover]` | Result messages, above sheets. Save says "Saving…" when it takes longer than 0.4 s, then "Saved.". A ZIP export updates it every second ("Saving ZIP: 12 of 150"); a second export can't start meanwhile. |
 | Empty state | `.empty` | Icon, why it is empty, the one action that fills it. |
 | Text page | `.license-text` | Licenses, reached from Settings → About. |
 | Bottom sheet | `dialog.sheet` | Save, Other formats, delete confirmation. Closes with Close, backdrop, Escape or browser Back. The delete confirmation opens with Cancel focused. |

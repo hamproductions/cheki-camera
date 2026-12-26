@@ -89,7 +89,7 @@ Cached files keep the headers they were downloaded with, so a header-only change
 | Path | Contents |
 |---|---|
 | `src/imaging/` | Imaging algorithms, a maintained source snapshot ([provenance](src/imaging/PROVENANCE.md)) |
-| `src/engine/` | Image worker and its browser adapters (codec, model runtime, face detector) |
+| `src/engine/` | Image worker and its browser adapters (codec, model runtime, face detector), full-size rendering, burst merging and the PNG writer |
 | `src/live/` | Live outline: model detection plus optical-flow tracking |
 | `src/effects/` | Photo gloss, original-color metallic signature reflection and mask editing |
 | `src/censor/` | Local face detection, editable circles and brushes, blur/pixelate/mosaic |
@@ -102,7 +102,22 @@ ONNX Runtime files are copied from `node_modules/onnxruntime-web` at build time.
 
 ## Data
 
-Photos live in IndexedDB (`cheki-camera`): original, plain crop, finished output, settings, signature mask and editable censor regions. A change appears in the app only after it has been written. Browsers can still evict site storage, so export anything you want to keep.
+Photos live in IndexedDB (`cheki-camera`): original, extra frames of the shot or the picture merged from them, plain crop, finished output (both at most 1800 px, for the screen), settings, signature mask and editable censor regions. A change appears in the app only after it has been written. Browsers can still evict site storage, so export anything you want to keep.
+
+## Saved files
+
+Save and ZIP write a lossless PNG. Nothing on the way from the camera file to it is encoded, and it has no size limit.
+
+1. `src/engine/fullSize.ts` cuts the print out of the original once more, in one resample, at the resolution the camera delivered (`photo.geometry` says where it was).
+2. `src/engine/burst.ts` averages the extra frames of the shot into it. The camera keeps two preview frames taken with each photo when they are at least 70% of its size. Each is aligned on the flat print and left out when it does not line up, is blurred, or shows something else. While the app is idle, a burst is merged into one PNG (`photo.negative`) and its frames are deleted.
+3. `src/imaging/clarity.ts` smooths flat areas and sharpens edges; how much follows the measured noise.
+4. `src/engine/saveFile.ts` adds the censor, then the shine, a strip at a time, and `src/engine/png.ts` writes the file.
+
+The PNG carries the capture date, the print's real size as resolution, and Display P3 when the original has it. The location is not copied. JPEG is offered under Other formats for sharing; it is limited to 16.7 megapixels, which is what one canvas may hold in Safari.
+
+A print shown in fewer than 640 px is enlarged by the upscaler when Upscale is on. Its stored output is then the largest version and is what gets saved.
+
+RAW files are opened through the JPEG the camera stored inside them (`openRaw` in `src/photoFile.ts`). Some cameras only store a small one, and the app says so.
 
 ## Processing progress
 
@@ -190,7 +205,7 @@ Then, in the running app's console: `(await import('/bench/live.js')).run()`.
 
 Save shows a preview and a Censor before saving entry. Face detection runs locally in a worker; each circle follows the detected face size, with adjustable radius. Circles remain editable after saving. Add, move, remove, brush and erase are available with Blur, Pixelate and Mosaic.
 
-Censor edits apply to previews, JPEG/PNG, batch ZIP and reflection exports. Original downloads are explicitly unedited and uncensored. A changed crop moves the censor with the picture and blocks the viewer and edited exports until it is reviewed. Detection can miss faces; inspect the preview before exporting.
+Censor edits apply to previews, PNG and JPEG files and the ZIP. Original downloads are explicitly unedited and uncensored. A changed crop moves the censor with the picture and blocks the viewer and edited exports until it is reviewed. Detection can miss faces; inspect the preview before exporting.
 
 ### The censor rule
 
@@ -200,7 +215,7 @@ Nothing on screen or in an export reads a photo's pixels directly. `safeBase(pho
 - `signature`: the ink mask with every censored area cut out;
 - `shield`: the censored areas, over which no gloss or reflection is drawn.
 
-New viewers, previews and exports take a `SafeBase`; they must not use `photo.output` or `photo.plain`. The exceptions are the Crop and Censor editors, which need the uncensored picture to edit it, and the explicitly labelled Original download.
+`safeSave(photo)` hands the worker everything a saved file is made of; the censor always travels with the original and is drawn before anything else. New viewers, previews and exports take a `SafeBase` or `safeSave`; they must not use `photo.output` or `photo.plain`. The exceptions are the Crop and Censor editors, which need the uncensored picture to edit it, and the explicitly labelled Original download.
 
 ### When the crop changes
 

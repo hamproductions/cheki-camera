@@ -2,12 +2,12 @@ import { applyHomography, homography, Point, Quad } from "../imaging/geometry";
 import { GEOMETRY_GRID } from "../imaging/origin";
 import { GainGrid } from "../imaging/printEnhance";
 import { enhancePrint } from "../imaging/printFilters";
-import { downscale, RGBAImage, warpPatch, warpQuad } from "../imaging/raster";
+import { downscale, RGBAImage, warpPatch } from "../imaging/raster";
 import { skinMask } from "../imaging/skinMask";
 import type { FullSizeInput, MergeInput, Negative, Size } from "../types";
 import FaceDetector from "./faces";
 import { createPngWriter } from "./png";
-import { mergeBurst } from "./burst";
+import { cutFlat, mergeBurst } from "./burst";
 import { encodeJpegDataUrl, readArea, releaseImages } from "./codec";
 
 /** Skin smoothing holds the whole print in memory several times. */
@@ -83,8 +83,7 @@ async function cutFullSize({ original, burst, negative, geometry, size, enhance,
     const quad = corners.map(local) as Quad;
     const plane = homography([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }], quad);
     const flat = plane && nodes.every((point, i) => distance(local(point), applyHomography(plane, { x: i % GEOMETRY_GRID / LAST, y: Math.floor(i / GEOMETRY_GRID) / LAST })) < FLAT);
-    const print = flat ? warpQuad(area, quad, width, height) : warpPatch(area, width, height, (u, v) => local(at(u, v)));
-    if (!print) throw new Error("Couldn't crop with these corners.");
+    const print = flat ? await cutFlat(area, quad, width, height) : warpPatch(area, width, height, (u, v) => local(at(u, v)));
     if (flat && burst.length && !merged) {
       const started = performance.now(), used = await mergeBurst(print, corners, photo, burst);
       console.info(`[burst] averaged ${used + 1} of ${burst.length + 1} frames in ${Math.round(performance.now() - started)} ms`);

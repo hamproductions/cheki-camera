@@ -42,16 +42,16 @@ function scoped<T>(run: (keep: <M extends { delete(): void }>(mat: M) => M) => T
   }
 }
 
-/** Rows `from`…`to` of the print, sampled from a frame. Pixels the frame doesn't cover have alpha 0. */
-function warpRows(cv: Cv, { data, width, height }: RGBAImage, toFrame: Matrix, columns: number, from: number, to: number): Uint8Array {
+/** Rows `from`…`to` of the print, sampled from a frame. Pixels the frame doesn't cover have alpha 0, or repeat its edge. */
+function warpRows(cv: Cv, { data, width, height }: RGBAImage, toFrame: Matrix, columns: number, from: number, to: number, repeat = false): Uint8Array {
   const corners = [{ x: 0, y: from }, { x: columns, y: from }, { x: columns, y: to }, { x: 0, y: to }].map((p) => applyHomography(toFrame, p));
-  const top = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.y))) - 4), bottom = Math.min(height, Math.ceil(Math.max(...corners.map((p) => p.y))) + 4);
-  if (bottom - top < 2) return new Uint8Array(columns * (to - from) * 4);
+  const ys = corners.map((p) => p.y);
+  const top = Math.max(0, Math.min(height - 2, Math.floor(Math.min(...ys)) - 4)), bottom = Math.max(top + 2, Math.min(height, Math.ceil(Math.max(...ys)) + 4));
   return scoped((keep) => {
     const source = keep(new cv.Mat(bottom - top, width, cv.CV_8UC4)), out = keep(new cv.Mat());
     source.data.set(data.subarray(top * width * 4, bottom * width * 4));
     const matrix = keep(cv.matFromArray(3, 3, cv.CV_64F, multiply(shift(-0.5, -top - 0.5), multiply(toFrame, shift(0.5, from + 0.5)))));
-    cv.warpPerspective(source, out, matrix, new cv.Size(columns, to - from), cv.INTER_CUBIC | cv.WARP_INVERSE_MAP, cv.BORDER_CONSTANT, new cv.Scalar(0, 0, 0, 0));
+    cv.warpPerspective(source, out, matrix, new cv.Size(columns, to - from), cv.INTER_CUBIC | cv.WARP_INVERSE_MAP, repeat ? cv.BORDER_REPLICATE : cv.BORDER_CONSTANT, new cv.Scalar(0, 0, 0, 0));
     return out.data.slice() as Uint8Array;
   });
 }
@@ -204,6 +204,16 @@ async function alignTo(cv: Cv, print: RGBAImage, small: RGBAImage, still: Cv, bl
   if (own < sharp * SHARP.least) return refused("it is blurred");
   const settled = warpRows(cv, image, multiply(toFrame, up), small.width, 0, small.height);
   return { image, toFrame, tone: toneOf(small.data, settled, small.width, small.height), weight: own };
+}
+
+/** Cuts a flat print out of a picture of any size, a strip at a time. */
+export async function cutFlat(area: RGBAImage, quad: Quad, width: number, height: number): Promise<RGBAImage> {
+  const cv: Cv = await loadOpenCv(), toFrame = homography(corners(width, height), quad);
+  if (!toFrame) throw new Error("Couldn't crop with these corners.");
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let from = 0; from < height; from += ROWS) data.set(warpRows(cv, area, toFrame, width, from, Math.min(height, from + ROWS), true), from * width * 4);
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  return { width, height, data };
 }
 
 /** Averages the frames into `print`, whose pixels came from `quad` of the photo. Returns how many frames took part. */

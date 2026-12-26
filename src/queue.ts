@@ -134,7 +134,7 @@ async function processOne({ id, original, settings, formatChosen, analyses }: Ph
     timings = { ...result.timings, save: performance.now() - saving };
     report({ stage: "save", fraction: 1 });
     console.info("[timing]", JSON.stringify(timings, (_, value) => typeof value === "number" ? Math.round(value) : value));
-    if (!background) void findInk(id);
+    if (!background && !nextPending()) void findInk(id);
   } catch (error) {
     console.warn("Could not save the processed photo", error);
     await store.fail(id, "Couldn't save to this device. Free some storage, then retry.");
@@ -148,12 +148,15 @@ const CLEAR_INK = 0.05;
 const MIN_PLAIN_INK = 0.008;
 let inking = false;
 
+/** Signatures wait until every print of a stack is done, then follow one after the other. */
 async function inkBacklog() {
-  const photo = !inking && store.all().find(needsInk);
-  if (!photo) return;
+  if (inking) return;
   inking = true;
   try {
-    await findInk(photo.id);
+    for (let photo = store.all().find(needsInk); photo && mayUpscale(); photo = store.all().find(needsInk)) {
+      await findInk(photo.id);
+      if (needsInk(store.get(photo.id))) break;
+    }
   } finally {
     inking = false;
   }

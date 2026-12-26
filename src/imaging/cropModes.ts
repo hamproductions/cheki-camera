@@ -1,6 +1,7 @@
 import { Quad, quadAspect, quadSides } from "./geometry";
 import { PrintKind } from "./profiles";
 import { RGBAImage, warpQuad } from "./raster";
+import { SCREEN_SIDE } from "./scan";
 
 export type CropMode = "cheki" | "bromide" | "L" | "2L" | "free";
 export type CropOptions = { mode?: CropMode; chekiType?: Exclude<PrintKind, "unknown"> | "auto"; photoOnly?: boolean; oriented?: boolean; beauty?: boolean; upscale?: boolean; enhance?: boolean; upright?: boolean };
@@ -12,7 +13,7 @@ export function photoOutputSize(source: RGBAImage, quad: Quad, mode: CropMode) {
   const ratio = mode === "L" ? 127 / 89 : mode === "2L" ? 178 / 127 : Math.max(aspect, 1 / aspect);
   const width = aspect >= 1 ? long : long / ratio;
   const height = aspect >= 1 ? long / ratio : long;
-  const scale = Math.min(1, 2400 / Math.max(width, height));
+  const scale = Math.min(1, SCREEN_SIDE / Math.max(width, height));
   return { w: Math.max(2, Math.round(width * scale)), h: Math.max(2, Math.round(height * scale)) };
 }
 

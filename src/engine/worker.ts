@@ -41,9 +41,10 @@ async function warmExtras(mode?: Format) {
 async function warm(id: number, mode?: Format) {
   startTrace((progress) => send({ id, progress }));
   try {
-    await loadOpenCv();
-    if (!LIVE_WORKER) await loadSession(mode === "bromide" ? "bromide" : "pose");
-    else if (mode === "bromide") await warmBromide();
+    if (!LIVE_WORKER) {
+      await loadOpenCv();
+      await loadSession(mode === "bromide" ? "bromide" : "pose");
+    } else if (mode === "bromide") await warmBromide();
     else await withLiveBackend(warmPose);
   } finally {
     endTrace();

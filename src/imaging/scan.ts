@@ -16,6 +16,8 @@ export type ScanResult = {
 type Frame = { width: number; height: number };
 
 export const MAX_OUTPUT_SIDE = 2400;
+/** The stored crop is what the screen shows. The saved file is rendered again from the original at full size. */
+export const SCREEN_SIDE = 1800;
 /** How far a measured shape may be from a film size and still be called that size. */
 const PROFILE_TOLERANCE = 0.08;
 
@@ -49,7 +51,7 @@ export function outputSize(quad: Quad, preferredKind?: PrintKind, frame?: Frame,
   }
   const w = aspect >= 1 ? long : long / ratio;
   const h = aspect >= 1 ? long / ratio : long;
-  const k = Math.min(1, MAX_OUTPUT_SIDE / Math.max(w, h));
+  const k = Math.min(1, SCREEN_SIDE / Math.max(w, h));
   return { w: Math.max(2, Math.round(w * k)), h: Math.max(2, Math.round(h * k)), kind };
 }
 

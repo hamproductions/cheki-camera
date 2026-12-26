@@ -1,4 +1,5 @@
 import { loadOpenCv } from "../imaging/openCvScan";
+import type { Quad } from "../imaging/geometry";
 import type { RGBAImage } from "../imaging/raster";
 import { liveBackend, LiveBackend, withLiveBackend } from "../engine/runtime";
 import type { Format, LiveResult } from "../types";
@@ -11,24 +12,40 @@ const TRACKING = new URLSearchParams(self.name).get("track") !== "0";
 
 export type LiveDiagnostics = LiveResult & Sighting & { backend: LiveBackend };
 
-let lock: Promise<ReturnType<typeof createTargetLock>> | undefined;
 let finishedAt = 0;
 const finder = createCardFinder();
 
-const createLock = async () => createTargetLock(createTracker(await loadOpenCv()), (source) => withLiveBackend(() => finder.find(source)), TRACKING);
+/** Follows the print between detections once OpenCV is there. It is asked for after the first outline, so that one doesn't wait. */
+function createFollower() {
+  let tracker: ReturnType<typeof createTracker> | null = null;
+  let asked = false;
+  return {
+    load: () => {
+      if (asked) return;
+      asked = true;
+      setTimeout(() => loadOpenCv().then((cv) => { tracker = createTracker(cv); }, (error) => {
+        asked = false;
+        console.warn("Tracking unavailable", error);
+      }));
+    },
+    reset: () => tracker?.reset(),
+    seed: (source: RGBAImage, quad: Quad) => tracker?.seed(source, quad),
+    track: (source: RGBAImage) => tracker?.track(source) ?? null
+  };
+}
+
+const follower = createFollower();
+const target = createTargetLock(follower, (source) => withLiveBackend(() => finder.find(source)), TRACKING);
 
 export async function detectLiveFrame(source: RGBAImage, mode?: Format): Promise<LiveDiagnostics> {
   const started = performance.now();
-  const target = await (lock ??= createLock().catch((error) => {
-    lock = undefined;
-    throw error;
-  }));
   const switched = mode !== finder.mode();
   if (switched || started - finishedAt > STALE_MS) {
     target.reset();
     finder.reset(mode);
   }
   const sighting = await target.see(source);
+  follower.load();
   finishedAt = performance.now();
   return { ...sighting, format: finder.format(), imageSize: { width: source.width, height: source.height }, ms: finishedAt - started, backend: liveBackend };
 }
