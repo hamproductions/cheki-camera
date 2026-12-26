@@ -102,7 +102,7 @@ ONNX Runtime files are copied from `node_modules/onnxruntime-web` at build time.
 
 ## Data
 
-Photos live in IndexedDB (`cheki-camera`): original, extra frames of the shot or the picture merged from them, plain crop, finished output (both at most 1800 px, for the screen), settings, signature mask and editable censor regions. A change appears in the app only after it has been written. Browsers can still evict site storage, so export anything you want to keep.
+Photos live in IndexedDB (`cheki-camera`): original, extra frames of the shot or the picture merged from them, plain crop, finished output (both for the screen, 1800 px long when cut from a photo), settings, signature mask and editable censor regions. A change appears in the app only after it has been written. Browsers can still evict site storage, so export anything you want to keep.
 
 ## Saved files
 
