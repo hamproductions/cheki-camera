@@ -3,6 +3,7 @@ import { OUTPUT_QUALITY } from "../imaging/finishPrint";
 import type { Quad } from "../imaging/geometry";
 import { turnRect } from "../imaging/innerModel";
 import { sampleOrigin } from "../imaging/origin";
+import { turnGain } from "../imaging/printEnhance";
 import { RGBAImage, rotateQuarterTurns } from "../imaging/raster";
 import { AutoCropper, PhotoDetection } from "../imaging/autoCropper";
 import { UPSCALE_MAX_SIDE } from "../imaging/upscale";
@@ -45,7 +46,7 @@ async function crop(uri: string, settings: Settings, analysis: Analysis) {
   const variants = await AutoCropper.cropVariants(uri, quad, { ...options, enhance });
   if (!variants) throw new Error("Couldn't crop with these corners. Adjust them and try again.");
   if (options.photoOnly && !variants.photoWindow) throw new Error("Couldn't find the photo edge inside this print. Turn off Photo only to keep the whole print.");
-  return { plain: variants.plain, output: variants.enhanced, photoWindow: variants.photoWindow, frame: variants.frame, cropReview: reachesOutside(quad, analysis.imageSize) };
+  return { plain: variants.plain, output: variants.enhanced, photoWindow: variants.photoWindow, frame: variants.frame, gain: variants.gain, cropReview: reachesOutside(quad, analysis.imageSize) };
 }
 
 const hasChekiFrame = async (uri: string, settings: Settings, analysis: Analysis) =>
@@ -77,7 +78,7 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
     }
     const defer = applied.upscale && !background && !await hasF16Gpu().catch(() => false);
     const cropped = await crop(uri, defer ? { ...applied, upscale: false } : applied, analysis);
-    if (!cropped) return { format: applied.format, analyses: found, plain: null, output: null, thumb: null, photoWindow: null, frame: null, geometry: null, cropReview: false, skipped: takeSkipped(), timings: endTrace() };
+    if (!cropped) return { format: applied.format, analyses: found, plain: null, output: null, thumb: null, photoWindow: null, frame: null, gain: null, size: null, geometry: null, cropReview: false, skipped: takeSkipped(), timings: endTrace() };
     const encoded = await timed("encode", async () => {
       const rotated = (key: string) => rotateQuarterTurns(heldImage(key), applied.turns);
       const output = rotated(cropped.output);
@@ -87,12 +88,12 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
         cropped.plain === cropped.output ? encodedOutput : toJpeg(rotated(cropped.plain), OUTPUT_QUALITY / 100),
         toThumbnail(output)
       ]);
-      return { plain, output: outputBlob, thumb, geometry: sampleOrigin(output) };
+      return { plain, output: outputBlob, thumb, size: { width: output.width, height: output.height }, geometry: sampleOrigin(output) };
     });
     const photoWindow = cropped.photoWindow && turnRect(cropped.photoWindow, applied.turns);
     const { width, height } = heldImage(cropped.output);
     const upscaleDue = defer && Math.max(width, height) <= UPSCALE_MAX_SIDE;
-    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, cropReview: cropped.cropReview, skipped: takeSkipped(), timings: endTrace(), upscaleDue };
+    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, gain: cropped.gain && turnGain(cropped.gain, applied.turns), cropReview: cropped.cropReview, skipped: takeSkipped(), timings: endTrace(), upscaleDue };
   } finally {
     endTrace();
     releaseImages();

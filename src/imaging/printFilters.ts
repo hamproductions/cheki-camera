@@ -1,5 +1,5 @@
-import { blendDetail, calmColour, CLARITY, clarityFor, edgeStrength, noiseLevel } from "./clarity";
-import { rollOff } from "./highlights";
+import { blendDetail, calmColour, CLARITY, Clarity, clarityFor, edgeStrength, noiseLevel } from "./clarity";
+import { rollOff, shoulderScale } from "./highlights";
 import { loadOpenCv } from "./openCvScan";
 import { GainGrid } from "./printEnhance";
 import { RGBAImage } from "./raster";
@@ -34,87 +34,125 @@ type Cv = {
   addWeighted(a: Mat, alpha: number, b: Mat, beta: number, gamma: number, dst: Mat): void;
 };
 
-export async function enhancePrint(print: RGBAImage, frameGain: () => GainGrid | null, skin: SkinMask | null = null, upscaled = false): Promise<RGBAImage> {
+const STRIP = 512;
+/** Further than any filter below reaches, and even so that half-size colour lines up between strips. */
+const OVERLAP = 32;
+
+const DITHER = (() => {
+  let state = 1;
+  return Float32Array.from({ length: 1 << 14 }, () => (state = (state * 48271) % 2147483647) / 2147483647 - 0.5);
+})();
+
+type Strip = { from: number; to: number; top: number; bottom: number };
+
+/**
+ * Multiplies a strip by the gain field and rolls off highlights, rounding once. Brightening spreads 8-bit steps
+ * apart, which shows as bands in dark backgrounds, so it is dithered by as much as it brightens.
+ */
+function applyGain(rgb: Uint8Array, out: Uint8ClampedArray, width: number, height: number, { from, to, top }: Strip, grid: GainGrid) {
+  const columns = Float32Array.from({ length: width }, (_, x) => Math.max(0, Math.min(grid.cols - 1, (x + 0.5) * grid.cols / width - 0.5)));
+  const line = new Float32Array(grid.cols * 3), gain = [1, 1, 1], lit = [0, 0, 0];
+  for (let y = from; y < to; y++) {
+    const gy = Math.max(0, Math.min(grid.rows - 1, (y + 0.5) * grid.rows / height - 0.5)), y0 = Math.floor(gy), y1 = Math.min(grid.rows - 1, y0 + 1), fy = gy - y0;
+    for (let i = 0; i < line.length; i++) line[i] = grid.data[y0 * line.length + i] * (1 - fy) + grid.data[y1 * line.length + i] * fy;
+    for (let x = 0, i = (y - top) * width * 3, o = y * width * 4; x < width; x++, i += 3, o += 4) {
+      const x0 = Math.floor(columns[x]), x1 = Math.min(grid.cols - 1, x0 + 1), fx = columns[x] - x0;
+      for (let c = 0; c < 3; c++) {
+        gain[c] = line[x0 * 3 + c] * (1 - fx) + line[x1 * 3 + c] * fx;
+        lit[c] = rgb[i + c] * gain[c];
+      }
+      const scale = shoulderScale(Math.max(lit[0], lit[1], lit[2]));
+      const noise = DITHER[(x * 31 + y * 7919 + ((x * y) >> 3)) & (DITHER.length - 1)];
+      for (let c = 0; c < 3; c++) out[o + c] = lit[c] * scale + noise * Math.max(0, gain[c] - 1);
+      out[o + 3] = 255;
+    }
+  }
+}
+
+export async function enhancePrint(print: RGBAImage, gain: GainGrid | null, skin: SkinMask | null = null, upscaled = false): Promise<RGBAImage> {
   const cv = await loadOpenCv() as Cv;
   const { width, height } = print;
+  const settings = clarityFor(upscaled, timedSync("denoise", () => noiseLevel(print.data, width, height)), Math.max(width, height));
+  const out = new Uint8ClampedArray(width * height * 4);
+  const rows = skin ? height : STRIP;
+  for (let from = 0; from < height; from += rows) {
+    const to = Math.min(height, from + rows);
+    enhanceStrip(cv, print, { from, to, top: Math.max(0, from - OVERLAP), bottom: Math.min(height, to + OVERLAP) }, settings, gain, skin, out);
+  }
+  return { width, height, data: out };
+}
+
+function enhanceStrip(cv: Cv, print: RGBAImage, strip: Strip, settings: Clarity, gain: GainGrid | null, skin: SkinMask | null, out: Uint8ClampedArray) {
+  const { from, to, top, bottom } = strip;
+  const { width } = print, height = bottom - top;
   const mats: Mat[] = [];
   const mat = (m: Mat = new cv.Mat()) => { mats.push(m); return m; };
-  const upsample = (grid: { cols: number; rows: number; data: Float32Array }) => {
-    const field = mat();
-    cv.resize(mat(cv.matFromArray(grid.rows, grid.cols, cv.CV_32FC3, grid.data)), field, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
-    return field;
-  };
-  const toFloat = (src: Mat, scale = 1) => {
-    const out = mat();
-    src.convertTo(out, cv.CV_32F, scale);
-    return out;
+  const toFloat = (src: Mat) => {
+    const result = mat();
+    src.convertTo(result, cv.CV_32F, 1);
+    return result;
   };
   const blur = (src: Mat, sigma: number) => {
-    const out = mat();
-    cv.GaussianBlur(src, out, new cv.Size(0, 0), sigma, sigma, cv.BORDER_DEFAULT);
-    return out;
+    const result = mat();
+    cv.GaussianBlur(src, result, new cv.Size(0, 0), sigma, sigma, cv.BORDER_DEFAULT);
+    return result;
+  };
+  const smoothed = (src: Mat, { diameter, space }: { diameter: number; space: number }, sigma: number) => {
+    if (!sigma) return src;
+    const result = mat();
+    cv.bilateralFilter(src, result, diameter, sigma, space, cv.BORDER_DEFAULT);
+    return result;
   };
   /** Smooths colour at half size, which is all the resolution a JPEG keeps for it. */
-  const calmedColour = (image: Mat, edges: Mat, sigma: number) => {
-    const ycc = mat(), half = mat(), smoothed = mat(), full = mat(), out = mat();
-    const { diameter, space } = CLARITY.colourFilter;
+  const calmedColour = (image: Mat, edges: Mat) => {
+    const ycc = mat(), half = mat(), full = mat(), result = mat();
     cv.cvtColor(image, ycc, cv.COLOR_RGB2YCrCb);
     cv.resize(ycc, half, new cv.Size(Math.ceil(width / 2), Math.ceil(height / 2)), 0, 0, cv.INTER_AREA);
-    cv.bilateralFilter(half, smoothed, diameter, sigma, space, cv.BORDER_DEFAULT);
-    cv.resize(smoothed, full, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
-    const calm = mat(cv.matFromArray(height, width, cv.CV_8UC3, calmColour(ycc.data, full.data, edges.data32F)));
-    cv.cvtColor(calm, out, cv.COLOR_YCrCb2RGB);
-    return out;
+    cv.resize(smoothed(half, CLARITY.colourFilter, settings.colour), full, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
+    cv.cvtColor(mat(cv.matFromArray(height, width, cv.CV_8UC3, calmColour(ycc.data, full.data, edges.data32F, settings))), result, cv.COLOR_YCrCb2RGB);
+    return result;
   };
-  const smoothSkin = (base: Mat, sharpened: Mat, mask: SkinMask) => {
-    const smooth = mat(), blurred = mat(), detail = mat(), soft = mat(), diff = mat(), weighted = mat(), blended = mat(), output = mat();
-    const baseF = toFloat(base), sharpF = toFloat(sharpened);
+  const smoothSkin = (base: Mat, mask: SkinMask) => {
+    const smooth = mat(), detail = mat(), soft = mat(), diff = mat(), weighted = mat(), blended = mat(), output = mat(), field = mat(), small = mat();
+    const baseF = toFloat(base);
     const k = Math.min(1, BEAUTY.workSide / Math.max(width, height));
-    const small = mat(), smoothed = mat();
     cv.resize(base, small, new cv.Size(Math.round(width * k), Math.round(height * k)), 0, 0, cv.INTER_AREA);
-    cv.bilateralFilter(small, smoothed, BEAUTY.diameter, BEAUTY.sigmaColor, BEAUTY.sigmaSpace, cv.BORDER_DEFAULT);
-    cv.resize(smoothed, smooth, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
-    cv.GaussianBlur(baseF, blurred, new cv.Size(0, 0), 1, 1, cv.BORDER_DEFAULT);
-    cv.subtract(baseF, blurred, detail);
+    cv.resize(smoothed(small, { diameter: BEAUTY.diameter, space: BEAUTY.sigmaSpace }, BEAUTY.sigmaColor), smooth, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
+    cv.subtract(baseF, blur(baseF, 1), detail);
     cv.addWeighted(toFloat(smooth), BEAUTY.glow, detail, BEAUTY.texture * BEAUTY.glow, 0, soft);
-    cv.subtract(soft, sharpF, diff);
-    cv.multiply(upsample(mask), diff, weighted, 1);
-    cv.add(sharpF, weighted, blended);
+    cv.subtract(soft, baseF, diff);
+    cv.resize(mat(cv.matFromArray(mask.rows, mask.cols, cv.CV_32FC3, mask.data)), field, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
+    cv.multiply(field, diff, weighted, 1);
+    cv.add(baseF, weighted, blended);
     rollOff(blended.data32F);
     blended.convertTo(output, cv.CV_8U);
     return output;
   };
+  const toRgb = (pixels: Uint8ClampedArray) => {
+    const result = mat();
+    cv.cvtColor(mat(cv.matFromImageData(new ImageData(new Uint8ClampedArray(pixels), width, height))), result, cv.COLOR_RGBA2RGB);
+    return result;
+  };
+  const toRgba = (rgb: Mat) => {
+    const result = mat();
+    cv.cvtColor(rgb, result, cv.COLOR_RGB2RGBA);
+    return result.data;
+  };
   try {
-    const rgba = mat(cv.matFromImageData(new ImageData(new Uint8ClampedArray(print.data), width, height)));
-    const rgb = mat(), detail = mat(), flat = mat(), output = mat();
-    cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
-    const gain = timedSync("balance", frameGain);
-    const lift = gain ? gain.data.reduce((sum, value) => sum + value, 0) / gain.data.length : 1;
-    const settings = clarityFor(upscaled ? CLARITY.upscaled : CLARITY.captured, noiseLevel(rgb.data, width, height), lift, Math.max(width, height));
-    timedSync("denoise", () => {
-      const { detailFilter, flatFilter } = CLARITY;
-      cv.bilateralFilter(rgb, detail, detailFilter.diameter, settings.detail, detailFilter.space, cv.BORDER_DEFAULT);
-      cv.bilateralFilter(rgb, flat, flatFilter.diameter, settings.flat, flatFilter.space, cv.BORDER_DEFAULT);
-    });
+    const rgb = toRgb(print.data.subarray(top * width * 4, bottom * width * 4));
+    const [detail, flat] = timedSync("denoise", () => [smoothed(rgb, CLARITY.detailFilter, settings.detail), smoothed(rgb, CLARITY.flatFilter, settings.flat)]);
     const { blended, edges } = timedSync("sharpen", () => {
       const blurred = blur(detail, settings.radius), soft = blur(flat, CLARITY.edgeSoftness.before);
-      const raw = mat(cv.matFromArray(height, width, cv.CV_32FC1, edgeStrength(soft.data, width, height)));
-      const edges = blur(raw, CLARITY.edgeSoftness.after);
-      const pixels = blendDetail({ flat: flat.data, detail: detail.data, blurred: blurred.data, edges: edges.data32F }, width, height, settings);
+      const edges = blur(mat(cv.matFromArray(height, width, cv.CV_32FC1, edgeStrength(soft.data, width, height))), CLARITY.edgeSoftness.after);
+      const pixels = blendDetail({ source: rgb.data, flat: flat.data, detail: detail.data, blurred: blurred.data, edges: edges.data32F }, width, height, settings);
       return { blended: mat(cv.matFromArray(height, width, cv.CV_8UC3, pixels)), edges };
     });
-    const cleaned = timedSync("denoise", () => calmedColour(blended, edges, settings.colour));
-    let balanced = cleaned;
+    const cleaned = timedSync("denoise", () => calmedColour(blended, edges));
     timedSync("balance", () => {
-      if (!gain) return;
-      const scaled = mat();
-      balanced = mat();
-      cv.multiply(toFloat(cleaned), upsample(gain), scaled, 1);
-      rollOff(scaled.data32F);
-      scaled.convertTo(balanced, cv.CV_8U);
+      if (gain) applyGain(cleaned.data, out, width, print.height, strip, gain);
+      else out.set(toRgba(cleaned).subarray((from - top) * width * 4, (to - top) * width * 4), from * width * 4);
     });
-    cv.cvtColor(skin ? timedSync("beauty", () => smoothSkin(balanced, balanced, skin)) : balanced, output, cv.COLOR_RGB2RGBA);
-    return { width, height, data: new Uint8ClampedArray(output.data) };
+    if (skin) timedSync("beauty", () => out.set(toRgba(smoothSkin(toRgb(out), skin))));
   } finally {
     mats.forEach((m) => m.delete());
   }

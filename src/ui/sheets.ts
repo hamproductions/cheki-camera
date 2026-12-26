@@ -1,5 +1,5 @@
-import { exportPhoto, exportPreview, exportZip, shine } from "../exporting";
-import { mayShowOriginal } from "../safeBase";
+import { endPreview, exportPhoto, exportPreview, exportZip, shine } from "../exporting";
+import { mayShowOriginal, safeImage } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, censorOf, Photo, photoState } from "../types";
 import { $, urlFor } from "./dom";
@@ -82,11 +82,17 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     }
     $<HTMLButtonElement>("save-censor").disabled = !ready;
     $("save-censor").textContent = censor ? "Edit censor" : "Censor before saving";
-    if (ready && !needsReview) exportPreview(photo).then((blob) => {
-      if (own !== generation) return;
+    const show = (blob: Blob | null) => {
+      if (own !== generation || !blob) return;
       releasePreview();
       preview.src = previewUrl = URL.createObjectURL(blob);
       preview.hidden = false;
+    };
+    let final = false;
+    if (ready && !needsReview) safeImage(photo).then((blob) => { if (!final) show(blob); });
+    if (ready && !needsReview) exportPreview(photo).then((blob) => {
+      final = true;
+      show(blob);
     }).catch((error) => {
       console.warn("Could not preview the export", error);
       if (own === generation) $("save-censor-state").textContent = "Preview failed. Reopen Censor before saving.";
@@ -95,7 +101,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     for (const kind of ["jpeg", "png"]) $<HTMLButtonElement>(`export-${kind}`).disabled = !ready || needsReview;
   };
 
-  const page: Page = { sheet: sheet("save-sheet"), enter: () => { shown = ""; zoom.reset(); render(); }, resume: render, exit: releasePreview };
+  const page: Page = { sheet: sheet("save-sheet"), enter: () => { shown = ""; zoom.reset(); render(); }, resume: render, exit: () => { generation++; releasePreview(); endPreview(); } };
   const formats: Page = { sheet: sheet("formats-sheet"), enter: render };
 
   $("save-censor").addEventListener("click", actions.censor);

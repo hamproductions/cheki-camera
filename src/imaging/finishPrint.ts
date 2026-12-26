@@ -1,8 +1,7 @@
 import { resizeCard } from "./chekiVision";
-import { FrameJudgement } from "./frameDecision";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { sameFrame } from "./origin";
-import { frameGainGrid } from "./printEnhance";
+import { GainGrid } from "./printEnhance";
 import { enhancePrint } from "./printFilters";
 import { RGBAImage } from "./raster";
 import { cropToInner, MAX_OUTPUT_SIDE } from "./scan";
@@ -13,7 +12,7 @@ import { rethrowModelError, skipStep } from "../engine/errors";
 
 export const OUTPUT_QUALITY = 95;
 
-export type FinishOptions = { photoOnly?: boolean; enhance?: boolean; beauty?: boolean; upscale?: boolean; findFaces?: (print: RGBAImage) => Promise<Rect[]>; frame?: FrameJudgement | null };
+export type FinishOptions = { photoOnly?: boolean; enhance?: boolean; beauty?: boolean; upscale?: boolean; findFaces?: (print: RGBAImage) => Promise<Rect[]>; gain?: GainGrid | null };
 
 async function upscaled(print: RGBAImage, inner: InnerPhoto | null) {
   const large = await upscaleImage(print);
@@ -25,7 +24,6 @@ async function upscaled(print: RGBAImage, inner: InnerPhoto | null) {
   return { print: out, inner: inner && scaleInner(inner, k, k) };
 }
 
-
 export async function finishPrint(source: RGBAImage, sourceInner: InnerPhoto | null, opts: FinishOptions = {}): Promise<RGBAImage> {
   if (opts.enhance === false) return opts.photoOnly ? cropToInner(source, sourceInner) : source;
   const unscaled = { print: source, inner: sourceInner };
@@ -33,8 +31,6 @@ export async function finishPrint(source: RGBAImage, sourceInner: InnerPhoto | n
   const { findFaces } = opts;
   const faces = opts.beauty && findFaces ? await timed("beauty", () => findFaces(print)).catch((error) => { rethrowModelError(error); return []; }) : [];
   const skin = faces.length ? timedSync("beauty", () => skinMask(print, faces)) : null;
-  const { frame } = opts;
-  const white = frame?.kind === "coloured" ? null : inner?.rect ?? null;
-  const enhanced = sameFrame(print, await enhancePrint(print, () => frameGainGrid(print, white, frame?.isInk), skin, print !== source));
+  const enhanced = sameFrame(print, await enhancePrint(print, opts.gain ?? null, skin, print !== source));
   return opts.photoOnly ? cropToInner(enhanced, inner) : enhanced;
 }

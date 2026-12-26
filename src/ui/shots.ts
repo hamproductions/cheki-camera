@@ -59,7 +59,7 @@ async function encode(source: ImageBitmap, { x, y, width, height }: Rect) {
   canvas.width = width;
   canvas.height = height;
   canvas.getContext("2d")?.drawImage(source, x, y, width, height, 0, 0, width, height);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 1));
   canvas.width = canvas.height = 0;
   if (!blob) throw new Error("The picture couldn't be encoded.");
   return blob;

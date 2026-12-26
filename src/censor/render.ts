@@ -47,14 +47,19 @@ export const withEmoji = (context: CanvasRenderingContext2D, { style, emoji, mar
   if (style === "emoji" && emoji && marks?.length) drawMarks(context, emoji, marks, context.canvas.width, context.canvas.height);
 };
 
-export async function renderCensoredImage(imageUrl: string, edit: CensorEdit): Promise<Blob> {
-  const { mask, style, strength } = edit;
-  const [image, bitmap] = await Promise.all([loadImage(imageUrl), createImageBitmap(mask)]);
-  const output = createCanvas(image.naturalWidth, image.naturalHeight);
-  const { width, height } = output.canvas;
-  output.context.drawImage(image, 0, 0);
-  drawMasked(output.context, effectLayer(image, width, height, style, strength), bitmap, createCanvas(width, height));
-  withEmoji(output.context, edit);
+/** Covers the censored areas of a canvas that already holds the picture. */
+export async function censorCanvas({ canvas, context }: ReturnType<typeof createCanvas>, edit: CensorEdit) {
+  const { width, height } = canvas;
+  const bitmap = await createImageBitmap(edit.mask);
+  drawMasked(context, effectLayer(canvas, width, height, edit.style, edit.strength), bitmap, createCanvas(width, height));
+  withEmoji(context, edit);
   bitmap.close();
+}
+
+export async function renderCensoredImage(imageUrl: string, edit: CensorEdit): Promise<Blob> {
+  const image = await loadImage(imageUrl);
+  const output = createCanvas(image.naturalWidth, image.naturalHeight);
+  output.context.drawImage(image, 0, 0);
+  await censorCanvas(output, edit);
   return canvasBlob(output.canvas);
 }

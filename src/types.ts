@@ -1,5 +1,6 @@
 import type { CensorEdit } from "./censor/types";
 import type { FrameCall } from "./imaging/frameDecision";
+import type { GainGrid } from "./imaging/printEnhance";
 import type { ModelFault, OptionalStep } from "./engine/errors";
 import type { ChekiTypeSetting } from "./imaging/cropState";
 import type { Quad } from "./imaging/geometry";
@@ -58,6 +59,9 @@ export type Photo = {
     carried?: boolean;
   } | null;
   geometry?: number[];
+  /** Pixel size of `output`, and the white balance applied to it; both let the save render the crop again at full size. */
+  size?: Size | null;
+  gain?: GainGrid | null;
   signature: { key: string; blob: Blob } | null;
   inkChecked?: string;
   renderedKey: string;
@@ -72,7 +76,8 @@ export type StageProgress = { stage: Stage; fraction: number; download?: Downloa
 export type Timings = Partial<Record<Stage, number>>;
 
 export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis>; background?: boolean };
-export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings; upscaleDue?: boolean };
+export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; gain: GainGrid | null; size: Size | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings; upscaleDue?: boolean };
+export type FullSizeInput = { original: Blob; geometry: number[]; size: Size; gain: GainGrid | null; enhance: boolean; beauty: boolean; colorSpace: PredefinedColorSpace };
 export type LiveResult = { quad: Quad | null; prints?: Quad[]; format?: Format; imageSize: Size; ms: number };
 
 export type SignatureLayer = { blob: Blob; width: number; height: number; coverage: number };
@@ -80,6 +85,7 @@ export type SignatureLayer = { blob: Blob; width: number; height: number; covera
 export type EngineRequest =
   | { id: number; type: "signature"; image: Blob }
   | { id: number; type: "process"; input: ProcessInput }
+  | { id: number; type: "full"; input: FullSizeInput }
   | { id: number; type: "live"; frame: ImageBitmap; mode?: Format }
   | { id: number; type: "warm"; mode?: Format }
   | { id: number; type: "cancel" };
@@ -94,7 +100,7 @@ export const DEFAULT_SETTINGS: Settings = { format: "cheki", chekiType: "auto", 
 export const analysisKey = ({ format, chekiType }: Settings) => format === "cheki" ? `cheki:${chekiType}` : format;
 
 /** Bump when rendered pixels change: saved photos re-render in the background. Censor review follows the crop, not this. */
-const PIPELINE_VERSION = 8;
+const PIPELINE_VERSION = 9;
 
 export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2, pipeline: PIPELINE_VERSION });
 

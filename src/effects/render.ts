@@ -1,13 +1,11 @@
 import { urlFor } from "../ui/dom";
-import { canvasBlob, createCanvas, loadImage } from "./canvas";
+import { createCanvas, loadImage } from "./canvas";
 import { FoilPaint, glossPaints, inkPaints, satinPaints } from "./composition";
 import { FoilLight, REST_LIGHT } from "./light";
 import { bevel, FRESNEL_REST, hasFrame, RIM_ALPHA, STEP_SHADOW_ALPHA } from "./material";
 import { TEXTURE_SCALE } from "./patterns";
-import { FoilOptions, hasInkFoil } from "./preview";
-import { glossArea } from "./surface";
-
-export type FoilImageOptions = FoilOptions & { light?: FoilLight; type?: "image/png" | "image/jpeg"; quality?: number };
+import type { SafeFull } from "../safeBase";
+import { FoilSurface, glossArea } from "./surface";
 
 function apply(context: CanvasRenderingContext2D, paints: FoilPaint[], light: FoilLight, strength = 1) {
   const { width, height } = context.canvas;
@@ -56,17 +54,20 @@ function drawBevel(context: CanvasRenderingContext2D, box: Box, faces: ReturnTyp
   context.globalAlpha = 1;
 }
 
-export async function renderFoilImage(options: FoilImageOptions) {
-  const { base, light = REST_LIGHT, type = "image/png", quality = 0.94 } = options;
-  const [photo, signature] = await Promise.all([
-    loadImage(urlFor(base.image)),
-    hasInkFoil(options) ? loadImage(urlFor(base.signature!)) : null
-  ]);
-  const window = glossArea(options.surface);
-  const { canvas, context } = createCanvas(photo.naturalWidth, photo.naturalHeight);
+/** Draws the gloss and the ink reflection onto the picture. */
+export async function drawFoil({ canvas, context, signature }: SafeFull, surface: FoilSurface, light: FoilLight = REST_LIGHT) {
   const { width, height } = canvas;
-  context.drawImage(photo, 0, 0);
+  const mask = signature && await loadImage(urlFor(signature));
+  const ink = mask && createCanvas(width, height, context.getContextAttributes().colorSpace);
+  if (ink) {
+    ink.context.drawImage(canvas, 0, 0);
+    apply(ink.context, inkPaints(width / height), light);
+    ink.context.globalAlpha = 1;
+    ink.context.globalCompositeOperation = "destination-in";
+    ink.context.drawImage(mask, 0, 0, width, height);
+  }
 
+  const window = glossArea(surface);
   if (window) {
     const left = Math.ceil(window.x * width), top = Math.ceil(window.y * height);
     const right = Math.floor((window.x + window.w) * width), bottom = Math.floor((window.y + window.h) * height);
@@ -89,15 +90,5 @@ export async function renderFoilImage(options: FoilImageOptions) {
     context.restore();
   }
 
-  if (signature) {
-    const ink = createCanvas(width, height);
-    ink.context.drawImage(photo, 0, 0);
-    apply(ink.context, inkPaints(width / height), light);
-    ink.context.globalAlpha = 1;
-    ink.context.globalCompositeOperation = "destination-in";
-    ink.context.drawImage(signature, 0, 0, width, height);
-    context.drawImage(ink.canvas, 0, 0);
-  }
-
-  return canvasBlob(canvas, type, quality);
+  if (ink) context.drawImage(ink.canvas, 0, 0);
 }

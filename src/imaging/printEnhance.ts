@@ -123,6 +123,33 @@ export function frameGainGrid(print: RGBAImage, photo: Rect | null, isInk?: InkA
   return { cols: GRID, rows: GRID, data: blendedGains(print, photo, smoothed(gainsAt)) };
 }
 
+/** The part of the field that covers `rect` of the print, for a crop that keeps only the photo window. */
+export function cropGain({ cols, rows, data }: GainGrid, rect: Rect): GainGrid {
+  const out = new Float32Array(data.length);
+  const place = (start: number, length: number, i: number, count: number) => Math.max(0, Math.min(count - 1, (start + (i + 0.5) / count * length) * count - 0.5));
+  for (let j = 0; j < rows; j++) {
+    const y = place(rect.y, rect.h, j, rows), y0 = Math.floor(y), y1 = Math.min(rows - 1, y0 + 1), fy = y - y0;
+    for (let i = 0; i < cols; i++) {
+      const x = place(rect.x, rect.w, i, cols), x0 = Math.floor(x), x1 = Math.min(cols - 1, x0 + 1), fx = x - x0;
+      const at = (col: number, row: number, c: number) => data[(row * cols + col) * 3 + c];
+      for (let c = 0; c < 3; c++) out[(j * cols + i) * 3 + c] = (at(x0, y0, c) * (1 - fx) + at(x1, y0, c) * fx) * (1 - fy) + (at(x0, y1, c) * (1 - fx) + at(x1, y1, c) * fx) * fy;
+    }
+  }
+  return { cols, rows, data: out };
+}
+
+export function turnGain({ cols, rows, data }: GainGrid, turns: number): GainGrid {
+  let turned: GainGrid = { cols, rows, data };
+  for (let n = 0; n < turns % 4; n++) {
+    const from = turned, out = new Float32Array(data.length);
+    for (let y = 0; y < from.rows; y++) {
+      for (let x = 0; x < from.cols; x++) for (let c = 0; c < 3; c++) out[(x * from.rows + from.rows - 1 - y) * 3 + c] = from.data[(y * from.cols + x) * 3 + c];
+    }
+    turned = { cols: from.rows, rows: from.cols, data: out };
+  }
+  return turned;
+}
+
 /** Samples on a coarse grid and interpolates, so the limits above leave no visible edges. */
 function smoothed(gainsAt: (x: number, y: number) => number[]) {
   const last = PEAK_GRID - 1;

@@ -17,13 +17,14 @@ import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { filmShape } from "./filmShape";
 import { modelInnerPhoto } from "./innerModel";
 import { FrameCall, judgeFrame } from "./frameDecision";
+import { cropGain, frameGainGrid, GainGrid } from "./printEnhance";
 import { cardTurns, photoTurns } from "./faceOrientation";
 import { warpCard } from "./chekiVision";
 import { sleeveQuad, trimEdges } from "./edgeTrim";
 import { classifyItemType, DetectedItemType } from "./itemType";
 import { decodeToRGBA, encodeJpegDataUrl } from "../engine/codec";
 import FaceDetector, { readFaces } from "../engine/faces";
-import { timed } from "../engine/progress";
+import { timed, timedSync } from "../engine/progress";
 import { rethrowModelError } from "../engine/errors";
 
 export type PrintAnalysis = {
@@ -60,7 +61,7 @@ async function uprightByFaces(image: RGBAImage) {
   return (await faceCount(flipped) ?? 0) > 0 ? flipped : image;
 }
 
-export type CropVariants = { plain: string; enhanced: string; photoWindow: Rect | null; frame: FrameCall | null };
+export type CropVariants = { plain: string; enhanced: string; photoWindow: Rect | null; frame: FrameCall | null; gain: GainGrid | null };
 type PreparedPrint = { print: RGBAImage; inner: InnerPhoto | null; photoOnly: boolean };
 export type PhotoDetection = { bromides?: BromideDetection[] };
 
@@ -217,10 +218,13 @@ export const AutoCropper = {
       const prepared = await timed("crop", () => preparePrint(uri, quad, opts));
       if (!prepared) return null;
       const frame = prepared.inner ? await timed("crop", () => judgeFrame(prepared.print, prepared.inner!.rect)) : null;
-      const finish = { ...finishOptions(opts, prepared.photoOnly), frame };
+      const { print, inner, photoOnly } = prepared;
+      const gain = inner && frame?.kind !== "coloured" ? timedSync("balance", () => frameGainGrid(print, inner.rect, frame?.isInk)) : null;
+      const finish = { ...finishOptions(opts, photoOnly), gain };
       const plain = encodePrint(await finishPrint(prepared.print, prepared.inner, { ...finish, enhance: false }));
       const enhanced = opts?.enhance === false ? plain : encodePrint(await finishPrint(prepared.print, prepared.inner, { ...finish, enhance: true }));
-      return { plain, enhanced, photoWindow: normalizedWindow(prepared), frame: frame && { kind: frame.kind, confidence: frame.confidence } };
+      const photoWindow = normalizedWindow(prepared);
+      return { plain, enhanced, photoWindow, gain: gain && photoOnly && photoWindow ? cropGain(gain, photoWindow) : gain, frame: frame && { kind: frame.kind, confidence: frame.confidence } };
     } catch (e) {
       rethrowModelError(e);
       console.warn("Quad crop failed", e);
