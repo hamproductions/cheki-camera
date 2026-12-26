@@ -1,5 +1,5 @@
 import { endPreview, exportPhoto, exportPreview, exportZip, shine } from "../exporting";
-import { mayShowOriginal, safeImage } from "../safeBase";
+import { mayShowOriginal } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, censorOf, Photo, photoState } from "../types";
 import { $, urlFor } from "./dom";
@@ -73,7 +73,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     $("save-censor-state").textContent = state === "corners" ? "No print found. Set the corners first."
       : state === "error" ? explain(photo.error)
         : !ready ? "Finish processing first." : needsReview ? "Review censor for this crop before saving." : censor ? "Censor on: faces and marked areas are hidden" : "Censor off";
-    for (const id of ["export-jpeg", "save-censor", "save-formats"]) $(id).hidden = stuck;
+    for (const id of ["export-png", "save-censor", "save-formats"]) $(id).hidden = stuck;
     $("save-corners").hidden = $("save-free").hidden = state !== "corners";
     $("save-original").hidden = !stuck;
     if (stuck && mayShowOriginal(photo)) {
@@ -82,18 +82,13 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     }
     $<HTMLButtonElement>("save-censor").disabled = !ready;
     $("save-censor").textContent = censor ? "Edit censor" : "Censor before saving";
-    const show = (blob: Blob | null) => {
-      if (own !== generation || !blob) return;
+    const show = (blob: Blob) => {
+      if (own !== generation) return;
       releasePreview();
       preview.src = previewUrl = URL.createObjectURL(blob);
       preview.hidden = false;
     };
-    let final = false;
-    if (ready && !needsReview) safeImage(photo).then((blob) => { if (!final) show(blob); });
-    if (ready && !needsReview) exportPreview(photo).then((blob) => {
-      final = true;
-      show(blob);
-    }).catch((error) => {
+    if (ready && !needsReview) exportPreview(photo).then(show).catch((error) => {
       console.warn("Could not preview the export", error);
       if (own === generation) $("save-censor-state").textContent = "Preview failed. Reopen Censor before saving.";
     });

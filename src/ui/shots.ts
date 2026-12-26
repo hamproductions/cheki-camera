@@ -2,15 +2,25 @@ import { videoToStill } from "../camera/mapping";
 import type { StillCamera } from "../camera/stills";
 import type { Quad } from "../imaging/geometry";
 import { addPhotos, queue } from "../queue";
-import type { Format, Size } from "../types";
+import { store } from "../store";
+import { engine } from "../engine/client";
+import type { BurstFrame, Format, Size } from "../types";
 import { errorText, notify } from "./dom";
 import { keepUnsaved } from "./unsaved";
 
 type Rect = Size & { x: number; y: number };
-export type Shot = { still: StillCamera | null; video: HTMLVideoElement; view: Rect; quads?: Quad[]; format?: Format; flash: boolean };
+/** `target` is where the outline last saw the print, in video pixels. */
+export type Shot = { still: StillCamera | null; video: HTMLVideoElement; view: Rect; target?: Quad | null; quads?: Quad[]; format?: Format; flash: boolean };
 
 const BACKUP_SIDE = 2048;
 const PREVIEW_SIDE = 240;
+/** Frames taken along with the photo. They are averaged into it when it is saved, which removes noise. */
+const EXTRA_FRAMES = 2;
+const EXTRA_WAIT_MS = 700;
+/** Frames much smaller than the photo would blur it. */
+const EXTRA_SIZE = 0.7;
+const TARGET_MARGIN = 0.12;
+const MAX_STORAGE = 0.5;
 
 type Capturing = { count: number; preview: string | null };
 let capturing: Capturing = { count: 0, preview: null };
@@ -54,18 +64,58 @@ function grab(video: HTMLVideoElement, limit: number) {
   return createImageBitmap(video, { resizeWidth: Math.round(video.videoWidth * scale), resizeHeight: Math.round(video.videoHeight * scale), resizeQuality: "high" });
 }
 
+type Extra = { bitmap: ImageBitmap; area: Rect };
+
+function around(video: HTMLVideoElement, view: Rect, target?: Quad | null): Rect {
+  if (!target) return view;
+  const xs = target.map((point) => point.x), ys = target.map((point) => point.y);
+  const margin = TARGET_MARGIN * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const x = Math.round(clamp(Math.min(...xs) - margin, video.videoWidth)), y = Math.round(clamp(Math.min(...ys) - margin, video.videoHeight));
+  return { x, y, width: Math.round(clamp(Math.max(...xs) + margin, video.videoWidth)) - x, height: Math.round(clamp(Math.max(...ys) + margin, video.videoHeight)) - y };
+}
+
+/** The next preview frames, cut to the print. It gives up quickly, so it never holds back the next shot. */
+async function extras(video: HTMLVideoElement, area: Rect) {
+  const found: Extra[] = [];
+  const deadline = performance.now() + EXTRA_WAIT_MS;
+  if (!("requestVideoFrameCallback" in video) || !area.width || !area.height) return found;
+  while (found.length < EXTRA_FRAMES) {
+    const left = deadline - performance.now();
+    const fresh = left > 0 && await Promise.race([new Promise<true>((resolve) => video.requestVideoFrameCallback(() => resolve(true))), new Promise<false>((resolve) => setTimeout(() => resolve(false), left))]);
+    if (!fresh) break;
+    const bitmap = await createImageBitmap(video, area.x, area.y, area.width, area.height).catch(() => null);
+    if (!bitmap) break;
+    found.push({ bitmap, area });
+  }
+  return found;
+}
+
+const roomLeft = async () => {
+  const { usage = 0, quota = 0 } = await navigator.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? {};
+  return !quota || usage / quota < MAX_STORAGE;
+};
+
+async function keepExtras(ids: string[], found: Extra[], map: (point: { x: number; y: number }) => { x: number; y: number }, kept: Rect) {
+  const burst: BurstFrame[] = [];
+  for (const { bitmap, area } of found) {
+    const from = map(area), to = map({ x: area.x + area.width, y: area.y + area.height });
+    burst.push({ blob: await engine.png(bitmap), area: [(from.x - kept.x) / kept.width, (from.y - kept.y) / kept.height, (to.x - from.x) / kept.width, (to.y - from.y) / kept.height] });
+  }
+  for (const id of ids) await store.update(id, { burst });
+}
+
 async function encode(source: ImageBitmap, { x, y, width, height }: Rect) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   canvas.getContext("2d")?.drawImage(source, x, y, width, height, 0, 0, width, height);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 1));
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   canvas.width = canvas.height = 0;
   if (!blob) throw new Error("The picture couldn't be encoded.");
   return blob;
 }
 
-async function save({ still, view, quads, format, flash }: Shot, preview: Size, frame: Promise<ImageBitmap>, onSize: (size: Size) => void) {
+async function save({ still, view, quads, format, flash }: Shot, preview: Size, frame: Promise<ImageBitmap>, more: Promise<Extra[]>, onSize: (size: Size) => void) {
   const started = performance.now();
   const processing = queue.busy();
   const photo = still && await still.take(flash).catch((error) => {
@@ -96,7 +146,12 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
   if (photo) onSize(source);
   else if (still) notify(`Full photo failed. Saved the preview frame instead: ${area.width}×${area.height}.`);
   backup.close();
-  keepUnsaved(await addPhotos([blob], format, mapped));
+  const ids: string[] = [];
+  keepUnsaved(await addPhotos([blob], format, mapped, ids));
+  const found = await more;
+  const useful = ids.length > 0 && found.length > 0 && Math.max(preview.width, preview.height) >= EXTRA_SIZE * Math.max(source.width, source.height) && await roomLeft();
+  if (useful) void keepExtras(ids, found, map, area).catch((error) => console.warn("Could not keep the extra frames", error));
+  else found.forEach(({ bitmap }) => bitmap.close());
 }
 
 export function createShots(onSize: (size: Size) => void) {
@@ -105,9 +160,10 @@ export function createShots(onSize: (size: Size) => void) {
     take: (shot: Shot) => {
       const preview = { width: shot.video.videoWidth, height: shot.video.videoHeight };
       const frame = grab(shot.video, shot.still ? BACKUP_SIDE : Infinity);
+      const more = frame.then(() => extras(shot.video, around(shot.video, shot.view, shot.target)), () => []).catch(() => []);
       setCapturing({ ...capturing, count: capturing.count + 1 });
       frame.then((bitmap) => { if (capturing.count) setCapturing({ ...capturing, preview: previewOf(bitmap, preview, shot.view) }); }).catch(() => {});
-      last = last.then(() => save(shot, preview, frame, onSize)).catch((error) => notify(`Couldn't capture that frame: ${errorText(error)}`)).finally(() => {
+      last = last.then(() => save(shot, preview, frame, more, onSize)).catch((error) => notify(`Couldn't capture that frame: ${errorText(error)}`)).finally(() => {
         const count = capturing.count - 1;
         setCapturing({ count, preview: count ? capturing.preview : null });
       });

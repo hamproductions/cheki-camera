@@ -1,17 +1,15 @@
 import { Zip, ZipPassThrough } from "fflate";
-import { canvasBlob } from "./effects/canvas";
-import { drawFoil } from "./effects/render";
+import { engine } from "./engine/client";
 import { surfaceOf } from "./effects/surface";
 import { PRINT_PROFILES } from "./imaging/profiles";
-import { takenAt, withDetails } from "./photoFile";
-import { releaseFull, safeFull } from "./safeBase";
+import { takenAt } from "./photoFile";
+import { safeSave } from "./safeBase";
 import { store } from "./store";
 import { analysisKey, censorNeedsReview, censorOf, Photo, photoState, signatureOf } from "./types";
 import { download, errorText, notify } from "./ui/dom";
 
 export type ExportKind = "jpeg" | "png" | "original";
 
-const JPEG_QUALITY = 0.97;
 const SHINE_KEY = "cheki-camera.shine";
 
 export const shine = {
@@ -35,46 +33,53 @@ function filmInches(photo: Photo) {
   return film ? Math.max(film.width, film.height) / 25.4 : null;
 }
 
-/** The saved file: rendered again from the original at full size, and encoded exactly once. */
-async function build(photo: Photo, kind: ExportKind): Promise<[Blob, string]> {
+/** The saved file: rendered again from the original at full size. The PNG has no lossy step on the way. */
+async function build(photo: Photo, kind: ExportKind, preview = false): Promise<[Blob, string]> {
   const name = baseName(photo);
   if (kind === "original") return [photo.original, `${name}-original.${extension(photo.original.type)}`];
   if (photoState(photo) !== "ready") throw new Error("Wait for this photo to finish processing.");
-  const full = await safeFull(photo);
-  if (!full) throw new Error("Crop this photo first.");
-  const { canvas } = full;
-  if (shine.get()) await drawFoil(full, surfaceOf(photo));
-  const inches = filmInches(photo), long = Math.max(canvas.width, canvas.height);
-  const encoded = await canvasBlob(canvas, kind === "png" ? "image/png" : "image/jpeg", JPEG_QUALITY);
-  canvas.width = canvas.height = 0;
-  if (kind === "png") return [encoded, `${name}.png`];
-  return [await withDetails(encoded, await takenAt(photo.original, photo.createdAt / 1000), inches && long / inches), `${name}.jpg`];
+  const safe = await safeSave(photo);
+  if (!safe || !photo.size) throw new Error("Crop this photo first.");
+  const taken = preview ? null : await takenAt(photo.original, photo.createdAt / 1000);
+  const blob = await engine.save({ ...safe, preview, type: `image/${kind}`, surface: shine.get() ? surfaceOf(photo) : null, signature: shine.get() ? safe.signature : null, taken, inches: filmInches(photo) });
+  return [blob, `${name}.${kind === "png" ? "png" : "jpg"}`];
 }
 
 type Prepared = { parts: unknown[]; file: ReturnType<typeof build> };
 let prepared: Prepared | null = null;
 
-/** The JPEG shown in the save sheet is the file that gets saved, so it is built once. */
-function jpegOf(photo: Photo) {
+/** The lossless file is started as soon as the save sheet opens, so that it is usually ready when Save is tapped. */
+function losslessOf(photo: Photo) {
   const parts = [photo.output, signatureOf(photo), censorOf(photo), shine.get()];
   if (!prepared || parts.some((part, i) => part !== prepared!.parts[i])) {
-    const own: Prepared = prepared = { parts, file: build(photo, "jpeg") };
+    const own: Prepared = prepared = { parts, file: build(photo, "png") };
     own.file.catch(() => { if (prepared === own) prepared = null; });
   }
   return prepared.file;
 }
 
-export const exportPreview = async (photo: Photo) => (await jpegOf(photo))[0];
+export async function exportPreview(photo: Photo) {
+  const [blob] = await build(photo, "jpeg", true);
+  losslessOf(photo).catch((error) => console.warn("Could not prepare the file", error));
+  return blob;
+}
 
 export function endPreview() {
   prepared = null;
-  releaseFull();
+  void engine.releaseSave();
 }
 
+const SLOW_MS = 400;
+
 export async function exportPhoto(photo: Photo, kind: ExportKind) {
+  const slow = setTimeout(() => notify("Saving…"), SLOW_MS);
   try {
-    download(...await (kind === "jpeg" ? jpegOf(photo) : build(photo, kind)));
+    const file = await (kind === "png" ? losslessOf(photo) : build(photo, kind));
+    clearTimeout(slow);
+    download(...file);
+    notify("Saved.");
   } catch (error) {
+    clearTimeout(slow);
     notify(`Export failed: ${errorText(error)}`);
   }
 }
@@ -88,7 +93,7 @@ async function zipPhotos(photos: Photo[], onProgress: (current: number) => void)
   });
   for (const [index, photo] of photos.entries()) {
     onProgress(index + 1);
-    const [blob, name] = await build(photo, "jpeg");
+    const [blob, name] = await build(photo, "png");
     const entry = new ZipPassThrough(name);
     zip.add(entry);
     entry.push(new Uint8Array(await blob.arrayBuffer()), true);
@@ -120,7 +125,7 @@ export async function exportZip(photos = store.all()) {
   } catch (error) {
     notify(`ZIP export failed: ${errorText(error)}`);
   } finally {
-    releaseFull();
+    void engine.releaseSave();
     zipping = false;
   }
 }

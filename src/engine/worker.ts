@@ -4,15 +4,17 @@ import { warmUpscale } from "../imaging/upscale";
 import { warmBromide, warmPose, warmType } from "../imaging/warm";
 import type { EngineRequest, EngineResponse, Format } from "../types";
 import { cancelBackground, CANCELLED, inBackground, requestBackground } from "./background";
+import { toPng } from "./codec";
 import { ModelError } from "./errors";
-import { renderFullSize } from "./fullSize";
+import { mergeNegative } from "./fullSize";
 import { hasF16Gpu } from "./gpu";
 import { detectLive, processPhoto } from "./pipeline";
 import { endTrace, startTrace } from "./progress";
 import { LIVE_WORKER, loadSession, withLiveBackend } from "./runtime";
+import { releaseSave, saveFile } from "./saveFile";
 import { findSignature } from "./signature";
 
-const send = (response: EngineResponse, transfer: Transferable[] = []) => self.postMessage(response, { transfer });
+const send = (response: EngineResponse) => self.postMessage(response);
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -55,7 +57,10 @@ function handle(request: Exclude<EngineRequest, { type: "cancel" }>) {
     return request.input.background ? inBackground(process) : process();
   }
   if (request.type === "live") return detectLive(request.frame, request.mode).finally(framed);
-  if (request.type === "full") return renderFullSize(request.input);
+  if (request.type === "save") return saveFile(request.input);
+  if (request.type === "release") return releaseSave();
+  if (request.type === "merge") return mergeNegative(request.input);
+  if (request.type === "png") return toPng(request.frame);
   if (request.type === "signature") return findSignature(request.image);
   return warm(request.id, request.mode);
 }
@@ -64,8 +69,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<EngineRequest>) =
   if (data.type === "cancel") return cancelBackground();
   if (data.type === "process" && data.input.background) requestBackground();
   try {
-    const result = await enqueue<unknown>(() => handle(data));
-    send({ id: data.id, result }, result instanceof ImageBitmap ? [result] : []);
+    send({ id: data.id, result: await enqueue<unknown>(() => handle(data)) });
     if (data.type === "warm") warmExtras(data.mode).catch((error) => console.warn("Engine warm-up failed", error));
   } catch (error) {
     if (!(error instanceof Error && error.message === CANCELLED)) console.warn("Engine request failed", error);

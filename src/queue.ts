@@ -2,9 +2,11 @@ import { carryCensor, sameGeometry } from "./censor/carry";
 import { CANCELLED } from "./engine/background";
 import { engine } from "./engine/client";
 import type { Quad } from "./imaging/geometry";
+import { openRaw } from "./photoFile";
 import { store } from "./store";
 import { DEFAULT_SETTINGS, Format, Photo, photoState, ProcessResult, renderKey, signatureKey, signatureOf, Stage, StageProgress, Timings } from "./types";
 import { failureMessage } from "./ui/modelCheck";
+import { notify } from "./ui/dom";
 import { nav } from "./ui/nav";
 
 export type Progress = StageProgress & { photoId: string; done: number; total: number; phase: string };
@@ -63,7 +65,7 @@ const UPSCALE_CHECK_MS = 3000;
 const EDITORS = ["crop-view", "enhance-view", "signature-view", "censor-view"];
 
 const cameraActive = () => !!document.querySelector<HTMLVideoElement>("#video")?.srcObject;
-const mayUpscale = () => !running && !document.hidden && !cameraActive() && !nextPending() && !EDITORS.includes(nav.screen());
+const mayUpscale = () => !running && !document.hidden && !cameraActive() && !nextPending() && !EDITORS.includes(nav.screen()) && !document.querySelector("dialog[open]");
 
 async function upscaleWhenIdle() {
   if (upscaling) {
@@ -72,13 +74,31 @@ async function upscaleWhenIdle() {
   }
   if (!mayUpscale()) return;
   const photo = store.all().find((candidate) => candidate.upscaleDue && photoState(candidate) === "ready");
-  if (!photo) return inkBacklog();
+  if (!photo) return await mergeOne() || inkBacklog();
   upscaling = true;
   try {
     await processOne(photo, () => {}, true);
   } finally {
     upscaling = false;
   }
+}
+
+/** Turns one burst into a single lossless picture. The frames are dropped either way, since they fill the storage. */
+async function mergeOne() {
+  const photo = store.all().find(({ burst, geometry }) => burst && geometry);
+  if (!photo?.burst || !photo.geometry) return false;
+  upscaling = true;
+  try {
+    const { id, original, burst, geometry } = photo;
+    const negative = await engine.merge({ original, burst, geometry }).catch((error) => {
+      console.warn("Could not merge the extra frames", error);
+      return null;
+    });
+    await store.update(id, (current) => current.burst === burst ? { burst: undefined, negative } : {});
+  } finally {
+    upscaling = false;
+  }
+  return true;
 }
 
 setInterval(upscaleWhenIdle, UPSCALE_CHECK_MS);
@@ -183,13 +203,16 @@ let added = 0;
 
 export type FailedShot = { original: Blob; format?: Format; quad: Quad | null; full: boolean };
 
-export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | null)[] = [null]) {
+export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | null)[] = [null], ids: string[] = []) {
   navigator.storage?.persist?.().catch(() => false);
   const failed: FailedShot[] = [];
-  for (const [original, quad] of blobs.flatMap((blob) => quads.map((quad) => [blob, quad] as const))) {
+  for (const [file, quad] of blobs.flatMap((blob) => quads.map((quad) => [blob, quad] as const))) {
+    const id = crypto.randomUUID();
+    let original = file;
     try {
+      original = await openRaw(file, () => notify("This RAW file only holds a small picture. For full quality, import the camera's JPEG."));
       await store.add({
-        id: crypto.randomUUID(),
+        id,
         createdAt: Date.now() * 1000 + (added++ % 1000),
         original,
         thumb: await thumbnail(original),
@@ -203,6 +226,7 @@ export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | n
         renderedKey: "",
         error: ""
       });
+      ids.push(id);
       queue.run();
     } catch (error) {
       console.warn("Could not add photo", error);

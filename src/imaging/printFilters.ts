@@ -69,20 +69,26 @@ function applyGain(rgb: Uint8Array, out: Uint8ClampedArray, width: number, heigh
   }
 }
 
-export async function enhancePrint(print: RGBAImage, gain: GainGrid | null, skin: SkinMask | null = null, upscaled = false): Promise<RGBAImage> {
+/** With `overwrite` the result replaces the pixels of `print`, which halves the memory a large one needs. */
+export async function enhancePrint(print: RGBAImage, gain: GainGrid | null, skin: SkinMask | null = null, upscaled = false, overwrite = false): Promise<RGBAImage> {
   const cv = await loadOpenCv() as Cv;
   const { width, height } = print;
   const settings = clarityFor(upscaled, timedSync("denoise", () => noiseLevel(print.data, width, height)), Math.max(width, height));
-  const out = new Uint8ClampedArray(width * height * 4);
-  const rows = skin ? height : STRIP;
+  const out = overwrite ? print.data : new Uint8ClampedArray(width * height * 4);
+  const rows = skin ? height : STRIP, line = width * 4;
+  let above = new Uint8ClampedArray(0);
   for (let from = 0; from < height; from += rows) {
-    const to = Math.min(height, from + rows);
-    enhanceStrip(cv, print, { from, to, top: Math.max(0, from - OVERLAP), bottom: Math.min(height, to + OVERLAP) }, settings, gain, skin, out);
+    const to = Math.min(height, from + rows), top = Math.max(0, from - OVERLAP), bottom = Math.min(height, to + OVERLAP);
+    const source = new Uint8ClampedArray((bottom - top) * line);
+    source.set(above);
+    source.set(print.data.subarray(from * line, bottom * line), above.length);
+    above = print.data.slice(Math.max(0, to - OVERLAP) * line, to * line);
+    enhanceStrip(cv, source, { width, height }, { from, to, top, bottom }, settings, gain, skin, out);
   }
   return { width, height, data: out };
 }
 
-function enhanceStrip(cv: Cv, print: RGBAImage, strip: Strip, settings: Clarity, gain: GainGrid | null, skin: SkinMask | null, out: Uint8ClampedArray) {
+function enhanceStrip(cv: Cv, source: Uint8ClampedArray, print: { width: number; height: number }, strip: Strip, settings: Clarity, gain: GainGrid | null, skin: SkinMask | null, out: Uint8ClampedArray) {
   const { from, to, top, bottom } = strip;
   const { width } = print, height = bottom - top;
   const mats: Mat[] = [];
@@ -130,7 +136,7 @@ function enhanceStrip(cv: Cv, print: RGBAImage, strip: Strip, settings: Clarity,
   };
   const toRgb = (pixels: Uint8ClampedArray) => {
     const result = mat();
-    cv.cvtColor(mat(cv.matFromImageData(new ImageData(new Uint8ClampedArray(pixels), width, height))), result, cv.COLOR_RGBA2RGB);
+    cv.cvtColor(mat(cv.matFromImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, width, height))), result, cv.COLOR_RGBA2RGB);
     return result;
   };
   const toRgba = (rgb: Mat) => {
@@ -139,7 +145,7 @@ function enhanceStrip(cv: Cv, print: RGBAImage, strip: Strip, settings: Clarity,
     return result.data;
   };
   try {
-    const rgb = toRgb(print.data.subarray(top * width * 4, bottom * width * 4));
+    const rgb = toRgb(source);
     const [detail, flat] = timedSync("denoise", () => [smoothed(rgb, CLARITY.detailFilter, settings.detail), smoothed(rgb, CLARITY.flatFilter, settings.flat)]);
     const { blended, edges } = timedSync("sharpen", () => {
       const blurred = blur(detail, settings.radius), soft = blur(flat, CLARITY.edgeSoftness.before);

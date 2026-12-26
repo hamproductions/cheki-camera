@@ -1,9 +1,8 @@
-import { censorCanvas, renderCensoredImage } from "./censor/render";
+import { renderCensoredImage } from "./censor/render";
 import { canvasBlob, createCanvas } from "./effects/canvas";
 import { colorSpaceOf } from "./photoFile";
-import { engine } from "./engine/client";
 import { store } from "./store";
-import { CENSOR_REVIEW, censorNeedsReview, censorOf, Photo, signatureOf } from "./types";
+import { CENSOR_REVIEW, censorNeedsReview, censorOf, Photo, SaveInput, signatureOf } from "./types";
 import { urlFor } from "./ui/dom";
 
 declare const SAFE: unique symbol;
@@ -89,48 +88,19 @@ export function safeBase(photo: Photo, from: Source = "output"): Promise<SafeBas
 
 export const safeImage = (photo: Photo, from: Source = "output") => safeBase(photo, from).then((base) => base?.image ?? null, () => null);
 
-/** The same as a `SafeBase`, with the picture as pixels at the camera's own resolution, for the saved file. */
-export type SafeFull = Omit<SafeBase, "image"> & { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D };
-
-type Held = { output: Blob; picture: Promise<ImageBitmap | null> };
-let held: Held | null = null;
-
-/** The last full-size render is kept while its save sheet is open, so turning shine or the censor on doesn't repeat it. */
-export function releaseFull() {
-  held?.picture.then((picture) => setTimeout(() => picture?.close()));
-  held = null;
-}
-
-function heldPicture(photo: Photo, output: Blob, colorSpace: PredefinedColorSpace) {
-  if (held?.output !== output) {
-    releaseFull();
-    held = { output, picture: fullPicture(photo, colorSpace) };
-  }
-  return held.picture;
-}
-
-async function fullPicture({ original, geometry, size, gain = null, renderedKey }: Photo, colorSpace: PredefinedColorSpace) {
-  if (!geometry || !size) return null;
-  const { enhance, beauty } = JSON.parse(renderedKey);
-  return engine.fullSize({ original, geometry, size, gain, enhance, beauty, colorSpace }).catch((error) => {
-    console.warn("Could not render the full size, saving the stored crop", error);
-    return null;
-  });
-}
-
-export async function safeFull(photo: Photo): Promise<SafeFull | null> {
+/**
+ * Everything the worker needs to write a file from the original: the only way pixels at full size leave the app.
+ * The censor always travels with them and is drawn there before anything else.
+ */
+export async function safeSave(photo: Photo): Promise<Pick<SaveInput, "key" | "full" | "output" | "edit" | "signature"> | null> {
   const base = await safeBase(photo);
   if (!base || !photo.output) return null;
-  const wide = await colorSpaceOf(photo.original).catch(() => "srgb" as const);
-  const full = await heldPicture(photo, photo.output, wide);
-  const picture = full ?? await createImageBitmap(photo.output);
-  const target = createCanvas(picture.width, picture.height, full ? wide : "srgb");
-  target.context.drawImage(picture, 0, 0);
-  if (!full) picture.close();
+  const { id, original, burst = [], negative = null, output, geometry, size, gain = null, renderedKey } = photo;
+  const { enhance, beauty } = JSON.parse(renderedKey);
+  const colorSpace = await colorSpaceOf(original).catch(() => "srgb" as const);
+  const full = geometry && size ? { original, burst, negative, geometry, size, gain, enhance, beauty, colorSpace } : null;
   const edit = censorOf(photo);
-  if (edit) await censorCanvas(target, edit);
-  const { signature, shield } = base;
-  return { ...target, signature, shield } as SafeFull;
+  return { key: `${id}|${renderedKey}`, full, output, edit: edit && { mask: edit.mask, style: edit.style, strength: edit.strength, emoji: edit.emoji, marks: edit.marks }, signature: base.signature };
 }
 
 /** An unprocessed original can't be censored, so it stays hidden once a photo has or needs a censor. */

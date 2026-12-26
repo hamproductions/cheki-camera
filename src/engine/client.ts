@@ -1,4 +1,4 @@
-import type { EngineRequest, EngineResponse, Format, FullSizeInput, LiveResult, ProcessInput, ProcessResult, SignatureLayer, StageProgress } from "../types";
+import type { EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, ProcessInput, ProcessResult, SaveInput, SignatureLayer, StageProgress } from "../types";
 import { ModelError } from "./errors";
 import { pageReady } from "../isolation";
 
@@ -55,6 +55,7 @@ function createLane(options?: WorkerOptions, onLost?: () => void) {
 }
 
 const still = createLane();
+const frames = createLane();
 const warmed = new Map<string, Promise<null>>();
 const live = createLane({ name: "role=live" }, () => warmed.clear());
 let liveWarm: Promise<unknown> = Promise.resolve();
@@ -73,7 +74,10 @@ function warmLive(mode?: Format) {
 export const engine = {
   process: (input: ProcessInput, onProgress: (progress: StageProgress) => void) => still.call<ProcessResult>({ type: "process", input }, [], onProgress),
   live: (frame: ImageBitmap, mode?: Format) => live.call<LiveResult>({ type: "live", frame, mode }, [frame]),
-  fullSize: (input: FullSizeInput) => still.call<ImageBitmap | null>({ type: "full", input }),
+  save: (input: SaveInput) => still.call<Blob>({ type: "save", input }),
+  png: (frame: ImageBitmap) => frames.call<Blob>({ type: "png", frame }, [frame]),
+  merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
+  releaseSave: () => still.call<null>({ type: "release" }),
   signature: (image: Blob) => still.call<SignatureLayer | null>({ type: "signature", image }),
   warm: (onProgress?: Pending["onProgress"], mode?: Format) => liveWarm.catch(() => undefined).then(() => still.call<null>({ type: "warm", mode }, [], onProgress)),
   warmLive,

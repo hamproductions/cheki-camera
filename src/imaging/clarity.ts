@@ -6,15 +6,18 @@
  */
 export const CLARITY = {
   /**
-   * `clean` and `noisy` are the two ends for a print at its captured size. `detail` and `flat` are bilateral colour
-   * sigmas (0 leaves the layer untouched), `grain` is how much of the original stays in flat areas, `halo` is how far
-   * a sharpened pixel may leave the range of its neighbours, and `from`/`to` is the edge strength (Sobel) where the
-   * blend starts to favour detail and where it is all detail.
+   * For a print at its captured size, by measured noise (see `noiseLevel`), blended in between. An averaged burst or a
+   * very clean capture reads up to 0.45, daylight captures up to 0.65, dark venues 1.3 and more. `detail` and `flat`
+   * are bilateral colour sigmas (0 leaves the layer untouched), `grain` is how much of the original stays in flat
+   * areas, `halo` is how far a sharpened pixel may leave the range of its neighbours, and `from`/`to` is the edge
+   * strength (Sobel) where the blend starts to favour detail and where it is all detail.
    */
-  clean: { radius: 1.2, amount: 1.1, halo: 4, detail: 0, flat: 25, colour: 16, grain: 0.15, from: 3, to: 11 },
-  noisy: { radius: 1.2, amount: 1.4, halo: 4, detail: 36, flat: 60, colour: 40, grain: 0, from: 9, to: 32 },
-  /** Noise (see `noiseLevel`) at both ends. Daylight captures read 0.3 to 0.65, dark venues 1.3 and more. */
-  noise: { clean: 0.7, noisy: 1.3 },
+  captured: [
+    { noise: 0.45, radius: 1.2, amount: 1.1, halo: 4, detail: 0, flat: 20, colour: 14, grain: 0.15, from: 3, to: 9 },
+    { noise: 0.6, radius: 1.2, amount: 1.1, halo: 4, detail: 0, flat: 28, colour: 18, grain: 0.08, from: 4, to: 14 },
+    { noise: 0.7, radius: 1.2, amount: 1.1, halo: 4, detail: 0, flat: 30, colour: 20, grain: 0.05, from: 4, to: 15 },
+    { noise: 1.3, radius: 1.2, amount: 1.4, halo: 4, detail: 36, flat: 60, colour: 40, grain: 0, from: 9, to: 32 }
+  ],
   /** For a print the 4× upscaler has just enlarged and already cleaned. */
   upscaled: { radius: 2, amount: 2, halo: 6, detail: 4, flat: 30, colour: 16, grain: 0, from: 5, to: 22 },
   /** `radius` is for a print this long; it scales with the output so edges look equally crisp at 100%. */
@@ -26,16 +29,19 @@ export const CLARITY = {
   colourFilter: { diameter: 5, space: 2.5 }
 };
 
-export type Clarity = typeof CLARITY.clean;
+export type Clarity = typeof CLARITY.upscaled;
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 /** Filter strengths for one print from its measured noise. */
 export function clarityFor(upscaled: boolean, noise: number, longSide: number): Clarity {
-  const { clean, noisy } = CLARITY;
-  const share = clamp((noise - CLARITY.noise.clean) / (CLARITY.noise.noisy - CLARITY.noise.clean), 0, 1);
-  const mode = { ...(upscaled ? CLARITY.upscaled : clean) };
-  if (!upscaled) for (const key of Object.keys(clean) as (keyof Clarity)[]) mode[key] = clean[key] + (noisy[key] - clean[key]) * share;
+  const mode = { ...CLARITY.upscaled };
+  if (!upscaled) {
+    const steps = CLARITY.captured, found = steps.findIndex((step) => step.noise > noise);
+    const next = found < 0 ? steps.length - 1 : Math.max(1, found), above = steps[next], below = steps[next - 1];
+    const share = clamp((noise - below.noise) / (above.noise - below.noise), 0, 1);
+    for (const key of Object.keys(mode) as (keyof Clarity)[]) mode[key] = below[key] + (above[key] - below[key]) * share;
+  }
   mode.radius *= clamp(longSide / CLARITY.radiusSide, CLARITY.radiusRange.min, CLARITY.radiusRange.max);
   return mode;
 }

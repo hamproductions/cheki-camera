@@ -33,6 +33,32 @@ export function readBitmap(bitmap: ImageBitmap, width = bitmap.width, height = b
   return { width, height, data: context.getImageData(0, 0, width, height).data };
 }
 
+const READ_ROWS = 1024;
+
+/** Reads one area of a picture without ever holding a canvas of the whole of it. */
+export function readArea(bitmap: ImageBitmap, x: number, y: number, width: number, height: number, colorSpace: PredefinedColorSpace = "srgb"): RGBAImage {
+  const context = new OffscreenCanvas(width, Math.min(READ_ROWS, height)).getContext("2d", { willReadFrequently: true, colorSpace });
+  if (!context) throw new Error("Canvas unavailable");
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let row = 0; row < height; row += READ_ROWS) {
+    const rows = Math.min(READ_ROWS, height - row);
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, rows);
+    context.drawImage(bitmap, -x, -y - row);
+    data.set(context.getImageData(0, 0, width, rows).data, row * width * 4);
+  }
+  return { width, height, data };
+}
+
+export async function readPixels(blob: Blob, side = Infinity) {
+  const bitmap = await createImageBitmap(blob);
+  const scale = side / Math.max(bitmap.width, bitmap.height);
+  if (scale < 1) return readBitmap(bitmap, Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
+  const image = readArea(bitmap, 0, 0, bitmap.width, bitmap.height);
+  bitmap.close();
+  return image;
+}
+
 async function decodeBlob(blob: Blob) {
   const bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" }).catch(() => {
     throw new Error("This browser can't open that image format. Try a JPEG or PNG.");
@@ -75,6 +101,13 @@ function canvasOf(image: RGBAImage) {
 
 export function toJpeg(image: RGBAImage, quality: number) {
   return canvasOf(image).convertToBlob({ type: "image/jpeg", quality });
+}
+
+export function toPng(frame: ImageBitmap) {
+  const canvas = new OffscreenCanvas(frame.width, frame.height);
+  canvas.getContext("2d")?.drawImage(frame, 0, 0);
+  frame.close();
+  return canvas.convertToBlob({ type: "image/png" });
 }
 
 export function toThumbnail(image: RGBAImage) {

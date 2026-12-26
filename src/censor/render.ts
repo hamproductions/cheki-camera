@@ -1,4 +1,5 @@
 import { canvasBlob, createCanvas, loadImage } from "../effects/canvas";
+import { downscale, RGBAImage } from "../imaging/raster";
 import { drawMarks } from "./emoji";
 import { boxBlur, hexMosaic, pixelate } from "./pixels";
 import type { CensorEdit, CensorStyle } from "./types";
@@ -47,19 +48,30 @@ export const withEmoji = (context: CanvasRenderingContext2D, { style, emoji, mar
   if (style === "emoji" && emoji && marks?.length) drawMarks(context, emoji, marks, context.canvas.width, context.canvas.height);
 };
 
-/** Covers the censored areas of a canvas that already holds the picture. */
-export async function censorCanvas({ canvas, context }: ReturnType<typeof createCanvas>, edit: CensorEdit) {
-  const { width, height } = canvas;
+const LAYER_SIDE = 2048;
+
+/** Only the censored areas, on a transparent layer to lay over the picture at any size. */
+export async function censorLayer(image: RGBAImage, edit: CensorEdit, colorSpace: PredefinedColorSpace) {
+  const scale = Math.min(1, LAYER_SIDE / Math.max(image.width, image.height));
+  const small = scale < 1 ? downscale(image, LAYER_SIDE).image : image;
+  const { width, height } = small;
+  const picture = createCanvas(width, height, colorSpace), layer = createCanvas(width, height, colorSpace);
+  picture.context.putImageData(new ImageData(small.data as Uint8ClampedArray<ArrayBuffer>, width, height, { colorSpace }), 0, 0);
   const bitmap = await createImageBitmap(edit.mask);
-  drawMasked(context, effectLayer(canvas, width, height, edit.style, edit.strength), bitmap, createCanvas(width, height));
-  withEmoji(context, edit);
+  drawMasked(layer.context, effectLayer(picture.canvas, width, height, edit.style, edit.strength), bitmap, createCanvas(width, height, colorSpace));
+  withEmoji(layer.context, edit);
   bitmap.close();
+  return layer.canvas;
 }
 
 export async function renderCensoredImage(imageUrl: string, edit: CensorEdit): Promise<Blob> {
-  const image = await loadImage(imageUrl);
+  const { mask, style, strength } = edit;
+  const [image, bitmap] = await Promise.all([loadImage(imageUrl), createImageBitmap(mask)]);
   const output = createCanvas(image.naturalWidth, image.naturalHeight);
+  const { width, height } = output.canvas;
   output.context.drawImage(image, 0, 0);
-  await censorCanvas(output, edit);
+  drawMasked(output.context, effectLayer(image, width, height, style, strength), bitmap, createCanvas(width, height));
+  withEmoji(output.context, edit);
+  bitmap.close();
   return canvasBlob(output.canvas);
 }

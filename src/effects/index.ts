@@ -3,7 +3,7 @@ export { FOIL_PATTERNS } from "./patterns";
 export type { FoilPattern } from "./patterns";
 export { mountFoilPreview } from "./preview";
 export type { FoilOptions } from "./preview";
-export { drawFoil } from "./render";
+export { createFoil } from "./render";
 export { glossArea, surfaceOf } from "./surface";
 export type { FoilSurface } from "./surface";
 export { detectSignature } from "./signature";

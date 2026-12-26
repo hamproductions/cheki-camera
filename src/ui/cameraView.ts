@@ -40,6 +40,7 @@ export function createCameraView() {
   let wanted = true;
   let torchQueue: Promise<unknown> = Promise.resolve();
   let flight: Promise<unknown> = Promise.resolve();
+  let seen: { quad: Quad; frame: Size } | null = null;
   const zoom = createCameraZoom();
   const preferences = loadCameraPreferences();
   const state = createCameraState(preferences.live);
@@ -74,6 +75,7 @@ export function createCameraView() {
   const clearOutline = () => {
     $("live-status").textContent = "";
     outline.setAttribute("points", "");
+    seen = null;
     picker.clear();
   };
 
@@ -136,6 +138,7 @@ export function createCameraView() {
         if (own !== liveRun) return;
         overlay.setAttribute("viewBox", `0 0 ${imageSize.width} ${imageSize.height}`);
         outline.setAttribute("points", quad?.map((p) => `${p.x},${p.y}`).join(" ") ?? "");
+        seen = quad && { quad, frame: imageSize };
         picker.update(prints, imageSize, detected);
         if (prints.length > 1) show("found", `${prints.length} prints in view. Tap to select.`);
         else if (quad) show("found", "Print in view");
@@ -277,8 +280,10 @@ export function createCameraView() {
     viewfinder.classList.add("captured");
     setTimeout(() => viewfinder.classList.remove("captured"), 120);
     if (!stream || !video.videoWidth) return;
-    const quads = picked?.quads.map((quad) => quad.map((point) => ({ x: point.x * video.videoWidth / picked.frame.width, y: point.y * video.videoHeight / picked.frame.height })) as Quad);
-    shots.take({ still, video, view: zoom.crop(), quads, format: picked?.format ?? format, flash: state.get().torch });
+    const inVideo = (quad: Quad, frame: Size) => quad.map((point) => ({ x: point.x * video.videoWidth / frame.width, y: point.y * video.videoHeight / frame.height })) as Quad;
+    const quads = picked?.quads.map((quad) => inVideo(quad, picked.frame));
+    const target = !picked && seen ? inVideo(seen.quad, seen.frame) : null;
+    shots.take({ still, video, view: zoom.crop(), target, quads, format: picked?.format ?? format, flash: state.get().torch });
   };
   const picker = createLivePicker(snap);
 

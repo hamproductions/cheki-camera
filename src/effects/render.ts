@@ -1,14 +1,13 @@
-import { urlFor } from "../ui/dom";
-import { createCanvas, loadImage } from "./canvas";
+import { createCanvas } from "./canvas";
 import { FoilPaint, glossPaints, inkPaints, satinPaints } from "./composition";
 import { FoilLight, REST_LIGHT } from "./light";
 import { bevel, FRESNEL_REST, hasFrame, RIM_ALPHA, STEP_SHADOW_ALPHA } from "./material";
 import { TEXTURE_SCALE } from "./patterns";
-import type { SafeFull } from "../safeBase";
 import { FoilSurface, glossArea } from "./surface";
 
-function apply(context: CanvasRenderingContext2D, paints: FoilPaint[], light: FoilLight, strength = 1) {
-  const { width, height } = context.canvas;
+type Area = { width: number; height: number };
+
+function apply(context: CanvasRenderingContext2D, { width, height }: Area, paints: FoilPaint[], light: FoilLight, strength = 1) {
   for (const paint of paints) {
     context.globalCompositeOperation = paint.blend;
     context.globalAlpha = paint.opacity * strength;
@@ -54,21 +53,36 @@ function drawBevel(context: CanvasRenderingContext2D, box: Box, faces: ReturnTyp
   context.globalAlpha = 1;
 }
 
-/** Draws the gloss and the ink reflection onto the picture. */
-export async function drawFoil({ canvas, context, signature }: SafeFull, surface: FoilSurface, light: FoilLight = REST_LIGHT) {
-  const { width, height } = canvas;
-  const mask = signature && await loadImage(urlFor(signature));
-  const ink = mask && createCanvas(width, height, context.getContextAttributes().colorSpace);
-  if (ink) {
-    ink.context.drawImage(canvas, 0, 0);
-    apply(ink.context, inkPaints(width / height), light);
-    ink.context.globalAlpha = 1;
-    ink.context.globalCompositeOperation = "destination-in";
-    ink.context.drawImage(mask, 0, 0, width, height);
-  }
-
+/**
+ * The gloss and the ink reflection for a picture that is drawn a strip at a time. `draw` expects a context that
+ * holds the strip starting at row `top` and is moved up by that much.
+ */
+export async function createFoil(width: number, height: number, surface: FoilSurface, signature: Blob | null, colorSpace: PredefinedColorSpace, light: FoilLight = REST_LIGHT) {
+  const area = { width, height }, aspect = width / height;
   const window = glossArea(surface);
-  if (window) {
+  const mask = signature && await createImageBitmap(signature);
+  if (!window && !mask) return null;
+  const gloss = window ? glossPaints(aspect) : [], satin = satinPaints(), reflection = mask ? inkPaints(aspect) : [];
+  let ink: ReturnType<typeof createCanvas> | null = null;
+
+  const drawInk = (context: CanvasRenderingContext2D, top: number) => {
+    const { canvas } = context;
+    ink ??= createCanvas(canvas.width, canvas.height, colorSpace);
+    const layer = ink.context;
+    layer.resetTransform();
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = "copy";
+    layer.drawImage(canvas, 0, 0);
+    layer.setTransform(1, 0, 0, 1, 0, -top);
+    apply(layer, area, reflection, light);
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = "destination-in";
+    layer.drawImage(mask!, 0, 0, width, height);
+    return ink.canvas;
+  };
+
+  const drawGloss = (context: CanvasRenderingContext2D) => {
+    if (!window) return;
     const left = Math.ceil(window.x * width), top = Math.ceil(window.y * height);
     const right = Math.floor((window.x + window.w) * width), bottom = Math.floor((window.y + window.h) * height);
     const framed = hasFrame(window);
@@ -78,17 +92,23 @@ export async function drawFoil({ canvas, context, signature }: SafeFull, surface
       context.rect(0, 0, width, height);
       context.rect(left, top, right - left, bottom - top);
       context.clip("evenodd");
-      apply(context, satinPaints(), light);
+      apply(context, area, satin, light);
       context.restore();
     }
     context.save();
     context.beginPath();
     context.rect(left, top, right - left, bottom - top);
     context.clip();
-    apply(context, glossPaints(width / height), light, FRESNEL_REST);
+    apply(context, area, gloss, light, FRESNEL_REST);
     if (framed) drawBevel(context, { left, top, right, bottom }, bevel(window, light), width / 412);
     context.restore();
-  }
+  };
 
-  if (ink) context.drawImage(ink.canvas, 0, 0);
+  return {
+    draw: (context: CanvasRenderingContext2D, top: number) => {
+      const reflected = mask && drawInk(context, top);
+      drawGloss(context);
+      if (reflected) context.drawImage(reflected, 0, top);
+    }
+  };
 }
