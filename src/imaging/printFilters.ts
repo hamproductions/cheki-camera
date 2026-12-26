@@ -2,7 +2,7 @@ import { blendDetail, calmColour, CLARITY, Clarity, clarityFor, noiseLevel } fro
 import { rollOff, shoulderScale } from "./highlights";
 import { loadOpenCv } from "./openCvScan";
 import { GainGrid } from "./printEnhance";
-import { RGBAImage } from "./raster";
+import { downscale, RGBAImage } from "./raster";
 import { BEAUTY, SkinMask } from "./skinMask";
 import { timedSync } from "../engine/progress";
 
@@ -29,12 +29,14 @@ type Cv = {
   COLOR_YCrCb2RGB: number;
   BORDER_DEFAULT: number;
   INTER_LINEAR: number;
-  INTER_AREA: number;
   matFromImageData(image: ImageData): Mat;
   matFromArray(rows: number, cols: number, type: number, data: ArrayLike<number>): Mat;
   cvtColor(src: Mat, dst: Mat, code: number): void;
   bilateralFilter(src: Mat, dst: Mat, d: number, sigmaColor: number, sigmaSpace: number, border: number): void;
-  resize(src: Mat, dst: Mat, size: unknown, fx: number, fy: number, interpolation: number): void;
+  warpPerspective(src: Mat, dst: Mat, matrix: Mat, size: unknown, flags: number, border: number): void;
+  WARP_INVERSE_MAP: number;
+  BORDER_REPLICATE: number;
+  CV_64F: number;
   multiply(a: Mat, b: Mat, dst: Mat, scale: number): void;
   add(a: Mat, b: Mat, dst: Mat): void;
   subtract(a: Mat, b: Mat, dst: Mat): void;
@@ -83,22 +85,23 @@ export async function enhancePrint(print: RGBAImage, gain: GainGrid | null, skin
   const { width, height } = print;
   const settings = clarityFor(upscaled, timedSync("denoise", () => noiseLevel(print.data, width, height)), Math.max(width, height));
   const out = overwrite ? print.data : new Uint8ClampedArray(width * height * 4);
-  const rows = skin ? height : STRIP, line = width * 4;
+  const line = width * 4;
   let above = new Uint8ClampedArray(0);
-  for (let from = 0; from < height; from += rows) {
-    const to = Math.min(height, from + rows), top = Math.max(0, from - OVERLAP), bottom = Math.min(height, to + OVERLAP);
+  for (let from = 0; from < height; from += STRIP) {
+    const to = Math.min(height, from + STRIP), top = Math.max(0, from - OVERLAP), bottom = Math.min(height, to + OVERLAP);
     const source = new Uint8ClampedArray((bottom - top) * line);
     source.set(above);
     source.set(print.data.subarray(from * line, bottom * line), above.length);
     above = print.data.slice(Math.max(0, to - OVERLAP) * line, to * line);
-    enhanceStrip(cv, source, { width, height }, { from, to, top, bottom }, settings, gain, skin, out);
+    enhanceStrip(cv, source, { width, height }, { from, to, top, bottom }, settings, gain, out);
   }
+  if (skin) timedSync("beauty", () => smoothSkin(cv, out, width, height, skin));
   return { width, height, data: out };
 }
 
 const FLAT_GAIN: GainGrid = { cols: 1, rows: 1, data: new Float32Array([1, 1, 1]) };
 
-function enhanceStrip(cv: Cv, source: Uint8ClampedArray, print: { width: number; height: number }, strip: Strip, settings: Clarity, gain: GainGrid | null, skin: SkinMask | null, out: Uint8ClampedArray) {
+function enhanceStrip(cv: Cv, source: Uint8ClampedArray, print: { width: number; height: number }, strip: Strip, settings: Clarity, gain: GainGrid | null, out: Uint8ClampedArray) {
   const { width } = print, height = strip.bottom - strip.top, { noise, scale, radius } = settings;
   const mats: Mat[] = [];
   const mat = (m: Mat = new cv.Mat()) => { mats.push(m); return m; };
@@ -110,11 +113,6 @@ function enhanceStrip(cv: Cv, source: Uint8ClampedArray, print: { width: number;
   const blur = (src: Mat, sigma: number) => {
     const result = mat();
     cv.GaussianBlur(src, result, new cv.Size(0, 0), sigma, sigma, cv.BORDER_DEFAULT);
-    return result;
-  };
-  const smoothed = (src: Mat, { diameter, space }: { diameter: number; space: number }, sigma: number) => {
-    const result = mat();
-    cv.bilateralFilter(src, result, diameter, sigma, space, cv.BORDER_DEFAULT);
     return result;
   };
   /** Smooths each channel along with a softened copy of the brightness: flat where that is flat, and no further than its edges. */
@@ -187,32 +185,60 @@ function enhanceStrip(cv: Cv, source: Uint8ClampedArray, print: { width: number;
       planes.delete();
     }
   };
-  const smoothSkin = (base: Mat, mask: SkinMask) => {
-    const smooth = mat(), detail = mat(), soft = mat(), diff = mat(), weighted = mat(), blended = mat(), output = mat(), field = mat(), small = mat();
-    const baseF = toFloat(base);
-    const k = Math.min(1, BEAUTY.workSide / Math.max(width, height));
-    cv.resize(base, small, new cv.Size(Math.round(width * k), Math.round(height * k)), 0, 0, cv.INTER_AREA);
-    cv.resize(smoothed(small, { diameter: BEAUTY.diameter, space: BEAUTY.sigmaSpace }, BEAUTY.sigmaColor), smooth, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
-    cv.subtract(baseF, blur(baseF, 1), detail);
-    cv.addWeighted(toFloat(smooth), BEAUTY.glow, detail, BEAUTY.texture * BEAUTY.glow, 0, soft);
-    cv.subtract(soft, baseF, diff);
-    cv.resize(mat(cv.matFromArray(mask.rows, mask.cols, cv.CV_32FC3, mask.data)), field, new cv.Size(width, height), 0, 0, cv.INTER_LINEAR);
-    cv.multiply(field, diff, weighted, 1);
-    cv.add(baseF, weighted, blended);
-    rollOff(blended.data32F);
-    blended.convertTo(output, cv.CV_8U);
-    return output;
-  };
   try {
     const cleaned = clean(source);
     timedSync("balance", () => applyGain(cleaned.data32F, out, width, print.height, strip, gain ?? FLAT_GAIN));
-    if (skin) timedSync("beauty", () => {
-      const rgb = mat(), rgba = mat();
-      cv.cvtColor(mat(cv.matFromImageData(new ImageData(new Uint8ClampedArray(out), width, height))), rgb, cv.COLOR_RGBA2RGB);
-      cv.cvtColor(smoothSkin(rgb, skin), rgba, cv.COLOR_RGB2RGBA);
-      out.set(rgba.data);
-    });
   } finally {
     mats.forEach((m) => m.delete());
+  }
+}
+
+/** Softens skin where the mask says so. The smooth layer comes from a small copy; only strips are held at full size. */
+function smoothSkin(cv: Cv, pixels: Uint8ClampedArray, width: number, height: number, mask: SkinMask) {
+  const kept: Mat[] = [];
+  const keep = (m: Mat = new cv.Mat()) => { kept.push(m); return m; };
+  const k = Math.min(1, BEAUTY.workSide / Math.max(width, height));
+  const small = downscale({ width, height, data: pixels }, Math.round(Math.max(width, height) * k)).image;
+  const before = pixels.slice();
+  try {
+    const rgb = keep(), smooth = keep(), field = keep(cv.matFromArray(mask.rows, mask.cols, cv.CV_32FC3, mask.data));
+    cv.cvtColor(keep(cv.matFromImageData(new ImageData(new Uint8ClampedArray(small.data), small.width, small.height))), rgb, cv.COLOR_RGBA2RGB);
+    cv.bilateralFilter(rgb, smooth, BEAUTY.diameter, BEAUTY.sigmaColor, BEAUTY.sigmaSpace, cv.BORDER_DEFAULT);
+    for (let from = 0; from < height; from += STRIP) {
+      const to = Math.min(height, from + STRIP), top = Math.max(0, from - OVERLAP), bottom = Math.min(height, to + OVERLAP), rows = bottom - top;
+      const mats: Mat[] = [];
+      const mat = (m: Mat = new cv.Mat()) => { mats.push(m); return m; };
+      const toFloat = (src: Mat) => {
+        const result = mat();
+        src.convertTo(result, cv.CV_32F, 1);
+        return result;
+      };
+      /** These rows of a picture that covers the whole print at another size. */
+      const rowsOf = (src: Mat, columns: number, lines: number) => {
+        const x = columns / width, y = lines / height, result = mat();
+        const matrix = mat(cv.matFromArray(3, 3, cv.CV_64F, [x, 0, x / 2 - 0.5, 0, y, (top + 0.5) * y - 0.5, 0, 0, 1]));
+        cv.warpPerspective(src, result, matrix, new cv.Size(width, rows), cv.INTER_LINEAR | cv.WARP_INVERSE_MAP, cv.BORDER_REPLICATE);
+        return result;
+      };
+      try {
+        const base = mat(), blurred = mat(), detail = mat(), soft = mat(), diff = mat(), weighted = mat(), blended = mat(), whole = mat(), rgba = mat();
+        cv.cvtColor(mat(cv.matFromImageData(new ImageData(before.slice(top * width * 4, bottom * width * 4), width, rows))), base, cv.COLOR_RGBA2RGB);
+        const baseF = toFloat(base);
+        cv.GaussianBlur(baseF, blurred, new cv.Size(0, 0), 1, 1, cv.BORDER_DEFAULT);
+        cv.subtract(baseF, blurred, detail);
+        cv.addWeighted(toFloat(rowsOf(smooth, small.width, small.height)), BEAUTY.glow, detail, BEAUTY.texture * BEAUTY.glow, 0, soft);
+        cv.subtract(soft, baseF, diff);
+        cv.multiply(rowsOf(field, mask.cols, mask.rows), diff, weighted, 1);
+        cv.add(baseF, weighted, blended);
+        rollOff(blended.data32F);
+        blended.convertTo(whole, cv.CV_8U);
+        cv.cvtColor(whole, rgba, cv.COLOR_RGB2RGBA);
+        pixels.set(rgba.data.subarray((from - top) * width * 4, (to - top) * width * 4), from * width * 4);
+      } finally {
+        mats.forEach((m) => m.delete());
+      }
+    }
+  } finally {
+    kept.forEach((m) => m.delete());
   }
 }

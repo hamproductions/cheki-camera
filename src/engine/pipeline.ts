@@ -3,7 +3,7 @@ import { OUTPUT_QUALITY } from "../imaging/finishPrint";
 import type { Quad } from "../imaging/geometry";
 import { turnRect } from "../imaging/innerModel";
 import { sampleOrigin } from "../imaging/origin";
-import { turnGain } from "../imaging/printEnhance";
+import { GainGrid, turnGain } from "../imaging/printEnhance";
 import { RGBAImage, rotateQuarterTurns } from "../imaging/raster";
 import { AutoCropper, PhotoDetection } from "../imaging/autoCropper";
 import { UPSCALE_MAX_SIDE } from "../imaging/upscale";
@@ -15,6 +15,8 @@ import { decodeToRGBA, heldImage, holdBlob, readBitmap, releaseImages, toJpeg, t
 import { endTrace, startTrace, timed } from "./progress";
 
 const CHEKI_FRAME_CONFIDENCE = 0.85;
+
+const storedGain = ({ cols, rows, data }: GainGrid) => ({ cols, rows, data: new Blob([data as Float32Array<ArrayBuffer>]) });
 
 async function analyze(source: RGBAImage, { format, chekiType }: Settings, detection: PhotoDetection): Promise<Analysis> {
   if (format === "free") {
@@ -93,7 +95,7 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
     const photoWindow = cropped.photoWindow && turnRect(cropped.photoWindow, applied.turns);
     const { width, height } = heldImage(cropped.output);
     const upscaleDue = defer && Math.max(width, height) <= UPSCALE_MAX_SIDE;
-    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, gain: cropped.gain && turnGain(cropped.gain, applied.turns), cropReview: cropped.cropReview, skipped: takeSkipped(), timings: endTrace(), upscaleDue };
+    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, gain: cropped.gain && storedGain(turnGain(cropped.gain, applied.turns)), cropReview: cropped.cropReview, skipped: takeSkipped(), timings: endTrace(), upscaleDue };
   } finally {
     endTrace();
     releaseImages();

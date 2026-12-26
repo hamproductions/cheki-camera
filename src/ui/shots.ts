@@ -95,7 +95,22 @@ const roomLeft = async () => {
   return !quota || usage / quota < MAX_STORAGE;
 };
 
+/** Frames of this many shots may wait in memory for the finished print, which comes first. */
+const HELD_SHOTS = 2;
+const HELD_CHECK_MS = 500;
+let heldShots = 0;
+
+async function printsFirst() {
+  heldShots++;
+  try {
+    while (queue.busy() && heldShots <= HELD_SHOTS) await new Promise((resolve) => setTimeout(resolve, HELD_CHECK_MS));
+  } finally {
+    heldShots--;
+  }
+}
+
 async function keepExtras(ids: string[], found: Extra[], map: (point: { x: number; y: number }) => { x: number; y: number }, kept: Rect) {
+  await printsFirst();
   const burst: BurstFrame[] = [];
   for (const { bitmap, area } of found) {
     const from = map(area), to = map({ x: area.x + area.width, y: area.y + area.height });
@@ -150,7 +165,10 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
   keepUnsaved(await addPhotos([blob], format, mapped, ids));
   const found = await more;
   const useful = ids.length > 0 && found.length > 0 && Math.max(preview.width, preview.height) >= EXTRA_SIZE * Math.max(source.width, source.height) && await roomLeft();
-  if (useful) void keepExtras(ids, found, map, area).catch((error) => console.warn("Could not keep the extra frames", error));
+  if (useful) void keepExtras(ids, found, map, area).catch((error) => {
+    found.forEach(({ bitmap }) => bitmap.close());
+    console.warn("Could not keep the extra frames", error);
+  });
   else found.forEach(({ bitmap }) => bitmap.close());
 }
 
@@ -163,7 +181,10 @@ export function createShots(onSize: (size: Size) => void) {
       const more = frame.then(() => extras(shot.video, around(shot.video, shot.view, shot.target)), () => []).catch(() => []);
       setCapturing({ ...capturing, count: capturing.count + 1 });
       frame.then((bitmap) => { if (capturing.count) setCapturing({ ...capturing, preview: previewOf(bitmap, preview, shot.view) }); }).catch(() => {});
-      last = last.then(() => save(shot, preview, frame, more, onSize)).catch((error) => notify(`Couldn't capture that frame: ${errorText(error)}`)).finally(() => {
+      last = last.then(() => save(shot, preview, frame, more, onSize)).catch((error) => {
+        void more.then((found) => found.forEach(({ bitmap }) => bitmap.close()));
+        notify(`Couldn't capture that frame: ${errorText(error)}`);
+      }).finally(() => {
         const count = capturing.count - 1;
         setCapturing({ count, preview: count ? capturing.preview : null });
       });

@@ -1,6 +1,5 @@
 import type { CensorEdit } from "./censor/types";
 import type { FrameCall } from "./imaging/frameDecision";
-import type { GainGrid } from "./imaging/printEnhance";
 import type { ModelFault, OptionalStep } from "./engine/errors";
 import type { ChekiTypeSetting } from "./imaging/cropState";
 import type { Quad } from "./imaging/geometry";
@@ -63,7 +62,7 @@ export type Photo = {
   geometry?: number[];
   /** Pixel size of `output`, and the white balance applied to it; both let the save render the crop again at full size. */
   size?: Size | null;
-  gain?: GainGrid | null;
+  gain?: StoredGain | null;
   burst?: BurstFrame[];
   negative?: Negative | null;
   signature: { key: string; blob: Blob } | null;
@@ -80,13 +79,15 @@ export type StageProgress = { stage: Stage; fraction: number; download?: Downloa
 export type Timings = Partial<Record<Stage, number>>;
 
 export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis>; background?: boolean };
-export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; gain: GainGrid | null; size: Size | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings; upscaleDue?: boolean };
+export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; gain: StoredGain | null; size: Size | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings; upscaleDue?: boolean };
+/** A white balance field as floats in a blob, so that opening the gallery doesn't load it for every photo. */
+export type StoredGain = { cols: number; rows: number; data: Blob };
 /** One more frame of the same shot, and the part of `original` it shows as x, y, width, height from 0 to 1. */
 export type BurstFrame = { blob: Blob; area: number[] };
 /** The burst averaged into one lossless picture of the print and a margin around it, at `x`, `y` of a photo of size `photo`. */
 export type Negative = { blob: Blob; x: number; y: number; photo: Size };
-export type MergeInput = { original: Blob; burst: BurstFrame[]; geometry: number[] };
-export type FullSizeInput = { original: Blob; burst: BurstFrame[]; negative: Negative | null; geometry: number[]; size: Size; gain: GainGrid | null; enhance: boolean; beauty: boolean; colorSpace: PredefinedColorSpace };
+export type MergeInput = { original: Blob; burst: BurstFrame[]; geometry: number[]; colorSpace: PredefinedColorSpace };
+export type FullSizeInput = { original: Blob; burst: BurstFrame[]; negative: Negative | null; geometry: number[]; size: Size; gain: StoredGain | null; enhance: boolean; beauty: boolean; colorSpace: PredefinedColorSpace };
 /** What one saved file is made of. `output` is the stored crop, for previews and for prints that have nothing larger. */
 export type SaveInput = {
   key: string;
@@ -101,6 +102,8 @@ export type SaveInput = {
   /** The print's real long side. */
   inches: number | null;
 };
+/** `reduced` means the full size could not be rendered on this device and the stored crop was used. */
+export type SavedFile = { blob: Blob; reduced: boolean };
 export type LiveResult = { quad: Quad | null; prints?: Quad[]; format?: Format; imageSize: Size; ms: number };
 
 export type SignatureLayer = { blob: Blob; width: number; height: number; coverage: number };

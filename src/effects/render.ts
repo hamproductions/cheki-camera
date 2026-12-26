@@ -105,6 +105,7 @@ export async function createFoil(width: number, height: number, surface: FoilSur
   };
 
   return {
+    close: () => mask?.close(),
     draw: (context: CanvasRenderingContext2D, top: number) => {
       const reflected = mask && drawInk(context, top);
       drawGloss(context);

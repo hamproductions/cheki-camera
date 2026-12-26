@@ -100,7 +100,7 @@ export async function safeSave(photo: Photo): Promise<Pick<SaveInput, "key" | "f
   const colorSpace = await colorSpaceOf(original).catch(() => "srgb" as const);
   const full = geometry && size ? { original, burst, negative, geometry, size, gain, enhance, beauty, colorSpace } : null;
   const edit = censorOf(photo);
-  return { key: `${id}|${renderedKey}`, full, output, edit: edit && { mask: edit.mask, style: edit.style, strength: edit.strength, emoji: edit.emoji, marks: edit.marks }, signature: base.signature };
+  return { key: `${id}|${renderedKey}|${size?.width}x${size?.height}|${negative ? "merged" : burst.length}`, full, output, edit: edit && { mask: edit.mask, style: edit.style, strength: edit.strength, emoji: edit.emoji, marks: edit.marks }, signature: base.signature };
 }
 
 /** An unprocessed original can't be censored, so it stays hidden once a photo has or needs a censor. */

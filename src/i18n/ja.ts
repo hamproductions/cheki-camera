@@ -45,6 +45,7 @@ export const MESSAGES: Record<string, string> = {
   "Encoding": "書き出し中",
   "Saving": "保存中",
   "Saving…": "保存中…",
+  "Saved at screen size only. This photo is too large for this device.": "画面サイズで保存しました。この端末では写真が大きすぎます。",
   "This RAW file only holds a small picture. For full quality, import the camera's JPEG.": "この RAW には小さい画像しか入っていません。高画質にはカメラの JPEG を読み込んでください。",
   "Saved.": "保存しました。",
   "Waiting to process": "処理待ち",
@@ -364,6 +365,7 @@ export const TEMPLATES: [string, string][] = [
   ["ZIP export failed: {x}", "ZIP の書き出しに失敗しました：$1"],
   ["Exported {n}. Skipped {n} without a finished crop.", "$1枚を書き出しました。切り抜きが未完了の$2枚は除外しました。"],
   ["Saving ZIP: {n} of {n}", "ZIPを作成中 $1/$2"],
+  ["Exported {n}. {n} at screen size only.", "$1枚を書き出しました。うち$2枚は画面サイズです。"],
   ["Exported {n}.", "$1枚を書き出しました。"],
   ["Couldn't add {n} of {n}. Use JPEG or PNG and check free storage.", "$2枚中$1枚を追加できませんでした。JPEG または PNG を使い、空き容量を確認してください。"],
   ["{p}…", "$1…"]

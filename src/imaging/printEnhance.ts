@@ -138,6 +138,25 @@ export function cropGain({ cols, rows, data }: GainGrid, rect: Rect): GainGrid {
   return { cols, rows, data: out };
 }
 
+const toLinear = (v: number) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+const toEncoded = (v: number) => v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
+const P3_FROM_SRGB = [[0.8225, 0.1774, 0], [0.0332, 0.9669, 0], [0.0171, 0.0724, 0.9108]];
+const PAPER = 0.85;
+
+/**
+ * The field was measured on sRGB pixels. The same paper has other numbers in Display P3, so each gain is replaced by
+ * the one that brings those to the same neutral.
+ */
+export function wideGain({ cols, rows, data }: GainGrid): GainGrid {
+  const out = new Float32Array(data.length);
+  for (let i = 0; i < data.length; i += 3) {
+    const gain = [data[i], data[i + 1], data[i + 2]], neutral = PAPER * Math.min(...gain);
+    const paper = gain.map((value) => toLinear(neutral / value));
+    P3_FROM_SRGB.forEach((row, c) => { out[i + c] = neutral / toEncoded(row.reduce((sum, weight, k) => sum + weight * paper[k], 0)); });
+  }
+  return { cols, rows, data: out };
+}
+
 export function turnGain({ cols, rows, data }: GainGrid, turns: number): GainGrid {
   let turned: GainGrid = { cols, rows, data };
   for (let n = 0; n < turns % 4; n++) {

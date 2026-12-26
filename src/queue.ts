@@ -2,7 +2,7 @@ import { carryCensor, sameGeometry } from "./censor/carry";
 import { CANCELLED } from "./engine/background";
 import { engine } from "./engine/client";
 import type { Quad } from "./imaging/geometry";
-import { openRaw } from "./photoFile";
+import { colorSpaceOf, openRaw } from "./photoFile";
 import { store } from "./store";
 import { DEFAULT_SETTINGS, Format, Photo, photoState, ProcessResult, renderKey, signatureKey, signatureOf, Stage, StageProgress, Timings } from "./types";
 import { failureMessage } from "./ui/modelCheck";
@@ -57,6 +57,7 @@ export const queue = {
       running = false;
       progress = null;
       emit();
+      void upscaleWhenIdle();
     }
   }
 };
@@ -67,14 +68,16 @@ const EDITORS = ["crop-view", "enhance-view", "signature-view", "censor-view"];
 const cameraActive = () => !!document.querySelector<HTMLVideoElement>("#video")?.srcObject;
 const mayUpscale = () => !running && !document.hidden && !cameraActive() && !nextPending() && !EDITORS.includes(nav.screen()) && !document.querySelector("dialog[open]");
 
+/** What is left to do once nobody is waiting: signatures first, since they show, then upscaling, then merging bursts. */
 async function upscaleWhenIdle() {
   if (upscaling) {
     if (!mayUpscale()) engine.cancelBackground();
     return;
   }
-  if (!mayUpscale()) return;
+  if (inking || !mayUpscale()) return;
+  if (store.all().some(needsInk)) return inkBacklog();
   const photo = store.all().find((candidate) => candidate.upscaleDue && photoState(candidate) === "ready");
-  if (!photo) return await mergeOne() || inkBacklog();
+  if (!photo) return mergeOne();
   upscaling = true;
   try {
     await processOne(photo, () => {}, true);
@@ -83,22 +86,25 @@ async function upscaleWhenIdle() {
   }
 }
 
-/** Turns one burst into a single lossless picture. The frames are dropped either way, since they fill the storage. */
+/** Bursts that could not be merged or stored. They stay as they are and are averaged when the photo is saved. */
+const unmerged = new Set<string>();
+
+/** Turns one burst into a single lossless picture, since the frames fill the storage. */
 async function mergeOne() {
-  const photo = store.all().find(({ burst, geometry }) => burst && geometry);
-  if (!photo?.burst || !photo.geometry) return false;
+  const photo = store.all().find(({ id, burst, geometry }) => burst && geometry && !unmerged.has(id));
+  if (!photo?.burst || !photo.geometry) return;
+  const { id, original, burst, geometry } = photo;
   upscaling = true;
   try {
-    const { id, original, burst, geometry } = photo;
-    const negative = await engine.merge({ original, burst, geometry }).catch((error) => {
-      console.warn("Could not merge the extra frames", error);
-      return null;
-    });
+    const colorSpace = await colorSpaceOf(original);
+    const negative = await engine.merge({ original, burst, geometry, colorSpace });
     await store.update(id, (current) => current.burst === burst ? { burst: undefined, negative } : {});
+  } catch (error) {
+    unmerged.add(id);
+    console.warn("Could not merge the extra frames", error);
   } finally {
     upscaling = false;
   }
-  return true;
 }
 
 setInterval(upscaleWhenIdle, UPSCALE_CHECK_MS);
@@ -160,6 +166,11 @@ async function inkBacklog() {
   } finally {
     inking = false;
   }
+}
+
+/** Before a print is saved its signature has to be known, or the file would miss the ink's shine. */
+export async function ensureInk(id: string) {
+  if (needsInk(store.get(id))) await findInk(id);
 }
 
 async function signedInk(output: Blob, plain: Blob | null) {

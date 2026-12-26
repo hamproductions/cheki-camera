@@ -1,17 +1,15 @@
 import { applyHomography, homography, Point, Quad } from "../imaging/geometry";
 import { GEOMETRY_GRID } from "../imaging/origin";
-import { GainGrid } from "../imaging/printEnhance";
+import { wideGain } from "../imaging/printEnhance";
 import { enhancePrint } from "../imaging/printFilters";
 import { downscale, RGBAImage, warpPatch } from "../imaging/raster";
 import { skinMask } from "../imaging/skinMask";
 import type { FullSizeInput, MergeInput, Negative, Size } from "../types";
 import FaceDetector from "./faces";
-import { createPngWriter } from "./png";
+import { colourChunks, createPngWriter } from "./png";
 import { cutFlat, mergeBurst } from "./burst";
 import { encodeJpegDataUrl, readArea, releaseImages } from "./codec";
 
-/** Skin smoothing holds the whole print in memory several times. */
-const MAX_BEAUTY_PIXELS = 6e6;
 const FACE_SIDE = 1200;
 const MARGIN = 3;
 const ROWS = 256;
@@ -49,8 +47,8 @@ async function sizeOf(blob: Blob): Promise<Size> {
 function covers({ x, y, photo }: Negative, { width, height }: Size, geometry: number[]) {
   const right = Math.min(photo.width, x + width), bottom = Math.min(photo.height, y + height);
   return geometry.every((value, i) => i % 2
-    ? value * photo.height >= (y && y - 1) && (value * photo.height <= bottom + 1 || bottom === photo.height)
-    : value * photo.width >= (x && x - 1) && (value * photo.width <= right + 1 || right === photo.width));
+    ? (!y || value * photo.height >= y - 1) && (value * photo.height <= bottom + 1 || bottom === photo.height)
+    : (!x || value * photo.width >= x - 1) && (value * photo.width <= right + 1 || right === photo.width));
 }
 
 async function skinOf(print: RGBAImage) {
@@ -63,7 +61,7 @@ async function skinOf(print: RGBAImage) {
 }
 
 /** The crop cut from the original once more, at the resolution the camera delivered and in a single resample. */
-async function cutFullSize({ original, burst, negative, geometry, size, enhance, beauty, colorSpace }: FullSizeInput): Promise<RGBAImage | null> {
+async function cutFullSize({ original, burst, negative, geometry, size, colorSpace }: FullSizeInput): Promise<RGBAImage | null> {
   const merged = negative && covers(negative, await sizeOf(negative.blob), geometry) ? negative : null;
   const bitmap = await createImageBitmap(merged?.blob ?? original, { imageOrientation: "from-image" });
   const photo = merged?.photo ?? { width: bitmap.width, height: bitmap.height }, origin = { x: merged?.x ?? 0, y: merged?.y ?? 0 };
@@ -73,8 +71,7 @@ async function cutFullSize({ original, burst, negative, geometry, size, enhance,
     const down = Math.max(distance(corners[0], corners[3]), distance(corners[1], corners[2]));
     const natural = Math.max(across / size.width, down / size.height);
     if (natural < 0.95) return null;
-    const scale = enhance && beauty ? Math.min(natural, Math.sqrt(MAX_BEAUTY_PIXELS / (size.width * size.height))) : natural;
-    const width = Math.round(size.width * scale), height = Math.round(size.height * scale);
+    const width = Math.round(size.width * natural), height = Math.round(size.height * natural);
 
     const nodes = Array.from({ length: GEOMETRY_GRID ** 2 }, (_, i) => node(i % GEOMETRY_GRID, Math.floor(i / GEOMETRY_GRID)));
     const [left, areaWidth] = bound(nodes, "x", bitmap.width, MARGIN), [top, areaHeight] = bound(nodes, "y", bitmap.height, MARGIN);
@@ -85,7 +82,7 @@ async function cutFullSize({ original, burst, negative, geometry, size, enhance,
     const flat = plane && nodes.every((point, i) => distance(local(point), applyHomography(plane, { x: i % GEOMETRY_GRID / LAST, y: Math.floor(i / GEOMETRY_GRID) / LAST })) < FLAT);
     const print = flat ? await cutFlat(area, quad, width, height) : warpPatch(area, width, height, (u, v) => local(at(u, v)));
     if (flat && burst.length && !merged) {
-      const started = performance.now(), used = await mergeBurst(print, corners, photo, burst);
+      const started = performance.now(), used = await mergeBurst(print, corners, photo, burst, colorSpace);
       console.info(`[burst] averaged ${used + 1} of ${burst.length + 1} frames in ${Math.round(performance.now() - started)} ms`);
     }
     return print;
@@ -96,10 +93,15 @@ async function cutFullSize({ original, burst, negative, geometry, size, enhance,
 
 /** The finished crop at full size, never encoded on the way. Null when the stored crop is larger, as it is after upscaling. */
 export async function renderFullSize(input: FullSizeInput): Promise<RGBAImage | null> {
+  const started = performance.now();
   try {
-    const print = await cutFullSize(input);
+    const print = await cutFullSize(input), cut = performance.now();
     if (!print || !input.enhance) return print;
-    return await enhancePrint(print, input.gain, input.beauty ? await skinOf(print) : null, false, true);
+    const field = input.gain && { ...input.gain, data: new Float32Array(await input.gain.data.arrayBuffer()) };
+    const gain = field && input.colorSpace === "display-p3" ? wideGain(field) : field;
+    const finished = await enhancePrint(print, gain, input.beauty ? await skinOf(print) : null, false, true);
+    console.info(`[save] ${print.width}×${print.height}: cut ${Math.round(cut - started)} ms, clean ${Math.round(performance.now() - cut)} ms`);
+    return finished;
   } finally {
     releaseImages();
   }
@@ -108,18 +110,18 @@ export async function renderFullSize(input: FullSizeInput): Promise<RGBAImage | 
 const NEGATIVE_MARGIN = 0.06;
 
 /** Averages a burst once and for all, so the frames don't have to be kept. Null when none of them could be used. */
-export async function mergeNegative({ original, burst, geometry }: MergeInput): Promise<Negative | null> {
+export async function mergeNegative({ original, burst, geometry, colorSpace }: MergeInput): Promise<Negative | null> {
   const bitmap = await createImageBitmap(original, { imageOrientation: "from-image" });
   const photo = { width: bitmap.width, height: bitmap.height };
   const { node } = footprint(geometry, photo);
   const corners = [node(0, 0), node(LAST, 0), node(LAST, LAST), node(0, LAST)];
   const margin = Math.round(NEGATIVE_MARGIN * Math.max(distance(corners[0], corners[2]), distance(corners[1], corners[3])));
   const [x, width] = bound(corners, "x", photo.width, margin), [y, height] = bound(corners, "y", photo.height, margin);
-  const area = readArea(bitmap, x, y, width, height);
+  const area = readArea(bitmap, x, y, width, height, colorSpace);
   bitmap.close();
-  const used = await mergeBurst(area, [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }], photo, burst);
+  const used = await mergeBurst(area, [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }], photo, burst, colorSpace);
   if (!used) return null;
-  const png = createPngWriter(width, height, []);
+  const png = createPngWriter(width, height, await colourChunks(colorSpace));
   for (let row = 0; row < height; row += ROWS) await png.write(area.data.subarray(row * width * 4, Math.min(height, row + ROWS) * width * 4));
   return { blob: await png.finish(), x, y, photo };
 }

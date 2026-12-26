@@ -1,4 +1,4 @@
-import type { EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, ProcessInput, ProcessResult, SaveInput, SignatureLayer, StageProgress } from "../types";
+import type { EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, ProcessInput, ProcessResult, SavedFile, SaveInput, SignatureLayer, StageProgress } from "../types";
 import { ModelError } from "./errors";
 import { pageReady } from "../isolation";
 
@@ -74,7 +74,7 @@ function warmLive(mode?: Format) {
 export const engine = {
   process: (input: ProcessInput, onProgress: (progress: StageProgress) => void) => still.call<ProcessResult>({ type: "process", input }, [], onProgress),
   live: (frame: ImageBitmap, mode?: Format) => live.call<LiveResult>({ type: "live", frame, mode }, [frame]),
-  save: (input: SaveInput) => still.call<Blob>({ type: "save", input }),
+  save: (input: SaveInput) => still.call<SavedFile>({ type: "save", input }),
   png: (frame: ImageBitmap) => frames.call<Blob>({ type: "png", frame }, [frame]),
   merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
   releaseSave: () => still.call<null>({ type: "release" }),

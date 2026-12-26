@@ -2,7 +2,7 @@ import { censorLayer } from "../censor/render";
 import { createFoil } from "../effects/render";
 import type { RGBAImage } from "../imaging/raster";
 import { exifOf, withExif } from "../photoFile";
-import type { SaveInput } from "../types";
+import type { SavedFile, SaveInput } from "../types";
 import { readPixels } from "./codec";
 import { renderFullSize } from "./fullSize";
 import { colourChunks, createPngWriter } from "./png";
@@ -13,7 +13,7 @@ const PREVIEW_SIDE = 1600;
 const MAX_JPEG_PIXELS = 4096 * 4096;
 const JPEG_QUALITY = 0.97;
 
-type Picture = { image: RGBAImage; colorSpace: PredefinedColorSpace };
+type Picture = { image: RGBAImage; colorSpace: PredefinedColorSpace; reduced?: boolean };
 
 let held: { key: string; picture: Promise<Picture> } | null = null;
 
@@ -25,11 +25,13 @@ export async function releaseSave() {
 const stored = async (blob: Blob, side?: number): Promise<Picture> => ({ image: await readPixels(blob, side), colorSpace: "srgb" });
 
 async function finished({ full, output }: SaveInput): Promise<Picture> {
+  let reduced = false;
   const image = full && await renderFullSize(full).catch((error) => {
     console.warn("Could not render the full size, saving the stored crop", error);
+    reduced = true;
     return null;
   });
-  return image ? { image, colorSpace: full!.colorSpace } : stored(output);
+  return image ? { image, colorSpace: full!.colorSpace } : { ...await stored(output), reduced };
 }
 
 function pictureFor(input: SaveInput) {
@@ -47,9 +49,10 @@ function context2d(width: number, height: number, colorSpace: PredefinedColorSpa
 }
 
 /** The finished file: the picture's own pixels with the censor and the shine on top, a strip at a time. */
-export async function saveFile(input: SaveInput): Promise<Blob> {
-  const { image, colorSpace } = await pictureFor(input);
+export async function saveFile(input: SaveInput): Promise<SavedFile> {
+  const { image, colorSpace, reduced = false } = await pictureFor(input);
   const { width, height, data } = image;
+  const started = performance.now();
   const { type, edit, signature, surface, taken, inches } = input;
   const density = inches && Math.max(width, height) / inches;
   const exif = taken && exifOf(taken, density);
@@ -79,7 +82,10 @@ export async function saveFile(input: SaveInput): Promise<Blob> {
     if (exif) extras.push({ type: "eXIf", data: exif });
     const png = createPngWriter(width, height, extras);
     for (let top = 0; top < height; top += ROWS) await png.write(pixels(top, Math.min(ROWS, height - top)));
-    return png.finish();
+    foil?.close();
+    const blob = await png.finish();
+    console.info(`[save] composed and written in ${Math.round(performance.now() - started)} ms`);
+    return { blob, reduced };
   }
 
   const scale = Math.min(1, Math.sqrt(MAX_JPEG_PIXELS / (width * height)));
@@ -97,6 +103,7 @@ export async function saveFile(input: SaveInput): Promise<Blob> {
     piece.putImageData(rgba, 0, 0);
     whole.drawImage(piece.canvas, 0, 0, width, rows, 0, from, whole.canvas.width, to - from);
   }
+  foil?.close();
   const jpeg = await whole.canvas.convertToBlob({ type, quality: JPEG_QUALITY });
-  return exif ? withExif(jpeg, exif) : jpeg;
+  return { blob: exif ? await withExif(jpeg, exif) : jpeg, reduced };
 }

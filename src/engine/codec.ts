@@ -50,11 +50,11 @@ export function readArea(bitmap: ImageBitmap, x: number, y: number, width: numbe
   return { width, height, data };
 }
 
-export async function readPixels(blob: Blob, side = Infinity) {
+export async function readPixels(blob: Blob, side = Infinity, colorSpace: PredefinedColorSpace = "srgb") {
   const bitmap = await createImageBitmap(blob);
   const scale = side / Math.max(bitmap.width, bitmap.height);
   if (scale < 1) return readBitmap(bitmap, Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
-  const image = readArea(bitmap, 0, 0, bitmap.width, bitmap.height);
+  const image = readArea(bitmap, 0, 0, bitmap.width, bitmap.height, colorSpace);
   bitmap.close();
   return image;
 }

@@ -1,7 +1,7 @@
 import { endPreview, exportPhoto, exportPreview, exportZip, shine } from "../exporting";
 import { mayShowOriginal } from "../safeBase";
 import { store } from "../store";
-import { censorNeedsReview, censorOf, Photo, photoState } from "../types";
+import { censorNeedsReview, censorOf, Photo, photoState, signatureOf } from "../types";
 import { $, urlFor } from "./dom";
 import { explain } from "./errors";
 import { nav, Page } from "./nav";
@@ -61,7 +61,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     const needsReview = censorNeedsReview(photo);
     const censor = censorOf(photo);
     $<HTMLButtonElement>("export-zip").disabled = !store.all().some((other) => photoState(other) === "ready");
-    const key = JSON.stringify([photo.id, photo.renderedKey, photo.output && urlFor(photo.output), censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview, shine.get()]);
+    const key = JSON.stringify([photo.id, photo.renderedKey, photo.output && urlFor(photo.output), censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview, shine.get(), !!signatureOf(photo)]);
     if (key === shown) return;
     shown = key;
     const preview = $<HTMLImageElement>("save-preview");

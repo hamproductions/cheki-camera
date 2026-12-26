@@ -184,8 +184,8 @@ function refused(reason: string) {
   return null;
 }
 
-async function alignTo(cv: Cv, print: RGBAImage, small: RGBAImage, still: Cv, blur: number, sharp: number, frame: BurstFrame, toPhoto: Matrix, photo: Size): Promise<Aligned | null> {
-  const image = await readPixels(frame.blob);
+async function alignTo(cv: Cv, print: RGBAImage, small: RGBAImage, still: Cv, blur: number, sharp: number, frame: BurstFrame, toPhoto: Matrix, photo: Size, colorSpace: PredefinedColorSpace): Promise<Aligned | null> {
+  const image = await readPixels(frame.blob, Infinity, colorSpace);
   const [x, y, w, h] = frame.area;
   const guess = multiply(multiply(stretch(image.width / (w * photo.width), image.height / (h * photo.height)), shift(-x * photo.width, -y * photo.height)), toPhoto);
   const k = print.width / small.width, up = stretch(k, print.height / small.height);
@@ -217,7 +217,7 @@ export async function cutFlat(area: RGBAImage, quad: Quad, width: number, height
 }
 
 /** Averages the frames into `print`, whose pixels came from `quad` of the photo. Returns how many frames took part. */
-export async function mergeBurst(print: RGBAImage, quad: Quad, photo: Size, frames: BurstFrame[]) {
+export async function mergeBurst(print: RGBAImage, quad: Quad, photo: Size, frames: BurstFrame[], colorSpace: PredefinedColorSpace = "srgb") {
   const { width, height, data } = print;
   const toPhoto = homography(corners(width, height), quad);
   if (!toPhoto || !frames.length) return 0;
@@ -229,7 +229,7 @@ export async function mergeBurst(print: RGBAImage, quad: Quad, photo: Size, fram
   const aligned: Aligned[] = [];
   try {
     for (const frame of frames) {
-      const found = await alignTo(cv, print, small, still, blur, sharp, frame, toPhoto, photo).catch((error) => {
+      const found = await alignTo(cv, print, small, still, blur, sharp, frame, toPhoto, photo, colorSpace).catch((error) => {
         console.warn("Could not use an extra frame", error);
         return null;
       });

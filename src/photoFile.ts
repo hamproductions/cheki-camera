@@ -120,7 +120,7 @@ const JPEG_START = [0xff, 0xd8, 0xff];
 /** Size and end of the JPEG that starts here, or null when these bytes only look like one. */
 function jpegAt(bytes: Uint8Array, start: number) {
   let pixels = 0;
-  for (let at = start + 2; at + 9 < bytes.length && bytes[at] === 0xff;) {
+  for (let at = start + 2; at + 1 < bytes.length && bytes[at] === 0xff;) {
     const marker = bytes[at + 1];
     if (marker === 0xd9) return pixels ? { pixels, start, end: at + 2 } : null;
     if (marker < 0xc0 || marker === 0xff) return null;
