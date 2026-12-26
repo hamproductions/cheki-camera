@@ -1,9 +1,9 @@
-import { exportZip } from "../exporting";
 import { store } from "../store";
 import { photoState } from "../types";
 import { needsCropCheck } from "./cropCheck";
 import { $, errorText, notify } from "./dom";
 import { nav, Page } from "./nav";
+import { saveMany } from "./saveManySheet";
 import { setUpGalleryColumns } from "./galleryColumns";
 import { confirmDelete } from "./sheets";
 import { createPhotoList } from "./strip";
@@ -53,7 +53,7 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
     $("select-cancel").hidden = $("select-all").hidden = $("select-bar").hidden = !selected;
     $("gallery-empty").hidden = !!store.all().length;
     $("photos-grid").hidden = !store.all().length;
-    $<HTMLButtonElement>("select-zip").disabled = !chosen().some((photo) => photoState(photo) === "ready");
+    $<HTMLButtonElement>("select-save").disabled = !chosen().some((photo) => photoState(photo) === "ready");
     $<HTMLButtonElement>("select-delete").disabled = !count;
   };
 
@@ -74,7 +74,11 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
     selected = new Set(allSelected() ? [] : store.all().map((photo) => photo.id));
     render();
   });
-  $("select-zip").addEventListener("click", () => exportZip(chosen()));
+  $("select-save").addEventListener("click", async () => {
+    const ids = chosen().map((photo) => photo.id);
+    await nav.back();
+    saveMany(ids);
+  });
   $("select-delete").addEventListener("click", () => {
     const ids = chosen().map((photo) => photo.id);
     confirmDelete(ids.length === 1 ? "Delete this photo?" : `Delete ${ids.length} photos?`, async () => {

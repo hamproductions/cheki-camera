@@ -2,7 +2,8 @@ import { videoToStill } from "../camera/mapping";
 import type { StillCamera } from "../camera/stills";
 import type { Quad } from "../imaging/geometry";
 import { addPhotos, queue } from "../queue";
-import { store } from "../store";
+import { files } from "../fileCache";
+import { roomLeft, store } from "../store";
 import { engine } from "../engine/client";
 import type { BurstFrame, Format, Size } from "../types";
 import { blobDataUrl } from "../effects/canvas";
@@ -21,7 +22,6 @@ const EXTRA_WAIT_MS = 700;
 /** Frames much smaller than the photo would blur it. */
 const EXTRA_SIZE = 0.7;
 const TARGET_MARGIN = 0.12;
-const MAX_STORAGE = 0.5;
 
 const LIVE_SIDE = 480;
 
@@ -106,11 +106,6 @@ async function extras(video: HTMLVideoElement, area: Rect) {
   return found;
 }
 
-const roomLeft = async () => {
-  const { usage = 0, quota = 0 } = await navigator.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? {};
-  return !quota || usage / quota < MAX_STORAGE;
-};
-
 /** Frames of this many shots may wait in memory for the finished print, which comes first. */
 const HELD_SHOTS = 2;
 const HELD_CHECK_MS = 500;
@@ -182,7 +177,7 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
   if (!first) void quick.then((crop) => crop && Promise.all(ids.map((id) => store.update(id, (current) => current.output ? {} : { quick: crop, thumb: crop }))));
   void quick.finally(() => backup.close());
   const found = await more;
-  const useful = ids.length > 0 && found.length > 0 && Math.max(preview.width, preview.height) >= EXTRA_SIZE * Math.max(source.width, source.height) && await roomLeft();
+  const useful = ids.length > 0 && found.length > 0 && Math.max(preview.width, preview.height) >= EXTRA_SIZE * Math.max(source.width, source.height) && (await roomLeft() || await files.clear() && await roomLeft());
   if (useful) void keepExtras(ids, found, map, area).catch((error) => {
     found.forEach(({ bitmap }) => bitmap.close());
     console.warn("Could not keep the extra frames", error);

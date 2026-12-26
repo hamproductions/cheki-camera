@@ -66,7 +66,9 @@ const UPSCALE_CHECK_MS = 3000;
 const EDITORS = ["crop-view", "enhance-view", "signature-view", "censor-view"];
 
 const cameraActive = () => !!document.querySelector<HTMLVideoElement>("#video")?.srcObject;
-const mayUpscale = () => !running && !document.hidden && !cameraActive() && !nextPending() && !EDITORS.includes(nav.screen()) && !document.querySelector("dialog[open]");
+let held = false;
+/** Nobody is waiting for anything, so the engine is free for work that can wait. */
+export const mayUpscale = () => !running && !held && !document.hidden && !cameraActive() && !nextPending() && !EDITORS.includes(nav.screen()) && !document.querySelector("dialog[open]");
 
 /** What is left to do once nobody is waiting: signatures first, since they show, then upscaling, then merging bursts. */
 async function upscaleWhenIdle() {
@@ -77,7 +79,7 @@ async function upscaleWhenIdle() {
   if (inking || !mayUpscale()) return;
   if (store.all().some(inkDue)) return inkBacklog();
   const photo = store.all().find((candidate) => candidate.upscaleDue && photoState(candidate) === "ready");
-  if (!photo) return mergeOne();
+  if (!photo) return await mergeOne() || spare?.();
   upscaling = true;
   try {
     await processOne(photo, () => {}, true);
@@ -86,13 +88,35 @@ async function upscaleWhenIdle() {
   }
 }
 
+let spare: (() => Promise<unknown>) | null = null;
+
+/** Work for when really nothing else is left, repeated for as long as it finds something. A new photo cancels it. */
+export function whenSpare(work: () => Promise<boolean>) {
+  spare = async () => {
+    let more = false;
+    upscaling = true;
+    try {
+      more = await work();
+    } finally {
+      upscaling = false;
+    }
+    if (more) void upscaleWhenIdle();
+  };
+}
+
+/** Keeps the engine free while photos are being saved. */
+export function holdSpare(on: boolean) {
+  held = on;
+  if (on && upscaling) engine.cancelBackground();
+}
+
 /** Bursts that could not be merged or stored. They stay as they are and are averaged when the photo is saved. */
 const unmerged = new Set<string>();
 
 /** Turns one burst into a single lossless picture, since the frames fill the storage. */
 async function mergeOne() {
   const photo = store.all().find(({ id, burst, geometry }) => burst && geometry && !unmerged.has(id));
-  if (!photo?.burst || !photo.geometry) return;
+  if (!photo?.burst || !photo.geometry) return false;
   const { id, original, burst, geometry } = photo;
   upscaling = true;
   try {
@@ -105,6 +129,7 @@ async function mergeOne() {
   } finally {
     upscaling = false;
   }
+  return true;
 }
 
 setInterval(upscaleWhenIdle, UPSCALE_CHECK_MS);

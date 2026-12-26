@@ -13,6 +13,7 @@ import { loadPhotos } from "./ui/loadPhotos";
 import { setUpUnsaved } from "./ui/unsaved";
 import { createGallery } from "./ui/gallery";
 import { nav, Page } from "./ui/nav";
+import { setUpSaveMany } from "./ui/saveManySheet";
 import { setupSettings } from "./ui/settings";
 import { watchLatest, watchProgress } from "./ui/strip";
 
@@ -56,4 +57,5 @@ store.subscribe(() => pruneUrls(new Set(store.all().flatMap((p) => [p.original, 
 
 loadPhotos();
 fitSegments();
+setUpSaveMany();
 setUpOffline();

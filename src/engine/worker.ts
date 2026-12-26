@@ -55,7 +55,7 @@ function handle(request: Exclude<EngineRequest, { type: "cancel" }>) {
   }
   if (request.type === "live") return detectLive(request.frame, request.mode, request.calm);
   if (request.type === "quick") return quickCrop(request.frame, request.quad);
-  if (request.type === "save") return saveFile(request.input);
+  if (request.type === "save") return request.input.background ? inBackground(() => saveFile(request.input)) : saveFile(request.input);
   if (request.type === "release") return releaseSave();
   if (request.type === "merge") return mergeNegative(request.input);
   if (request.type === "png") return toPng(request.frame);
@@ -65,7 +65,7 @@ function handle(request: Exclude<EngineRequest, { type: "cancel" }>) {
 
 self.addEventListener("message", async ({ data }: MessageEvent<EngineRequest>) => {
   if (data.type === "cancel") return cancelBackground();
-  if (data.type === "process" && data.input.background) requestBackground();
+  if ((data.type === "process" || data.type === "save") && data.input.background) requestBackground();
   try {
     send({ id: data.id, result: await enqueue<unknown>(() => handle(data)) });
     if (data.type === "warm" && !LIVE_WORKER) warmExtras().catch((error) => console.warn("Engine warm-up failed", error));

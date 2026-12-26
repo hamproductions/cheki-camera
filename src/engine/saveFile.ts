@@ -3,6 +3,7 @@ import { createFoil } from "../effects/render";
 import type { RGBAImage } from "../imaging/raster";
 import { exifOf, withExif } from "../photoFile";
 import type { SavedFile, SaveInput } from "../types";
+import { CANCELLED, checkpoint } from "./background";
 import { readPixels } from "./codec";
 import { renderFullSize } from "./fullSize";
 import { colourChunks, createPngWriter } from "./png";
@@ -27,6 +28,7 @@ const stored = async (blob: Blob, side?: number): Promise<Picture> => ({ image: 
 async function finished({ full, output }: SaveInput): Promise<Picture> {
   let reduced = false;
   const image = full && await renderFullSize(full).catch((error) => {
+    if (error instanceof Error && error.message === CANCELLED) throw error;
     console.warn("Could not render the full size, saving the stored crop", error);
     reduced = true;
     return null;
@@ -36,6 +38,7 @@ async function finished({ full, output }: SaveInput): Promise<Picture> {
 
 function pictureFor(input: SaveInput) {
   if (input.preview) return stored(input.output, PREVIEW_SIDE);
+  if (input.background) return finished(input);
   if (held?.key !== input.key) held = { key: input.key, picture: finished(input) };
   const own = held;
   own.picture.catch(() => { if (held === own) held = null; });
@@ -81,7 +84,10 @@ export async function saveFile(input: SaveInput): Promise<SavedFile> {
     }
     if (exif) extras.push({ type: "eXIf", data: exif });
     const png = createPngWriter(width, height, extras);
-    for (let top = 0; top < height; top += ROWS) await png.write(pixels(top, Math.min(ROWS, height - top)));
+    for (let top = 0; top < height; top += ROWS) {
+      await checkpoint();
+      await png.write(pixels(top, Math.min(ROWS, height - top)));
+    }
     foil?.close();
     const blob = await png.finish();
     console.info(`[save] composed and written in ${Math.round(performance.now() - started)} ms`);

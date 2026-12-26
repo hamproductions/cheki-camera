@@ -1,9 +1,18 @@
+import { files } from "./fileCache";
 import { DEFAULT_SETTINGS, Photo } from "./types";
 
 type Change = Partial<Photo> | ((photo: Photo) => Partial<Photo>);
 
 const DB_NAME = "cheki-camera";
 const STORE = "photos";
+
+/** Extra frames are a convenience; they stop at half of what the browser allows, so photos always fit. */
+const MAX_STORAGE = 0.5;
+
+export const roomLeft = async (share = MAX_STORAGE) => {
+  const { usage = 0, quota = 0 } = await navigator.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? {};
+  return !quota || usage / quota < share;
+};
 
 let database: Promise<IDBDatabase> | undefined;
 let photos: Photo[] = [];
@@ -50,6 +59,17 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
   });
 }
 
+/** Writes photos. When the storage is full, the files made ahead of time make room first. */
+async function write<T>(run: (store: IDBObjectStore) => IDBRequest<T>) {
+  try {
+    return await transact("readwrite", run);
+  } catch (error) {
+    const full = error instanceof DOMException && error.name === "QuotaExceededError";
+    if (!full || !await files.clear().catch(() => false)) throw error;
+    return transact("readwrite", run);
+  }
+}
+
 function serialize(task: () => Promise<void> | void) {
   const result = pending.then(task);
   pending = result.catch(() => undefined);
@@ -72,9 +92,10 @@ export const store = {
   load: () => serialize(async () => {
     const saved = await transact<Photo[]>("readonly", (s) => s.getAll());
     publish(saved.map((photo) => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings, upright: photo.settings.upright ?? !photo.settings.turns }, error: "" })).sort((a, b) => a.createdAt - b.createdAt));
+    await files.load(new Set(saved.filter((photo) => !photo.saved).map(({ id }) => id))).catch((error) => console.warn("Could not open the prepared files", error));
   }),
   add: (photo: Photo) => serialize(async () => {
-    await transact("readwrite", (s) => s.put(photo));
+    await write((s) => s.put(photo));
     publish([...photos, photo]);
   }),
   expand: (id: string, build: (photo: Photo) => Photo[]) => serialize(async () => {
@@ -84,7 +105,7 @@ export const store = {
     if (!expanded.length || expanded[0].id !== id) throw new Error("The original photo must be retained.");
     const ids = new Set(expanded.map((photo) => photo.id));
     if (ids.size !== expanded.length || photos.some((photo) => photo.id !== id && ids.has(photo.id))) throw new Error("Duplicate photo identifier.");
-    await transact("readwrite", (s) => {
+    await write((s) => {
       let request = s.put(expanded[0]);
       for (const photo of expanded.slice(1)) request = s.put(photo);
       return request;
@@ -95,8 +116,17 @@ export const store = {
     const current = store.get(id);
     if (!current) return;
     const updated = { ...current, ...(typeof change === "function" ? change(current) : change) };
-    if (!drafts.has(id)) await transact("readwrite", (s) => s.put(updated));
+    if (!drafts.has(id)) await write((s) => s.put(updated));
     publish(replaced(updated));
+  }),
+  /** Changes a photo for good, even while an editor is open that may still be cancelled. */
+  keep: (id: string, change: Partial<Photo>) => serialize(async () => {
+    const current = store.get(id), committed = store.saved(id);
+    if (!current || !committed) return;
+    const updated = { ...committed, ...change };
+    await write((s) => s.put(updated));
+    if (drafts.has(id)) drafts.set(id, updated);
+    publish(replaced({ ...current, ...change }));
   }),
   draft: (id: string) => serialize(() => {
     const current = store.get(id);
@@ -105,7 +135,7 @@ export const store = {
   commit: (id: string) => serialize(async () => {
     const current = store.get(id);
     if (!drafts.has(id) || !current) return;
-    await transact("readwrite", (s) => s.put(current));
+    await write((s) => s.put(current));
     drafts.delete(id);
   }),
   discard: (id: string) => serialize(() => {
@@ -119,6 +149,7 @@ export const store = {
   }),
   remove: (id: string) => serialize(async () => {
     await transact("readwrite", (s) => s.delete(id));
+    void files.drop(id);
     publish(photos.filter((photo) => photo.id !== id));
   })
 };

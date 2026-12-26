@@ -117,6 +117,11 @@
     </div>
   </header>
   <div class="overlay-anchor"><div class="progress stage-banner" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div></div>
+  <div id="saving-banner" class="banner banner-inline" hidden>
+    <p id="saving-text" role="status"></p>
+    <button type="button" id="saving-continue" class="btn btn-tonal">Continue</button>
+    <button type="button" id="saving-dismiss" class="btn btn-text">Dismiss</button>
+  </div>
   <div id="gallery-body" class="screen-body">
     <ul id="photos-grid" class="photo-grid" aria-label="Photos"></ul>
     <div id="gallery-empty" class="empty">
@@ -135,7 +140,7 @@
     </div>
   </div>
   <div id="select-bar" class="actionbar" hidden>
-    <button type="button" id="select-zip" class="btn btn-primary btn-block">Save ZIP</button>
+    <button type="button" id="select-save" class="btn btn-primary btn-block">Save photos</button>
     <button type="button" id="select-delete" class="btn btn-tonal btn-danger btn-block">Delete</button>
   </div>
 </section>
@@ -382,8 +387,18 @@
     <div class="list">
       <button type="button" id="save-original" class="row" hidden><span class="row-label">Original<small>Unedited, uncensored</small></span><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg></button>
       <button type="button" id="save-formats" class="row" aria-haspopup="dialog"><span class="row-label">Other formats</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
-      <button type="button" id="export-zip" class="row"><span class="row-label">All photos<small>ZIP of lossless PNGs</small></span><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg></button>
+      <button type="button" id="export-all" class="row"><span class="row-label">All photos<small>Every finished photo as its own file</small></span><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg></button>
     </div>
+  </div>
+</dialog>
+
+<dialog id="many-sheet" class="sheet" aria-labelledby="many-title">
+  <div class="sheet-body">
+    <header><h2 id="many-title">Save photos</h2><button type="button" class="btn btn-text" data-close>Close</button></header>
+    <div class="progress"><p id="many-state" role="status"></p><progress id="many-progress" max="1" value="0" aria-labelledby="many-state"></progress></div>
+    <div id="many-notes" class="many-notes"></div>
+    <button type="button" id="many-go" class="btn btn-primary btn-block">Saving…</button>
+    <button type="button" id="many-again" class="btn btn-tonal btn-block" hidden>Something missing? Save all again</button>
   </div>
 </dialog>
 
