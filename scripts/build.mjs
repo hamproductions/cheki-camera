@@ -46,10 +46,11 @@ async function copy(from, to) {
 /** The vendored OpenCV carries its WebAssembly as text. As a file it is a quarter smaller, compiles while it downloads and stays compiled in the browser's cache. */
 async function splitOpenCv() {
   const script = await readFile(join(dist, `${OPENCV}.js`), "latin1");
-  const embedded = /"data:application\/octet-stream;base64,([A-Za-z0-9+/=]{1000,})"/.exec(script);
-  if (!embedded) throw new Error("No embedded WebAssembly in opencv.js");
-  await writeFile(join(dist, `${OPENCV}.wasm`), Buffer.from(embedded[1], "base64"));
-  await writeFile(join(dist, `${OPENCV}.js`), script.replace(embedded[0], () => `"${OPENCV}.wasm"`), "latin1");
+  const prefix = '"data:application/octet-stream;base64,', start = script.indexOf(`${prefix}AGFzb`), end = script.indexOf('"', start + prefix.length);
+  if (start < 0) throw new Error("No embedded WebAssembly in opencv.js");
+  const wasm = Buffer.from(script.slice(start + prefix.length, end), "base64");
+  await writeFile(join(dist, `${OPENCV}.wasm`), wasm);
+  await writeFile(join(dist, `${OPENCV}.js`), `${script.slice(0, start)}"${OPENCV}.wasm"${script.slice(end + 1)}`, "latin1");
 }
 
 async function bundle(entry, outfile, options) {

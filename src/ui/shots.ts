@@ -172,9 +172,8 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
   if (photo) onSize(source);
   else if (still) notify(`Full photo failed. Saved the preview frame instead: ${area.width}×${area.height}.`);
   const ids: string[] = [];
-  const first = await Promise.race([quick, new Promise<null>((resolve) => setTimeout(() => resolve(null)))]);
-  keepUnsaved(await addPhotos([blob], format, mapped, ids, first));
-  if (!first) void quick.then((crop) => crop && Promise.all(ids.map((id) => store.update(id, (current) => current.output ? {} : { quick: crop, thumb: crop }))));
+  keepUnsaved(await addPhotos([blob], format, mapped, ids, quick));
+  void quick.then((crop) => crop && Promise.all(ids.map((id) => store.update(id, (current) => current.output || current.quick ? {} : { quick: crop, thumb: crop }))));
   void quick.finally(() => backup.close());
   const found = await more;
   const useful = ids.length > 0 && found.length > 0 && Math.max(preview.width, preview.height) >= EXTRA_SIZE * Math.max(source.width, source.height) && (await roomLeft() || await files.clear() && await roomLeft());

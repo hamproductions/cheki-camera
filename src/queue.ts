@@ -254,7 +254,15 @@ let added = 0;
 
 export type FailedShot = { original: Blob; format?: Format; quad: Quad | null; full: boolean };
 
-export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | null)[] = [null], ids: string[] = [], quick: Blob | null = null) {
+/** The quick crop when it is there before the photo's own thumbnail, so that the picture never jumps back. */
+async function firstLook(original: Blob, quick: Promise<Blob | null>) {
+  const whole = thumbnail(original);
+  whole.catch(() => undefined);
+  const crop = await Promise.race([quick.then((found) => found ?? whole.then(() => null)), whole.then(() => null)]);
+  return crop ? { thumb: crop, quick: crop } : { thumb: await whole };
+}
+
+export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | null)[] = [null], ids: string[] = [], quick: Promise<Blob | null> = Promise.resolve(null)) {
   navigator.storage?.persist?.().catch(() => false);
   const failed: FailedShot[] = [];
   for (const [file, quad] of blobs.flatMap((blob) => quads.map((quad) => [blob, quad] as const))) {
@@ -266,8 +274,7 @@ export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | n
         id,
         createdAt: Date.now() * 1000 + (added++ % 1000),
         original,
-        thumb: quick ?? await thumbnail(original),
-        ...(quick && { quick }),
+        ...await firstLook(original, quick),
         settings: { ...DEFAULT_SETTINGS, ...(format && { format }), quad },
         formatChosen: !!format || !!quad,
         extracted: !!quad,

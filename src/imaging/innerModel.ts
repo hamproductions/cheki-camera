@@ -31,12 +31,12 @@ async function windowAt(print: RGBAImage, margin: number): Promise<InnerPhoto | 
   return null;
 }
 
-const EDGES_NEEDED = 3;
+const EDGES_NEEDED = 4;
 const SMALLEST = 0.3;
 
 /**
  * The window the corner model already saw when it found the print in the photo, laid onto the finished crop. Null when
- * too few of its sides turn out to lie on real edges; the crop is then looked at on its own.
+ * one of its sides does not lie on a real edge; the crop is then looked at on its own.
  */
 export function knownInnerPhoto(print: RGBAImage, inner: Quad, photo: { width: number; height: number }): InnerPhoto | null {
   const corners = cornersInPhoto(print);
