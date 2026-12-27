@@ -345,11 +345,12 @@ export const snapDetected = <T extends Detected>(image: RGBAImage, detected: T, 
 /** Last correction of corners the model's own refinement has already placed. A side without an edge under it still looks further out, never further in. */
 export const settleDetected = <T extends Detected>(image: RGBAImage, detected: T): T => withProfiles(image, (source) => snapDetectedInternal(source, detected, (quad) => snapQuadInternal(source, quad, SETTLED_BANDS).quad));
 
-/** How many of a quad's sides lie on a visible straight edge. */
-export const sidesOnEdge = (image: RGBAImage, quad: Quad) => withProfiles(image, (source) => {
+/** Which of a quad's sides lie on a visible straight edge. */
+export const edgeSides = (image: RGBAImage, quad: Quad) => withProfiles(image, (source) => {
   const size = Math.sqrt(polygonArea(quad));
-  return sidesOf(quad).filter((side) => snapSide(source, side, size, ON_EDGE)).length;
+  return sidesOf(quad).map((side) => !!snapSide(source, side, size, ON_EDGE));
 });
+export const sidesOnEdge = (image: RGBAImage, quad: Quad) => edgeSides(image, quad).filter(Boolean).length;
 
 export const refineBromide = (image: RGBAImage, quad: Quad): Quad => withProfiles(image, (source) => refineBromideInternal(source, quad));
 

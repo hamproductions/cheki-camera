@@ -96,10 +96,10 @@ function isStrong({ edges, bands }: FrameEvidence) {
 
 const misfit = ({ edges }: FrameEvidence) => edges.reduce<number>((sum, offset) => sum + Math.abs(offset ?? 0), 0);
 
-/** The instax film a quad plainly is, turned upright, or null. */
-export function filmOf(source: RGBAImage, quad: Quad): Pick<FrameEvidence, "kind" | "quad"> | null {
+/** The instax film a quad plainly is, turned upright, or null. `off` is how far (mm) the photo's worst side lies from where the film has it. */
+export function filmOf(source: RGBAImage, quad: Quad): Pick<FrameEvidence, "kind" | "quad"> & { off: number } | null {
   const [found] = frameEvidence(source, quad).filter(isStrong).sort((a, b) => misfit(a) - misfit(b));
-  return found ?? null;
+  return found ? { ...found, off: Math.max(...found.edges.map((offset) => Math.abs(offset ?? 0))) } : null;
 }
 
 /** The photo window of an upright wide or square print, whose frame the corner model doesn't know. */
@@ -113,18 +113,19 @@ export function filmWindow(print: RGBAImage): InnerPhoto | null {
   return { source: "profile", ...snapWindow(print, rect) };
 }
 
-export type ChekiFrame = { kind: FrameEvidence["kind"]; wholeImage: boolean };
+/** `quad` is what the frame was found in, its thick margin between the third and fourth corner. */
+export type ChekiFrame = { kind: FrameEvidence["kind"]; quad: Quad; wholeImage: boolean };
 
 /**
  * An instax frame that is plainly there: the photo window sits where the film template puts it, thick margin at
  * the bottom, with light paper all round. Looks inside the detected quad first, then at the whole image, which is
- * what an already-cropped cheki fills. It settles the type only: an occluded margin can make the upside-down
- * template fit better, so which way up the print is stays with the corner model.
+ * what an already-cropped cheki fills. In a photo of a print an occluded margin can make the upside-down template fit
+ * better, so there it settles the type only, and which way up a mini print is stays with the corner model.
  */
 export function findChekiFrame(source: RGBAImage, detected: Quad | null): ChekiFrame | null {
   for (const [region, wholeImage] of [[detected, false], [fullImageQuad(source), true]] as const) {
     const [found] = region ? frameEvidence(source, region).filter(isStrong).sort((a, b) => misfit(a) - misfit(b)) : [];
-    if (found) return { kind: found.kind, wholeImage: wholeImage || polygonArea(region!) >= FILLS_IMAGE * source.width * source.height };
+    if (found) return { kind: found.kind, quad: found.quad, wholeImage: wholeImage || polygonArea(region!) >= FILLS_IMAGE * source.width * source.height };
   }
   return null;
 }

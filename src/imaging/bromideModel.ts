@@ -7,6 +7,8 @@ import { quadContains, quadOverlap } from "./quadOverlap";
 import { RGBAImage } from "./raster";
 
 export type BromideDetection = { quad: Quad; confidence: number };
+/** `films` are the prints the model takes for instax. */
+export type FoundPrints = { bromides: BromideDetection[]; films: BromideDetection[] };
 type Size = { width: number; height: number };
 
 const ROWS = 18;
@@ -32,7 +34,8 @@ function fillsFrame(quad: Quad, size: Size) {
     && Math.min(...ys) <= TIGHT.gap * size.height && Math.max(...ys) >= (1 - TIGHT.gap) * size.height;
 }
 
-function wholeImage(like: Quad, size: Size): Quad {
+/** The corners of the image, starting at the one nearest to the first corner of `like`. */
+export function wholeImage(like: Quad, size: Size): Quad {
   const corners = fullImageQuad(size);
   const turned = [0, 1, 2, 3].map((turn) => corners.map((_, i) => corners[(i + turn) % 4]) as Quad);
   const spread = (quad: Quad) => quad.reduce((sum, p, i) => sum + dist(p, like[i]), 0);
@@ -66,7 +69,7 @@ export function enclosingPrint(found: BromideDetection[], cheki: Quad | null, si
   return found.find(({ quad }) => !isTinyPrint(quad, size) && (!center || quadContains(quad, [center, center, center, center])));
 }
 
-export function decodeBromides(data: ModelOutput, box: Letterbox, size: Size): BromideDetection[] {
+export function decodePrints(data: ModelOutput, box: Letterbox, size: Size): FoundPrints {
   const anchors = data.length / ROWS;
   const at = (row: number, i: number) => data instanceof Uint16Array ? fromHalf(data[row * anchors + i]) : data[row * anchors + i];
   const candidates: { index: number; confidence: number; bromide: boolean }[] = [];
@@ -84,20 +87,23 @@ export function decodeBromides(data: ModelOutput, box: Letterbox, size: Size): B
     })) as Quad;
     if (isConvexQuad(quad) && kept.every((other) => quadOverlap(quad, other.quad) < NMS_IOU)) kept.push({ quad, confidence, bromide });
   }
-  return selectPrints(kept, size).filter((detection) => detection.bromide).map(({ quad, confidence }) => ({ quad, confidence }));
+  const prints = selectPrints(kept, size), only = (wanted: boolean) => prints.filter(({ bromide }) => bromide === wanted).map(({ quad, confidence }) => ({ quad, confidence }));
+  return { bromides: only(true), films: only(false) };
 }
 
-export async function detectBromides(source: RGBAImage): Promise<BromideDetection[]> {
+export async function detectPrints(source: RGBAImage): Promise<FoundPrints> {
   const box = letterbox(source.width, source.height);
   const atModelSize = box.width === source.width && box.height === source.height;
   const content = atModelSize ? source : resizeCard(source, box.width, box.height, false, "low");
   const tensor = packLetterbox(content.data, box);
   const output = await runChekiModel("bromide", tensor, [1, 3, POSE_SIZE, POSE_SIZE]);
-  const detections = decodeBromides(output, { ...box, scale: 1 }, content);
-  const refinedQuads = refineBromides(content, detections.map(({ quad }) => quad));
-  return detections.map(({ confidence }, i) => {
-    const refined = refinedQuads[i];
-    const scaled = atModelSize ? refined : refined.map(({ x, y }) => ({ x: x * source.width / content.width, y: y * source.height / content.height })) as Quad;
-    return { quad: scaled, confidence };
-  });
+  const { bromides, films } = decodePrints(output, { ...box, scale: 1 }, content);
+  const inSource = (quad: Quad) => atModelSize ? quad : quad.map(({ x, y }) => ({ x: x * source.width / content.width, y: y * source.height / content.height })) as Quad;
+  const refined = refineBromides(content, bromides.map(({ quad }) => quad));
+  return {
+    bromides: bromides.map(({ confidence }, i) => ({ quad: inSource(refined[i]), confidence })),
+    films: films.map(({ quad, confidence }) => ({ quad: inSource(quad), confidence }))
+  };
 }
+
+export const detectBromides = async (source: RGBAImage) => (await detectPrints(source)).bromides;

@@ -120,7 +120,7 @@ function paperOf({ width, data }: RGBAImage, rects: number[][]) {
 }
 
 /** The frame that belongs to `window` if it is the photo of this film with its thick margin at the window's fourth to third corner. */
-function fitFilm(source: RGBAImage, window: Quad, film: PrintProfile, prior: Quad | null): FilmFit | null {
+function fitFilm(source: RGBAImage, window: Quad, film: PrintProfile, prior: Quad | null, certain: boolean): FilmFit | null {
   const side = (film.width - film.photo.width) / 2, bottom = TOP_MARGIN_MM + film.photo.height;
   const inFilm: Point[] = [{ x: side, y: TOP_MARGIN_MM }, { x: film.width - side, y: TOP_MARGIN_MM }, { x: film.width - side, y: bottom }, { x: side, y: bottom }];
   const toImage = homography(inFilm, window);
@@ -141,7 +141,7 @@ function fitFilm(source: RGBAImage, window: Quad, film: PrintProfile, prior: Qua
     return { vertical, to, at: mm(at), edge: edge && Math.abs(edge.at - mm(at)) <= PLACE * SCALE ? edge : null };
   });
   const plain = sides.every(({ edge }) => edge), below = sides[2].edge?.strength ?? 0;
-  for (let depth = THIN.from; !plain && depth <= THIN.to; depth += THIN.step) {
+  for (let depth = THIN.from; !plain && !certain && depth <= THIN.to; depth += THIN.step) {
     const thin = faintEdge(flat, paper, false, mm(bottom + depth), mm(0), mm(film.width));
     if (thin && thin.strength > Math.max(below, CLEAR * 1.5) && Math.abs(thin.at - mm(bottom + depth)) <= THIN.reach * SCALE) return null;
   }
@@ -163,9 +163,10 @@ function fitFilm(source: RGBAImage, window: Quad, film: PrintProfile, prior: Qua
 /**
  * An instax print found by its photo instead of its paper. On a white table the frame can't be seen, but the photo in it
  * can, and film has fixed measurements. `windows` are quads that may be that photo; the first one's top is trusted
- * when no edge tells which way up it is. Sides nobody can see come from `prior`, the corner model's print, if it is close. A frame with all four edges in place settles it.
+ * when no edge tells which way up it is. Sides nobody can see come from `prior`, the corner model's print, if it is close. A frame with all four edges
+ * in place settles it. `certain` when the print is known to be a cheki: then a line below the photo is writing, not the end of a thin border.
  */
-export function filmFromWindows(source: RGBAImage, windows: Quad[], prior: Quad | null, films = PRINT_PROFILES): FilmFit | null {
+export function filmFromWindows(source: RGBAImage, windows: Quad[], prior: Quad | null, certain: boolean, films = PRINT_PROFILES): FilmFit | null {
   let best: FilmFit | null = null;
   for (const found of windows) {
     const window = snapQuad(source, found, WINDOW_BANDS).quad;
@@ -174,7 +175,7 @@ export function filmFromWindows(source: RGBAImage, windows: Quad[], prior: Quad 
         const turned = [0, 1, 2, 3].map((i) => window[(i + turn) % 4]) as Quad;
         const shape = quadAspect(turned, source) / (film.photo.width / film.photo.height);
         if (Math.abs(Math.log(shape)) > SHAPE) continue;
-        const fit = fitFilm(source, turned, film, prior);
+        const fit = fitFilm(source, turned, film, prior, certain && film.kind === "mini");
         if (fit?.seen === 4) return fit;
         if (fit && (!best || fit.seen > best.seen || fit.seen === best.seen && fit.strength > best.strength * 1.1)) best = fit;
       }

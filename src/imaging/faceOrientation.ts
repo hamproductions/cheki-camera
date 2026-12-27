@@ -40,7 +40,7 @@ function tilted({ width, data }: RGBAImage, window: Rect, step: number) {
   return output;
 }
 
-async function sidewaysTurns(print: RGBAImage, windows: Rect[], readFaces: ReadFaces, { weight, lead }: typeof CARD) {
+async function faceTurns(print: RGBAImage, windows: Rect[], readFaces: ReadFaces, { weight, lead }: typeof CARD, halfTurn = false) {
   const weights = [0, 0, 0, 0];
   for (const window of windows) {
     for (let step = 0; step < STEPS; step++) {
@@ -53,13 +53,14 @@ async function sidewaysTurns(print: RGBAImage, windows: Rect[], readFaces: ReadF
     }
   }
   const best = weights.indexOf(Math.max(...weights));
-  return best % 2 && weights[best] >= weight && weights[best] >= lead * weights[0] && weights[best] >= OPPOSING_LEAD * weights[(best + 2) % 4] ? best : 0;
+  return (best % 2 || halfTurn) && weights[best] >= weight && weights[best] >= lead * weights[0] && weights[best] >= OPPOSING_LEAD * weights[(best + 2) % 4] ? best : 0;
 }
 
 const whole = ({ width, height }: RGBAImage): Rect => ({ x: 0, y: 0, w: width, h: height });
 
 export const cardTurns = (print: RGBAImage, photoWindow: Rect | undefined, readFaces: ReadFaces) =>
-  sidewaysTurns(print, [photoWindow ?? whole(print)], readFaces, CARD);
+  faceTurns(print, [photoWindow ?? whole(print)], readFaces, CARD);
 
-export const photoTurns = (print: RGBAImage, readFaces: ReadFaces) =>
-  sidewaysTurns(print, PHOTO_CROPS.map(([x, y, size]) => ({ x: x * print.width, y: y * print.height, w: size * print.width, h: size * print.height })), readFaces, PHOTO);
+/** `halfTurn`: also turns a print that stands on its head, for one whose corners say nothing about that. */
+export const photoTurns = (print: RGBAImage, readFaces: ReadFaces, halfTurn = false) =>
+  faceTurns(print, PHOTO_CROPS.map(([x, y, size]) => ({ x: x * print.width, y: y * print.height, w: size * print.width, h: size * print.height })), readFaces, PHOTO, halfTurn);
