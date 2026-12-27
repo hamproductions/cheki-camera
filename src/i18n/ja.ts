@@ -336,6 +336,7 @@ export const TEMPLATES: [string, string][] = [
   ["Something went wrong. {x}", "問題が発生しました。$1"],
   ["{n} shots are not saved.", "$1枚が保存されていません。"],
   ["{n} shots are not saved. Storage is full.", "$1枚が保存されていません。保存容量がいっぱいです。"],
+  ["Couldn't store {n} of {n}. Try again.", "$2枚中$1枚を保管できませんでした。もう一度お試しください。"],
   ["Couldn't add {n} of {n}. Use JPEG or PNG.", "$2枚中$1枚を追加できませんでした。JPEG か PNG を使ってください。"],
   ["Couldn't capture that frame: {x}", "撮影できませんでした：$1"],
   ["Full photo failed. Saved the preview frame instead: {n}×{n}.", "高画質の撮影に失敗しました。代わりにプレビュー画像を保存しました：$1×$2"],

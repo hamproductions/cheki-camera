@@ -73,9 +73,25 @@ async function withRoom<T>(task: () => Promise<T>) {
   }
 }
 
+/** One record after the other, since those of a private window carry all their pictures with them. */
+async function readAll() {
+  const transaction = await begin("readonly"), found: Photo[] = [];
+  return new Promise<Photo[]>((resolve, reject) => {
+    const request = transaction.objectStore(STORE).openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      found.push(restored(cursor.value as Photo));
+      cursor.continue();
+    };
+    transaction.oncomplete = () => resolve(found);
+    transaction.onabort = () => reject(transaction.error ?? new Error("Could not read the photos"));
+  });
+}
+
 /** Reads and writes one record in a single step. False when the photo is gone. */
 async function amend(id: string, change: Change) {
-  /** Turning files into bytes takes longer than a transaction lives. A private window has no second one that could write in between. */
+  /** Turning files into bytes takes longer than a transaction lives, so another tab could write in between. Safari gives every private tab a store of its own. */
   if (isPrivate()) {
     const stored = await transact<Photo | undefined>("readonly", (store) => store.get(id));
     if (stored) await write([changed(restored(stored), change)]);
@@ -120,7 +136,7 @@ export const store = {
   /** The photo without the changes of an editor that is still open. */
   saved: (id: string) => drafts.get(id) ?? store.get(id),
   load: () => serialize(async () => {
-    const saved = (await transact<Photo[]>("readonly", (s) => s.getAll())).map(restored);
+    const saved = await readAll();
     publish(saved.map((photo) => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings, upright: photo.settings.upright ?? !photo.settings.turns }, error: "" })).sort((a, b) => a.createdAt - b.createdAt));
     await files.load(new Set(saved.filter((photo) => !photo.saved).map(({ id }) => id))).catch((error) => console.warn("Could not open the prepared files", error));
   }),

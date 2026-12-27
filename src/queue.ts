@@ -3,7 +3,7 @@ import { CANCELLED } from "./engine/background";
 import { engine } from "./engine/client";
 import type { Quad } from "./imaging/geometry";
 import { colorSpaceOf, openRaw } from "./photoFile";
-import { isPrivate } from "./storable";
+import { isPrivate, StorageRefused } from "./storable";
 import { store } from "./store";
 import { DEFAULT_SETTINGS, Format, Photo, photoState, ProcessResult, renderKey, signatureKey, signatureOf, Stage, StageProgress, Timings } from "./types";
 import { failureMessage } from "./ui/modelCheck";
@@ -277,7 +277,7 @@ idle(() => {
 
 let added = 0;
 
-export type FailedShot = { original: Blob; format?: Format; quad: Quad | null; full: boolean; /** The photo could be read but not stored. */ refused: boolean };
+export type FailedShot = { original: Blob; format?: Format; quad: Quad | null; full: boolean; /** Why a photo that could be read is not there: the browser stores none, or something went wrong. */ unstored?: "refused" | "failed" };
 
 /** The quick crop when it is there before the photo's own thumbnail, so that the picture never jumps back. */
 async function firstLook(original: Blob, quick: Promise<Blob | null>) {
@@ -319,7 +319,7 @@ export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | n
       queue.run();
     } catch (error) {
       console.warn("Could not add photo", error);
-      failed.push({ original, format, quad, full: error instanceof DOMException && error.name === "QuotaExceededError", refused: opened });
+      failed.push({ original, format, quad, full: error instanceof DOMException && error.name === "QuotaExceededError", unstored: error instanceof StorageRefused ? "refused" : opened ? "failed" : undefined });
     }
   }
   return failed;
