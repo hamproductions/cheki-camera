@@ -55,7 +55,7 @@ function handle(request: Exclude<EngineRequest, { type: "cancel" }>) {
   }
   if (request.type === "live") return detectLive(request.frame, request.mode, request.calm);
   if (request.type === "quick") return quickCrop(request.frame, request.quad);
-  if (request.type === "save" && !request.input.background) startTrace((progress) => send({ id: request.id, progress }), SAVE_SPAN);
+  if (request.type === "save") startTrace((progress) => send({ id: request.id, progress }), SAVE_SPAN);
   if (request.type === "save") return request.input.background || request.input.cancellable ? inBackground(() => saveFile(request.input).finally(endTrace)) : saveFile(request.input).finally(endTrace);
   if (request.type === "release") return releaseSave();
   if (request.type === "merge") return mergeNegative(request.input);

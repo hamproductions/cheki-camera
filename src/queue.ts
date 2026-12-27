@@ -78,10 +78,19 @@ export const editing = () => EDITORS.includes(nav.screen());
 /** Nobody is waiting for anything, so the engine is free for work that can wait. */
 export const mayUpscale = () => !running && !held && !document.hidden && !cameraActive() && !nextPending() && !editing() && !document.querySelector("dialog[open]");
 
+/** Somebody now waits for what is being prepared, so it runs on although they are doing something. */
+let kept = false;
+export function keepSpare(on: boolean) {
+  if (kept === on) return;
+  kept = on;
+  if (!on) void upscaleWhenIdle();
+}
+export const mayContinue = () => kept || mayUpscale();
+
 /** What is left to do once nobody is waiting: signatures first, since they show, then upscaling, then merging bursts. */
 async function upscaleWhenIdle() {
   if (upscaling) {
-    if (!mayUpscale()) engine.cancelBackground();
+    if (!mayContinue()) engine.cancelBackground();
     return;
   }
   if (inking || !mayUpscale()) return;
@@ -206,6 +215,7 @@ async function inkBacklog() {
   } finally {
     inking = false;
   }
+  if (!store.all().some(inkDue)) void upscaleWhenIdle();
 }
 
 /** Before a print is saved its signature has to be known, or the file would miss the ink's shine. */

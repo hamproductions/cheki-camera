@@ -6,7 +6,7 @@ import { takenAt } from "./photoFile";
 import { safeSave } from "./safeBase";
 import { handOver } from "./handOver";
 import { files, FILTER } from "./fileCache";
-import { cameraOpen, editing, ensureInk, mayUpscale, whenSpare } from "./queue";
+import { cameraOpen, editing, ensureInk, keepSpare, mayContinue, whenSpare } from "./queue";
 import { roomLeft, store } from "./store";
 import { analysisKey, censorNeedsReview, censorOf, Look, Photo, photoState, signatureOf } from "./types";
 import { errorText, notify } from "./ui/dom";
@@ -65,7 +65,7 @@ async function build(photo: Photo, kind: ExportKind, { preview = false, backgrou
   if (!safe || !photo.size) throw new Error("Crop this photo first.");
   const taken = preview ? null : await takenAt(photo.original, photo.createdAt / 1000);
   const surface = shiny ? surfaceOf(photo) : null, inches = filmInches(photo);
-  if (background && !mayUpscale() || dropped?.()) throw new Error(CANCELLED);
+  if (background && !mayContinue() || dropped?.()) throw new Error(CANCELLED);
   const due = !preview && roughLook(photo);
   const { look, ...saved } = await engine.save({ ...safe, look: due ? photo.size : null, preview, background, cancellable, lookOnly, type: `image/${kind}`, surface, signature: shiny ? safe.signature : null, taken, inches }, ({ fraction }) => onShare?.(fraction));
   if (due && !saved.rough && !saved.reduced && !editing()) await refine(photo, look).catch((error) => console.warn("Could not store the cleaner picture", error));
@@ -105,6 +105,17 @@ const FILES_SHARE = 0.3;
 export async function printFile(photo: Photo, options: BuildOptions = {}): Promise<SavedPrint & { looks: string }> {
   const shiny = shine.get(), looks = await looksKey(photo, shiny), key = await fileKey(photo, shiny), blob = await files.get(photo.id, key);
   if (blob) return { blob, name: `${await baseName(photo)}.png`, looks };
+  if (preparing?.id === photo.id) {
+    if (preparing.key === key) {
+      preparing.watch = options.onShare;
+      options.onShare?.(preparing.share);
+      const taken = await preparing.file.catch((error) => {
+        if (error instanceof Error && error.message === CANCELLED) return null;
+        throw error;
+      });
+      if (taken) return { ...taken, looks };
+    } else keepSpare(false);
+  }
   const made = await build(photo, "png", { ...options, shiny });
   if (!made.rough && !made.reduced && store.get(photo.id) && await roomLeft(FILES_SHARE)) await files.put({ id: photo.id, key, blob: made.blob }).catch((error) => console.warn("Could not keep the file", error));
   return { ...made, looks };
@@ -114,6 +125,9 @@ export const isSaved = async (photo: Photo) => !!photo.saved && photo.saved === 
 
 /** Remembers that this very version was saved. Its file stays until the next visit, in case the browser swallowed the download. */
 export const markSaved = (id: string, looks: string) => store.keep(id, { saved: looks });
+
+/** The file being made while the app is idle. Opening the save sheet of the same photo takes it over instead of starting again. */
+let preparing: { id: string; key: string; file: Promise<SavedPrint>; share: number; watch?: (share: number) => void } | null = null;
 
 /** Versions that could not be made or stored. Trying again would repeat the work for nothing. */
 const unmade = new Set<string>();
@@ -132,7 +146,10 @@ async function prepareOne() {
     try {
       const wanted = room && files.keyOf(photo.id) !== key && !await isSaved(photo);
       if (!wanted && !roughLook(photo)) continue;
-      const { blob, reduced, rough } = await build(photo, "png", { background: true, lookOnly: !wanted, shiny });
+      const onShare = (share: number) => { if (preparing) { preparing.share = share; preparing.watch?.(share); } };
+      const file = build(photo, "png", { background: true, lookOnly: !wanted, shiny, onShare });
+      preparing = wanted ? { id: photo.id, key, file, share: 0 } : null;
+      const { blob, reduced, rough } = await file;
       const now = store.get(photo.id);
       if (reduced || rough || now && now.renderedKey === photo.renderedKey && roughLook(now) && !editing()) unmade.add(version);
       if (!reduced && !rough && wanted && now) await files.put({ id: photo.id, key, blob });
@@ -140,6 +157,9 @@ async function prepareOne() {
       if (error instanceof Error && error.message === CANCELLED) return false;
       unmade.add(version);
       console.warn("Could not prepare a file", error);
+    } finally {
+      preparing = null;
+      keepSpare(false);
     }
     return true;
   }
@@ -173,6 +193,8 @@ function losslessOf(photo: Photo) {
 
 export async function exportPreview(photo: Photo) {
   const own = sheet;
+  if (preparing?.id === photo.id) keepSpare(true);
+  else engine.cancelBackground();
   const { blob } = await build(photo, "jpeg", { preview: true });
   current(photo.id).then((latest) => latest && own === sheet ? losslessOf(latest) : undefined).catch((error) => console.warn("Could not prepare the file", error));
   return blob;
@@ -182,8 +204,9 @@ export function endPreview() {
   sheet++;
   if (prepared && !prepared.claimed) {
     prepared.dropped = true;
-    engine.cancelBackground();
+    if (!preparing) engine.cancelBackground();
   }
+  if (!prepared?.claimed) keepSpare(false);
   prepared = null;
   void engine.releaseSave();
 }
