@@ -1,7 +1,7 @@
 import { videoToStill } from "../camera/mapping";
 import type { StillCamera } from "../camera/stills";
 import type { Quad } from "../imaging/geometry";
-import { addPhotos, queue } from "../queue";
+import { addPhotos, queue, useCamera } from "../queue";
 import { files } from "../fileCache";
 import { roomLeft, store } from "../store";
 import { engine } from "../engine/client";
@@ -191,6 +191,7 @@ export function createShots(onSize: (size: Size) => void) {
   let last: Promise<unknown> = Promise.resolve();
   return {
     take: (shot: Shot) => {
+      useCamera();
       const preview = { width: shot.video.videoWidth, height: shot.video.videoHeight };
       const frame = grab(shot.video, shot.still ? BACKUP_SIDE : Infinity);
       const more = frame.then(() => extras(shot.video, around(shot.video, shot.view, shot.target)), () => []).catch(() => []);

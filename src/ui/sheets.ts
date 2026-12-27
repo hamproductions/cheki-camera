@@ -46,7 +46,9 @@ type Actions = { censor: () => void; corners: () => void; free: () => void };
 
 export function createSaveSheet(current: () => Photo | null, actions: Actions) {
   const zoom = attachZoom($("save-zoom"));
-  let generation = 0, saving = false;
+  let generation = 0;
+  /** The photo being saved from this sheet, whose progress the button shows. */
+  let saving = "";
   let shown = "", around = "";
   let previewUrl = "";
   const releasePreview = () => {
@@ -64,6 +66,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     $<HTMLButtonElement>("export-all").disabled = !store.all().some((other) => photoState(other) === "ready");
     const rest = JSON.stringify([photo.id, photo.renderedKey, censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview, shine.get(), !!signatureOf(photo)]), key = `${photo.output && urlFor(photo.output)}|${rest}`;
     if (key === shown) return;
+    if (saving !== photo.id) $("export-png").textContent = "Save photo";
     /** When only the pixels got cleaner, the old preview stays until the new one is there. */
     const over = ready && rest === around;
     shown = key;
@@ -122,13 +125,16 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     render();
   });
   for (const kind of ["jpeg", "png", "original"] as const) $(`export-${kind}`).addEventListener("click", () => {
-    const photo = current(), button = $<HTMLButtonElement>(`export-${kind}`);
-    if (!photo || saving) return;
+    const photo = current();
+    if (!photo) return;
     if (kind !== "png") return void exportPhoto(photo, kind);
-    saving = true;
-    exportPhoto(photo, kind, (share) => { button.textContent = `Saving… ${Math.round(share * 100)}%`; }).finally(() => {
-      saving = false;
-      button.textContent = "Save photo";
+    const { id } = photo, button = $("export-png");
+    if (saving === id) return;
+    saving = id;
+    const shows = () => saving === id && current()?.id === id;
+    exportPhoto(photo, kind, (share) => { if (shows()) button.textContent = `Saving… ${Math.round(share * 100)}%`; }).finally(() => {
+      if (shows()) button.textContent = "Save photo";
+      if (saving === id) saving = "";
     });
   });
 

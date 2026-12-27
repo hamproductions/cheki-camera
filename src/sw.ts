@@ -101,7 +101,7 @@ async function fill(name: string, files: { url: string; hash?: string }[], intac
   if (await cache.match(COMPLETE)) return;
   const parts: BlobPart[] = [];
   for (const { url, hash } of files) {
-    if (!await cache.match(url) && !(hash && !inflight.has(url) && await reuse(name, url, hash))) await (inflight.get(url) ?? save(name, url));
+    if (!await cache.match(url) && !(hash && !inflight.has(url) && await reuse(name, url, hash).catch(() => false))) await (inflight.get(url) ?? save(name, url));
     const blob = await (await cache.match(url))!.blob();
     if (hash && await sha([blob]) !== hash) {
       await cache.delete(url);

@@ -63,15 +63,15 @@ export async function crispPrint(print: RGBAImage, gain: GainGrid | null, skin: 
   const scale = Math.min(CRISP.scale.max, Math.max(CRISP.scale.min, Math.max(width, height) / CRISP.side));
   const band = new Float32Array((TILE + REACH * 2 + MARGIN) * line);
   let first = 0, done = 0;
-  for (const top of tileStarts(height)) {
+  const tops = tileStarts(height);
+  for (const [index, top] of tops.entries()) {
     const keep = Math.max(0, done - REACH);
     band.copyWithin(0, (keep - first) * line);
     first = keep;
-    await cleanRow(print, top, band, first);
+    await cleanRow(print, top, band, first, (share) => report("denoise", (index + share) / tops.length));
     const last = top + TILE >= height, cleaned = last ? height : top + TILE - MARGIN, to = last ? height : cleaned - REACH;
     crispStrip(cv, band.subarray(0, (cleaned - first) * line), print, { from: done, to, top: first, bottom: cleaned }, scale, gain, print.data);
     done = to;
-    report("denoise", done / height);
   }
   if (skin) timedSync("beauty", () => smoothSkin(cv, print.data, width, height, skin));
   return print;

@@ -6,7 +6,7 @@ import { takenAt } from "./photoFile";
 import { safeSave } from "./safeBase";
 import { handOver } from "./handOver";
 import { files, FILTER } from "./fileCache";
-import { editing, ensureInk, mayUpscale, whenSpare } from "./queue";
+import { cameraOpen, editing, ensureInk, mayUpscale, whenSpare } from "./queue";
 import { roomLeft, store } from "./store";
 import { analysisKey, censorNeedsReview, censorOf, Look, Photo, photoState, signatureOf } from "./types";
 import { errorText, notify } from "./ui/dom";
@@ -126,7 +126,7 @@ export const prepareFirst = (id: string) => { viewed = id; };
 async function prepareOne() {
   const room = await roomLeft(FILES_SHARE);
   for (const photo of [...store.all()].sort((a, b) => Number(b.id === viewed) - Number(a.id === viewed))) {
-    if (photoState(photo) !== "ready" || censorNeedsReview(photo)) continue;
+    if (photoState(photo) !== "ready" || censorNeedsReview(photo) || photo.burst && cameraOpen()) continue;
     const shiny = shine.get(), key = await fileKey(photo, shiny), version = `${photo.id}|${key}`;
     if (unmade.has(version)) continue;
     try {
@@ -205,6 +205,7 @@ const REDUCED = "Saved at screen size only. This photo is too large for this dev
 
 export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share: number) => void) {
   const slow = watch ? 0 : setTimeout(() => notify("Saving…"), SLOW_MS), opened = sheet;
+  watch?.(0);
   try {
     const latest = kind === "original" ? photo : await current(photo.id) ?? photo;
     const made: SavedPrint & { looks?: string } = await (kind === "png" ? claim(latest, watch) : build(latest, kind));

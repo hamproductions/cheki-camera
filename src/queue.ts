@@ -65,10 +65,13 @@ export const queue = {
 const UPSCALE_CHECK_MS = 3000;
 const EDITORS = ["crop-view", "enhance-view", "signature-view", "censor-view"];
 
-/** With cores to spare, prints are also prepared behind the open camera once nobody has taken a photo for a while. */
+/** With cores to spare, prints are also prepared behind the open camera, once it has been open for a while without a new photo. */
 const SPARE_CORES = 6, CAMERA_REST_MS = 5000;
-let lastShot = -Infinity;
-const cameraActive = () => !!document.querySelector<HTMLVideoElement>("#video")?.srcObject && (navigator.hardwareConcurrency < SPARE_CORES || performance.now() - lastShot < CAMERA_REST_MS);
+let cameraUsed = -Infinity;
+/** The camera was opened or its shutter pressed: background work rests. */
+export const useCamera = () => { cameraUsed = performance.now(); };
+export const cameraOpen = () => !!document.querySelector<HTMLVideoElement>("#video")?.srcObject;
+const cameraActive = () => cameraOpen() && (navigator.hardwareConcurrency < SPARE_CORES || performance.now() - cameraUsed < CAMERA_REST_MS);
 let held = false;
 /** An editor works on the stored crop, which must not be swapped under it. */
 export const editing = () => EDITORS.includes(nav.screen());
@@ -84,7 +87,8 @@ async function upscaleWhenIdle() {
   if (inking || !mayUpscale()) return;
   if (store.all().some(inkDue)) return inkBacklog();
   const photo = store.all().find((candidate) => candidate.upscaleDue && photoState(candidate) === "ready");
-  if (!photo) return await mergeOne() || spare?.();
+  /** Averaging frames can't be interrupted, so a new shot would have to wait for it. */
+  if (!photo) return !cameraOpen() && await mergeOne() || spare?.();
   upscaling = true;
   try {
     await processOne(photo, () => {}, true);
@@ -138,7 +142,10 @@ async function mergeOne() {
 }
 
 setInterval(upscaleWhenIdle, UPSCALE_CHECK_MS);
-document.addEventListener("loadstart", upscaleWhenIdle, true);
+document.addEventListener("loadstart", () => {
+  useCamera();
+  void upscaleWhenIdle();
+}, true);
 
 async function processOne({ id, original, settings, formatChosen, analyses }: Photo, report: (progress: StageProgress) => void, background = false) {
   const stale = (photo: Photo) => renderKey(photo.settings) !== renderKey(settings);
@@ -269,7 +276,7 @@ async function firstLook(original: Blob, quick: Promise<Blob | null>) {
 
 export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | null)[] = [null], ids: string[] = [], quick: Promise<Blob | null> = Promise.resolve(null)) {
   navigator.storage?.persist?.().catch(() => false);
-  lastShot = performance.now();
+  useCamera();
   const failed: FailedShot[] = [];
   for (const [file, quad] of blobs.flatMap((blob) => quads.map((quad) => [blob, quad] as const))) {
     const id = crypto.randomUUID();

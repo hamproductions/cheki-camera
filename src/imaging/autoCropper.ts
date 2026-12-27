@@ -198,13 +198,13 @@ function plausibleFilm(film: FilmFit, result: PrintAnalysis, source: RGBAImage, 
 }
 
 /** A print whose paper can't be told from the table, found by its photo. Null when all four edges are plain to see, or when nothing proves a film. */
-async function fromItsPhoto(result: PrintAnalysis, source: RGBAImage, detection: PhotoDetection): Promise<PrintAnalysis | null> {
+async function fromItsPhoto(result: PrintAnalysis, source: RGBAImage, detection: PhotoDetection, chosen: CropOptions["chekiType"]): Promise<PrintAnalysis | null> {
   const { quad } = result;
   if (quad && sidesOnEdge(source, quad) === 4 && filmOf(source, quad)) return null;
-  const prints = (await bromidesFor(source, detection)).map((found) => found.quad);
+  const prints = await bromidesFor(source, detection).then((found) => found.map((print) => print.quad), () => []);
   const sameSpot = (window: Quad) => !quad || covers(quad, middleOf(window)) || covers(window, middleOf(quad));
   const windows = [...photosOnPaper(source), ...result.innerCandidates ?? [], ...quad ? [quad] : [], ...prints].filter(sameSpot).slice(0, FILM.windows);
-  const film = filmFromWindows(source, windows, result.oriented ? quad : null);
+  const film = filmFromWindows(source, windows, result.oriented ? quad : null, PRINT_PROFILES.filter(({ kind }) => !chosen || chosen === "auto" || kind === chosen));
   if (!film || !plausibleFilm(film, result, source, prints)) return null;
   if (film.seen < 4 && (await classifyItemType(source, film.quad))?.type === "bromide") return null;
   const candidates = [film.quad, ...(result.candidates ?? []).filter((other) => quadOverlap(other, film.quad) < 0.5)];
@@ -219,7 +219,11 @@ export const AutoCropper = {
       if (!detected || opts?.mode === "free") return detected;
       const chekiMode = (opts?.mode ?? "cheki") === "cheki";
       let result = opts?.mode === "bromide" && detected.status === "ok" ? detected : (detected.oriented ? settleDetected : snapDetected)(source, detected);
-      const film = chekiMode ? await fromItsPhoto(result, source, detection) : null;
+      const film = chekiMode ? await fromItsPhoto(result, source, detection, opts?.chekiType).catch((error) => {
+        rethrowModelError(error);
+        console.warn("Could not look for the frame around the photo", error);
+        return null;
+      }) : null;
       if (film) result = film;
       let frame = film ? { kind: film.kind as ChekiFrame["kind"], wholeImage: false } : chekiMode ? findChekiFrame(source, result.quad) : null;
       if (chekiMode && !frame) {

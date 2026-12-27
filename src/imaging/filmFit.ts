@@ -165,11 +165,11 @@ function fitFilm(source: RGBAImage, window: Quad, film: PrintProfile, prior: Qua
  * can, and film has fixed measurements. `windows` are quads that may be that photo; the first one's top is trusted
  * when no edge tells which way up it is. Sides nobody can see come from `prior`, the corner model's print, if it is close. A frame with all four edges in place settles it.
  */
-export function filmFromWindows(source: RGBAImage, windows: Quad[], prior: Quad | null): FilmFit | null {
+export function filmFromWindows(source: RGBAImage, windows: Quad[], prior: Quad | null, films = PRINT_PROFILES): FilmFit | null {
   let best: FilmFit | null = null;
   for (const found of windows) {
     const window = snapQuad(source, found, WINDOW_BANDS).quad;
-    for (const film of PRINT_PROFILES) {
+    for (const film of films) {
       for (let turn = 0; turn < 4; turn++) {
         const turned = [0, 1, 2, 3].map((i) => window[(i + turn) % 4]) as Quad;
         const shape = quadAspect(turned, source) / (film.photo.width / film.photo.height);

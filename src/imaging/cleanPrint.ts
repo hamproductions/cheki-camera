@@ -35,9 +35,9 @@ function readTile({ width, height, data }: RGBAImage, left: number, top: number)
  * Takes sensor noise and JPEG speckle out of one row of tiles starting at `top`, and writes it as RGB from 0 to 1 into
  * `rows`, whose first row is row `first` of the print. How the network was made: `assets/models/clean-print.md`.
  */
-export async function cleanRow(print: RGBAImage, top: number, rows: Float32Array, first: number) {
+export async function cleanRow(print: RGBAImage, top: number, rows: Float32Array, first: number, onTile: (share: number) => void) {
   const { width, height } = print, toY = Math.min(TILE, height - top);
-  for (const left of tileStarts(width)) {
+  for (const [index, left] of tileStarts(width).entries()) {
     const output = await runChekiModel("clean", readTile(print, left, top), DIMS), toX = Math.min(TILE, width - left);
     let sum = 0;
     for (let y = top && MARGIN; y < toY; y++) {
@@ -51,5 +51,6 @@ export async function cleanRow(print: RGBAImage, top: number, rows: Float32Array
       }
     }
     if (!Number.isFinite(sum)) throw new Error("The cleaning network gave no usable picture.");
+    onTile((index + 1) / tileStarts(width).length);
   }
 }
