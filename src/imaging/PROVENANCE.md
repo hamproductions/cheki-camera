@@ -110,7 +110,7 @@ Controlled border compositions reproduce both inward snapping and destructive po
 
 2026-12-27, cleaning and sharpening of the full size:
 
-- `cleanPrint.ts`, `crispPrint.ts` (local files): a small network takes the noise out, then the softness of the lens is undone in brightness only. They replace `enhancePrint` wherever nobody waits for the result; `clarity.ts` and `printFilters.ts` stay for the first quick picture and as the fallback.
+- `cleanPrint.ts`, `crispPrint.ts` (local files): a small network takes the noise out, then the softness of the lens is undone in brightness only. They replace `enhancePrint` in the saved file and in the picture made again while the app is idle; `clarity.ts` and `printFilters.ts` stay for the first quick picture and as the fallback.
 - `printFilters.ts`: `applyGain`, `smoothSkin` and their types are exported for `crispPrint.ts`. No change in behaviour.
 
 2026-12-27, skin tones and dark prints:

@@ -47,7 +47,7 @@ type Actions = { censor: () => void; corners: () => void; free: () => void };
 export function createSaveSheet(current: () => Photo | null, actions: Actions) {
   const zoom = attachZoom($("save-zoom"));
   let generation = 0;
-  let shown = "";
+  let shown = "", around = "";
   let previewUrl = "";
   const releasePreview = () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -62,13 +62,18 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     const needsReview = censorNeedsReview(photo);
     const censor = censorOf(photo);
     $<HTMLButtonElement>("export-all").disabled = !store.all().some((other) => photoState(other) === "ready");
-    const key = JSON.stringify([photo.id, photo.renderedKey, photo.output && urlFor(photo.output), censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview, shine.get(), !!signatureOf(photo)]);
+    const rest = JSON.stringify([photo.id, photo.renderedKey, censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview, shine.get(), !!signatureOf(photo)]), key = `${photo.output && urlFor(photo.output)}|${rest}`;
     if (key === shown) return;
+    /** When only the pixels got cleaner, the old preview stays until the new one is there. */
+    const over = ready && rest === around;
     shown = key;
+    around = rest;
     const preview = $<HTMLImageElement>("save-preview");
     const own = ++generation;
-    preview.hidden = true;
-    releasePreview();
+    if (!over) {
+      preview.hidden = true;
+      releasePreview();
+    }
     const state = photoState(photo);
     const stuck = state === "corners" || state === "error";
     $("save-censor-state").textContent = state === "corners" ? "No print found. Set the corners first."
@@ -97,7 +102,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     for (const kind of ["jpeg", "png"]) $<HTMLButtonElement>(`export-${kind}`).disabled = !ready || needsReview;
   };
 
-  const page: Page = { sheet: sheet("save-sheet"), enter: () => { shown = ""; zoom.reset(); render(); }, resume: render, exit: () => { generation++; releasePreview(); endPreview(); } };
+  const page: Page = { sheet: sheet("save-sheet"), enter: () => { shown = around = ""; zoom.reset(); render(); }, resume: render, exit: () => { generation++; releasePreview(); endPreview(); } };
   const formats: Page = { sheet: sheet("formats-sheet"), enter: render };
 
   $("save-censor").addEventListener("click", actions.censor);

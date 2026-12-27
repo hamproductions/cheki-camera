@@ -8,7 +8,7 @@ const GRID = 129;
 const PEAK_GRID = 17;
 const TARGET = 0.86;
 const MIN_GAIN = 0.8;
-/** Linear. A print shot in a dark room needs about 16 to come out white; the cleaning before it keeps the noise down. */
+/** Linear. A print shot in a dark room needs about 16 to come out white. */
 const MAX_GAIN = 30;
 const MIN_SAMPLES = 400;
 const CHROMA_TOLERANCE = 0.12;
@@ -114,9 +114,9 @@ export function frameGainGrid(print: RGBAImage, photo: Rect | null, isInk?: InkA
   }
   const level = Math.max(TARGET, (peak[0] + peak[1] + peak[2]) / 3);
   const gainsAt = (x: number, y: number) => {
-    const gains = fieldAt(x, y).map((f) => level / f);
+    const field = fieldAt(x, y).map((f) => Math.max(f, 1e-4)), gains = field.map((f) => level / f);
     const scale = Math.min(1, MAX_GAIN / Math.max(...gains));
-    return gains.map((gain) => Math.max(MIN_GAIN, gain * scale) ** (1 / 2.2));
+    return gains.map((gain, c) => toEncoded(field[c] * Math.max(MIN_GAIN, gain * scale)) / toEncoded(field[c]));
   };
   return { cols: GRID, rows: GRID, data: sampled(smoothed(gainsAt)) };
 }

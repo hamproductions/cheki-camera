@@ -105,7 +105,7 @@ export type SaveInput = {
   look?: Size | null;
   preview: boolean;
   background?: boolean;
-  /** Someone looks at the save sheet but has not tapped Save, so this may be given up. */
+  /** Started when the save sheet opens, before anyone taps Save, so it may be given up. */
   cancellable?: boolean;
   /** Only `look` is wanted, no file. */
   lookOnly?: boolean;
@@ -150,7 +150,7 @@ export const DEFAULT_SETTINGS: Settings = { format: "cheki", chekiType: "auto", 
 export const analysisKey = ({ format, chekiType }: Settings) => format === "cheki" ? `cheki:${chekiType}` : format;
 
 /** Bump when rendered pixels change: saved photos re-render in the background. Censor review follows the crop, not this. */
-const PIPELINE_VERSION = 10;
+const PIPELINE_VERSION = 11;
 
 export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2, pipeline: PIPELINE_VERSION });
 

@@ -124,7 +124,7 @@ async function mergeOne() {
   try {
     const colorSpace = await colorSpaceOf(original);
     const negative = await engine.merge({ original, burst, geometry, colorSpace });
-    await store.update(id, (current) => current.burst === burst ? { burst: undefined, negative } : {});
+    await store.keep(id, (current) => current.burst && String(current.geometry) === String(geometry) ? { burst: undefined, negative } : {});
   } catch (error) {
     unmerged.add(id);
     console.warn("Could not merge the extra frames", error);
@@ -226,7 +226,7 @@ async function searchInk(id: string) {
     console.warn("Ink detection failed", error);
     return null;
   });
-  await store.update(id, (current) => current.renderedKey !== photo.renderedKey || !needsInk(current)
+  await store.keep(id, (current) => current.renderedKey !== photo.renderedKey || !needsInk(current)
     ? {}
     : { inkChecked: signatureKey(current.settings), ...(found && { signature: { key: current.renderedKey, blob: found.blob } }) });
 }
