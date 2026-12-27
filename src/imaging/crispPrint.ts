@@ -29,7 +29,9 @@ function crispStrip(cv: Cv, rgb: Float32Array, { width, height }: RGBAImage, str
     const ycc = mat(), blurred = mat(), low = mat(), high = mat(), merged = mat(), result = mat();
     cv.cvtColor(mat(cv.matFromArray(strip.bottom - strip.top, width, cv.CV_32FC3, rgb)), ycc, cv.COLOR_RGB2YCrCb);
     cv.split(ycc, planes);
-    const luma = mat(planes.get(0)), sharp = mat(luma.clone());
+    const luma = mat(planes.get(0)), sharp = mat();
+    /** `clone()` in this OpenCV build only makes a second handle to the same pixels. */
+    luma.convertTo(sharp, cv.CV_32F, 1);
     timedSync("sharpen", () => {
       for (const { sigma, weight } of CRISP.blurs) {
         cv.GaussianBlur(luma, blurred, new cv.Size(0, 0), sigma * scale, sigma * scale, cv.BORDER_DEFAULT);
