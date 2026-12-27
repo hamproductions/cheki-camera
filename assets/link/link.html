@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Link picture</title>
+<!-- Source of public/link.jpg: a screenshot at 1200 × 630. ?take=table (in use), films or name. -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 630px; overflow: hidden; background: #0b0b0d; color: #f4f4f6; font-family: -apple-system, system-ui, sans-serif; }
+  section { display: none; position: relative; width: 1200px; height: 630px; }
+  svg { display: block; overflow: visible; }
+  h1 { font-size: 64px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; }
+  p { font-size: 30px; line-height: 1.4; color: #aaaab4; }
+
+  .table { width: 600px; height: 630px; position: absolute; inset: 0 auto auto 0; overflow: hidden; background: repeating-linear-gradient(91deg, #8a5f3c 0 3px, #936743 3px 11px, #875b39 11px 16px, #966b47 16px 29px, #8c613e 29px 34px), #8c613e; }
+  .table::before { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, rgb(255 226 180 / 30%), rgb(0 0 0 / 38%)); }
+  .table .shadow { position: absolute; inset: 0; }
+  .table svg { position: absolute; inset: 0; }
+  .straight { position: absolute; left: 745px; top: 70px; }
+
+  #films { align-items: center; justify-content: center; gap: 56px; }
+  #name { align-items: center; padding: 0 96px; gap: 88px; }
+  #name div { display: grid; gap: 20px; max-width: 620px; }
+</style>
+<svg width="0" height="0" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cc4ff"/><stop offset="1" stop-color="#3f6fd8"/></linearGradient>
+    <linearGradient id="fall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2dc"/><stop offset="1" stop-color="#b9a68f"/></linearGradient>
+    <clipPath id="mini-photo"><rect x="4" y="7.4" width="46" height="62"/></clipPath>
+    <clipPath id="square-photo"><rect x="5" y="7.4" width="62" height="62"/></clipPath>
+    <g id="person"><circle r="10.5" cy="-13" fill="#ffd7c2"/><path d="M-18 32c0-22 7-28 18-28s18 6 18 28z" fill="#1f2a44"/></g>
+    <path id="heart" d="M0 4.6C-7-.4-5.6-5-2.6-5-1-5 0-3.4 0-3.4S1-5 2.6-5C5.6-5 7-.4 0 4.6z" fill="#f573b5"/>
+    <g id="mini"><rect width="54" height="86" rx="1.6" fill="#fbfbfa"/><g clip-path="url(#mini-photo)"><rect x="4" y="7.4" width="46" height="62" fill="url(#sky)"/><use href="#person" x="27" y="42"/></g><use href="#heart" x="43" y="78"/></g>
+    <g id="square"><rect width="72" height="86" rx="1.6" fill="#fbfbfa"/><g clip-path="url(#square-photo)"><rect x="5" y="7.4" width="62" height="62" fill="url(#sky)"/><use href="#person" x="23" y="44"/><use href="#person" x="49" y="44"/></g><use href="#heart" x="61" y="78"/></g>
+  </defs>
+</svg>
+<section id="table">
+  <div class="table">
+    <svg width="600" height="630"><g transform="translate(300 322) rotate(-17) skewX(-5) scale(4.5) translate(-27 -43)">
+      <rect x="2.4" y="3.2" width="54" height="86" rx="2" fill="#000" opacity=".34"/>
+      <use href="#mini"/><rect width="54" height="86" rx="1.6" fill="url(#fall)" style="mix-blend-mode:multiply"/>
+      <rect x="-.6" y="-.6" width="55.2" height="87.2" fill="none" stroke="#6ab7ff" stroke-width="1.5"/>
+      <g fill="#6ab7ff" stroke="#04131f" stroke-width=".5"><circle cx="-.6" cy="-.6" r="2.5"/><circle cx="54.6" cy="-.6" r="2.5"/><circle cx="54.6" cy="86.6" r="2.5"/><circle cx="-.6" cy="86.6" r="2.5"/></g>
+    </g></svg>
+  </div>
+  <svg class="straight" width="308" height="490" viewBox="0 0 54 86"><use href="#mini"/></svg>
+</section>
+<section id="films">
+  <svg width="289" height="460" viewBox="0 0 54 86"><use href="#mini"/></svg>
+  <svg width="385" height="460" viewBox="0 0 72 86"><use href="#square"/></svg>
+</section>
+<section id="name">
+  <svg width="289" height="460" viewBox="0 0 54 86" style="transform:rotate(-6deg);flex:none"><use href="#mini"/></svg>
+  <div><h1>Cheki Camera</h1><p>Take a photo of your cheki and get it back straight, trimmed and sharp.</p></div>
+</section>
+<script>
+  document.getElementById(new URLSearchParams(location.search).get("take") ?? "table").style.display = location.search.includes("table") || !location.search ? "block" : "flex";
+</script>
