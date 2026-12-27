@@ -27,11 +27,15 @@ export const MODEL_FILES: Record<ChekiModelName, string> = {
   clean: "models/clean-print.onnx"
 };
 
-/** Their graphs were optimised ahead of time for the processor (`assets/models-web`). The one that also runs on WebGPU has its original in `models/gpu`. */
+/** Their graphs were optimised ahead of time for the processor (`assets/models-web`). */
 const PREPARED: ChekiModelName[] = ["pose", "bromide", "ink", "type"];
+/** Runs faster on WebGPU from its original in `models/gpu`. The signature model must not: in 16 bits it marks a tenth of the ink differently. */
+const GPU_ORIGINAL: ChekiModelName[] = ["pose"];
 
-/** They change pixels but never decide the crop, so they may run on WebGPU, and a background pass can stop between their tiles. */
+/** They change pixels, one tile after the other, and a background pass can stop between two. */
 const PICTURE_MODELS: ChekiModelName[] = ["upscale", "clean"];
+/** They never decide the crop, so they may run on WebGPU. */
+const GPU_MODELS: ChekiModelName[] = [...PICTURE_MODELS, "ink"];
 
 const nativeImport = new Function("u", "return import(u)") as (u: string) => Promise<unknown>;
 
@@ -82,10 +86,10 @@ async function fetchModel(url: string) {
 }
 
 async function createSession(ort: Runtime, model: ChekiModelName, provider: LiveBackend) {
-  const prepared = PREPARED.includes(model), file = prepared && provider === "webgpu" ? MODEL_FILES[model].replace("models/", "models/gpu/") : MODEL_FILES[model];
+  const original = provider === "webgpu" && GPU_ORIGINAL.includes(model), prepared = PREPARED.includes(model) && !original, file = original ? MODEL_FILES[model].replace("models/", "models/gpu/") : MODEL_FILES[model];
   const bytes = await fetchModel(file).catch((error) => { throw modelError("unavailable", file, error); });
   const started = performance.now();
-  const session = await ort.InferenceSession.create(bytes, { executionProviders: [provider], ...(provider === "wasm" && prepared && { graphOptimizationLevel: "disabled" as const }) }).catch((error) => { throw modelError("load", file, error); });
+  const session = await ort.InferenceSession.create(bytes, { executionProviders: [provider], ...(prepared && { graphOptimizationLevel: "disabled" as const }) }).catch((error) => { throw modelError("load", file, error); });
   console.info(`[model] ${model} loaded on ${provider} in ${Math.round(performance.now() - started)} ms, threads ${ort.env.wasm.numThreads}, crossOriginIsolated ${self.crossOriginIsolated}`);
   return session;
 }
@@ -138,7 +142,7 @@ export async function loadLiveSession(model: ChekiModelName) {
 
 export async function runChekiModel(model: ChekiModelName, input: ModelInput, dims: number[]): Promise<ModelOutput> {
   if (PICTURE_MODELS.includes(model)) await checkpoint();
-  if (PICTURE_MODELS.includes(model) || (live && model === "pose")) {
+  if (GPU_MODELS.includes(model) || (live && model === "pose")) {
     const gpu = await loadGpuSession(model);
     const output = gpu && await run(gpu.ort, gpu.session, input, dims).catch((error) => dropGpu(model, error));
     if (output) {

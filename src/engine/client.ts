@@ -1,5 +1,6 @@
 import type { EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, ProcessInput, ProcessResult, SavedFile, SaveInput, SignatureLayer, StageProgress } from "../types";
 import type { Quad } from "../imaging/geometry";
+import type { Rect } from "../imaging/innerPhoto";
 import { ModelError } from "./errors";
 import { pageReady } from "../isolation";
 
@@ -89,7 +90,7 @@ export const engine = {
   png: (frame: ImageBitmap) => frames.call<Blob>({ type: "png", frame }, [frame]),
   merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
   releaseSave: () => still.call<null>({ type: "release" }),
-  signature: (image: Blob) => still.call<SignatureLayer | null>({ type: "signature", image }),
+  signature: (image: Blob, window?: Rect | null) => still.call<SignatureLayer | null>({ type: "signature", image, window }),
   warm: (onProgress?: Pending["onProgress"], mode?: Format) => firstOutline.then(() => still.call<null>({ type: "warm", mode }, [], onProgress)),
   warmLive,
   cancelBackground: () => still.post({ type: "cancel", id: 0 })

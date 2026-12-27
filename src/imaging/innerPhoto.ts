@@ -4,6 +4,8 @@ import { RGBAImage } from "./raster";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
+export const rectQuad = ({ x, y, w, h }: Rect): Quad => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+
 export type InnerPhoto = {
   rect: Rect;
   quad?: Quad;

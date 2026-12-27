@@ -250,6 +250,14 @@ async function fromItsPhoto(result: PrintAnalysis, source: RGBAImage, detection:
   return { ...result, status: "ok", confidence: Math.max(result.confidence, FRAME_CONFIDENCE), quad: film.quad, candidates, innerCandidates: [film.window], selectionCandidates: candidates, kind: film.kind, oriented: true };
 }
 
+/** Neither model saw a print and the picture reaches every edge: an already-cropped Bromide, and any rectangle found in it belongs to the picture. */
+async function isWholePicture(source: RGBAImage, detection: PhotoDetection) {
+  const { bromides, films } = await printsFor(source, detection);
+  if (bromides.length || films.length) return false;
+  const quad = detectPhotoQuad(await loadOpenCv(), source, "bromide");
+  return !!quad && imageBoundsTurn(quad, source) !== null;
+}
+
 export const AutoCropper = {
   /** In-house four-corner print detection (runs locally; nothing is uploaded). */
   analyze: async (source: RGBAImage, opts?: CropOptions, detection: PhotoDetection = {}): Promise<PrintAnalysis | null> => {
@@ -278,6 +286,7 @@ export const AutoCropper = {
         return { ...framed, inner: windowOf(framed), itemType: await classifyItemType(source, framed.quad, true) };
       }
       const cheki = detected.oriented ? detected.quad : null;
+      if (chekiMode && !cheki && await isWholePicture(source, detection)) return { ...result, inner: null, itemType: { type: "bromide", confidence: 0 } };
       const print = chekiMode && chekiMissed(cheki, source) ? enclosingPrint(await bromidesFor(source, detection), cheki, source) : undefined;
       return { ...result, inner: windowOf(result), itemType: print ? { type: "bromide", confidence: print.confidence } : await classifyItemType(source, detected.quad) };
     } catch (e) {

@@ -5,6 +5,7 @@ import { runChekiModel } from "./chekiRuntime";
 import { openStrips } from "./chekiStrips";
 import { detectChekiQuads, resizeCard, warpCard } from "./chekiVision";
 import { CropOptions } from "./cropModes";
+import { Rect, rectQuad } from "./innerPhoto";
 import { RGBAImage } from "./raster";
 import { nearestKind } from "./scan";
 import { rethrowModelError } from "../engine/errors";
@@ -53,8 +54,10 @@ export async function detectChekiPrint(source: RGBAImage, chekiType?: CropOption
   }
 }
 
-export async function analyzeChekiInk(source: RGBAImage): Promise<ChekiInk> {
-  const card = await detectRefinedQuads(source).then((cards) => cards.find((found) => found.confidence >= MIN_CONFIDENCE), (error) => { rethrowModelError(error); return undefined; });
+/** `window` is the photo inside a finished print, from 0 to 1, when it is known. Otherwise the print is looked for. */
+export async function analyzeChekiInk(source: RGBAImage, window: Rect | null = null): Promise<ChekiInk> {
+  const inner = window && rectQuad({ x: window.x * source.width, y: window.y * source.height, w: window.w * source.width, h: window.h * source.height });
+  const card = inner ? { outer: fullImageQuad(source), inner } : await detectRefinedQuads(source).then((cards) => cards.find((found) => found.confidence >= MIN_CONFIDENCE), (error) => { rethrowModelError(error); return undefined; });
   const whole = !card || fillsImage(card.outer, source);
   const outer = whole ? fullImageQuad(source) : card.outer;
   const cardFromImage = cardHomography(outer, source);

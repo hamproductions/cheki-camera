@@ -212,10 +212,10 @@ export async function ensureInk(id: string) {
   if (inkDue(store.get(id))) await findInk(id);
 }
 
-async function signedInk(output: Blob, plain: Blob | null) {
-  const found = await engine.signature(output);
+async function signedInk({ output, plain, photoWindow }: Photo & { output: Blob }) {
+  const found = await engine.signature(output, photoWindow);
   if (!found || found.coverage >= CLEAR_INK) return found;
-  const { coverage } = plain ? await engine.signature(plain) ?? { coverage: 0 } : found;
+  const { coverage } = plain ? await engine.signature(plain, photoWindow) ?? { coverage: 0 } : found;
   return coverage >= MIN_PLAIN_INK ? found : null;
 }
 
@@ -232,7 +232,7 @@ function findInk(id: string) {
 async function searchInk(id: string) {
   const photo = store.get(id);
   if (!needsInk(photo)) return;
-  const found = await signedInk(photo.output, photo.plain).catch((error) => {
+  const found = await signedInk(photo).catch((error) => {
     console.warn("Ink detection failed", error);
     return null;
   });

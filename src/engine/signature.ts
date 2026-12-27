@@ -1,5 +1,6 @@
 import { analyzeChekiInk } from "../imaging/chekiAnalysis";
 import { ChekiInk, INK_HEIGHT, INK_WIDTH } from "../imaging/chekiModel";
+import type { Rect } from "../imaging/innerPhoto";
 import { RGBAImage } from "../imaging/raster";
 import type { SignatureLayer } from "../types";
 import { readBitmap } from "./codec";
@@ -46,9 +47,9 @@ function projectInk({ cardFromImage: h, alpha }: ChekiInk, source: RGBAImage) {
   return { canvas, coverage: solid / (width * height) };
 }
 
-export async function findSignature(image: Blob): Promise<SignatureLayer | null> {
+export async function findSignature(image: Blob, window?: Rect | null): Promise<SignatureLayer | null> {
   const source = readBitmap(await createImageBitmap(image, { imageOrientation: "from-image" }));
-  const ink = await analyzeChekiInk(source);
+  const ink = await analyzeChekiInk(source, window);
   const { canvas, coverage } = projectInk(ink, source);
   if (!coverage) return null;
   return { blob: await canvas.convertToBlob({ type: "image/png" }), width: canvas.width, height: canvas.height, coverage };

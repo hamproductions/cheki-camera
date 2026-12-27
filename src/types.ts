@@ -129,7 +129,7 @@ export type LiveResult = { quad: Quad | null; prints?: Quad[]; format?: Format; 
 export type SignatureLayer = { blob: Blob; width: number; height: number; coverage: number };
 
 export type EngineRequest =
-  | { id: number; type: "signature"; image: Blob }
+  | { id: number; type: "signature"; image: Blob; window?: Rect | null }
   | { id: number; type: "process"; input: ProcessInput }
   | { id: number; type: "save"; input: SaveInput }
   | { id: number; type: "release" }

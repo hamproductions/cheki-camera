@@ -148,9 +148,9 @@ async function prepareOne() {
 
 whenSpare(prepareOne);
 
-/** The photo as it is now, with its signature looked for if that is still due. */
+/** The photo as it is now, with its signature looked for if that is still due and shine is on, which is all it is for. */
 async function current(id: string) {
-  await ensureInk(id);
+  if (shine.get()) await ensureInk(id);
   return store.get(id);
 }
 
