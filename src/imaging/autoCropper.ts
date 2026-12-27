@@ -12,7 +12,7 @@ import { detectChekiPrint } from "./chekiAnalysis";
 import { edgeSides, settleDetected, sidesOnEdge, snapDetected, snapQuad } from "./outerSnap";
 import { ChekiFrame, filmOf, filmWindow, findChekiFrame } from "./chekiFrame";
 import { chekiMissed, detectPrints, enclosingPrint, FoundPrints, isTinyPrint, wholeImage, withClassicalQuad } from "./bromideModel";
-import { fullImageQuad, imageBoundsTurn } from "./chekiModel";
+import { fillsImage, fullImageQuad, imageBoundsTurn } from "./chekiModel";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { FilmFit, filmFromWindows, SHAPE, windowsInside } from "./filmFit";
 import { filmShape } from "./filmShape";
@@ -228,11 +228,19 @@ function shapeError({ quad, kind }: Pick<FilmFit, "quad" | "kind">, source: RGBA
   return Math.abs(Math.log(quadAspect(quad, source) / (width / height)));
 }
 
+/** How many corners further `other` starts, for two quads around the same print. */
+function turnBetween(quad: Quad, other: Quad) {
+  const apart = (turn: number) => quad.reduce((sum, p, i) => sum + dist(p, other[(i + turn) % 4]), 0);
+  return [0, 1, 2, 3].reduce((best, next) => apart(next) < apart(best) ? next : best);
+}
+
 /** Whether a frame calculated from a photo holds up against everything else that was seen. */
 function plausibleFilm(film: FilmFit, result: PrintAnalysis, source: RGBAImage, prints: Quad[]) {
   if (film.quad.some(({ x, y }) => x < 0 || y < 0 || x > source.width || y > source.height)) return false;
   if (shapeError(film, source) > SHAPE) return false;
   const cheki = result.oriented ? result.quad : null, same = cheki ? quadOverlap(film.quad, cheki) : 0;
+  /** The corner model knows which way up a mini print is. A frame that says otherwise was fitted to a wrong line. */
+  if (cheki && result.kind === "mini" && film.kind === "mini" && same > FILM.same && turnBetween(cheki, film.quad)) return false;
   if (film.seen < 4 && surelyCheki(result) && same < FILM.near && film.kind === "mini") return false;
   const proven = film.bottom ? film.seen >= FILM.seen || film.strength >= FILM.clear : film.seen >= FILM.seen && (film.paper >= FILM.seen || film.strength >= FILM.strong);
   if (!proven && same <= FILM.same) return false;
@@ -249,8 +257,7 @@ async function looksLikeBromide(film: FilmFit, source: RGBAImage) {
 
 /** The calculated frame, except for the sides that are plain to see within `reach` pixels of it. Further away a clear line is the edge of a sleeve. */
 function withClearSides(seen: Quad, clear: boolean[], calculated: Quad, reach: number) {
-  const apart = (turn: number) => seen.reduce((sum, p, i) => sum + dist(p, calculated[(i + turn) % 4]), 0);
-  const turn = [0, 1, 2, 3].reduce((best, next) => apart(next) < apart(best) ? next : best);
+  const turn = turnBetween(seen, calculated);
   const lines = calculated.map((_, i) => {
     const side = (i + 4 - turn) % 4, next = (side + 1) % 4;
     const [a, b] = clear[side] && dist(seen[side], calculated[i]) <= reach && dist(seen[next], calculated[(i + 1) % 4]) <= reach ? [seen[side], seen[next]] : [calculated[i], calculated[(i + 1) % 4]];
@@ -263,6 +270,7 @@ function withClearSides(seen: Quad, clear: boolean[], calculated: Quad, reach: n
 /** A print whose paper can't be told from the table, found by its photo. Null when its edges are plain to see and lie where the film has them, or when nothing proves a film. */
 async function fromItsPhoto(result: PrintAnalysis, source: RGBAImage, detection: PhotoDetection, chosen: CropOptions["chekiType"]): Promise<PrintAnalysis | null> {
   const { quad } = result;
+  if (quad && fillsImage(quad, source) || findChekiFrame(source, quad)?.wholeImage) return null;
   const clear = quad ? edgeSides(source, quad) : [], placed = clear.filter(Boolean).length;
   const shown = quad && placed >= FILM.seen ? filmOf(source, quad) : null, off = shown && shapeError(shown, source) <= FILM.shape ? shown.off : Infinity, exact = off <= FILM.exact;
   if (placed === 4 && off <= (surelyCheki(result) ? FILM.nearly : FILM.exact)) return null;
