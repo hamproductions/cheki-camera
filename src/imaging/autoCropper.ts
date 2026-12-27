@@ -97,9 +97,9 @@ const noTurn = (error: unknown) => {
 /** Nobody holds a camera sideways for a square picture, so a face that lies on its side there is somebody lying down. */
 const isSquare = ({ width, height }: RGBAImage) => matchProfile(Math.max(width, height) / Math.min(width, height)).profile.kind === "square" && height > width;
 
-const uprightPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind, known: KnownWindow = null): Promise<PreparedPrint> => {
+const uprightPrint = async (print: RGBAImage, photoOnly: boolean, careful: boolean, kind?: PrintKind, known: KnownWindow = null): Promise<PreparedPrint> => {
   const prepared = await chekiPrint(print, photoOnly, kind, known);
-  const turns = isSquare(prepared.print) ? 0 : await cardTurns(prepared.print, prepared.inner?.rect, readFaces).catch(noTurn);
+  const turns = careful && isSquare(prepared.print) ? 0 : await cardTurns(prepared.print, prepared.inner?.rect, readFaces, careful).catch(noTurn);
   return turns ? chekiPrint(rotateQuarterTurns(print, turns), photoOnly, kind, known) : prepared;
 };
 
@@ -116,20 +116,19 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
     if (!print) throw new Error("Could not correct the selected corners");
     const whole = imageBoundsTurn(quad, source) !== null;
     const flat = opts.mode === "bromide" || opts.mode === "free" || whole ? print : unsleeve(print, true);
-    const turns = opts.mode === "bromide" && opts.upright !== false && (!whole || opts.turnWhole) ? await photoTurns(flat, readFaces, whole).catch(noTurn) : 0;
+    const turns = opts.mode === "bromide" && opts.upright !== false && (!whole || opts.carefulTurns) ? await photoTurns(flat, readFaces, !!opts.carefulTurns, whole).catch(noTurn) : 0;
     return { print: turns ? rotateQuarterTurns(flat, turns) : flat, inner: null, photoOnly: false };
   }
   const kind = opts?.chekiType && opts.chekiType !== "auto" ? opts.chekiType : nearestKind(quad, source);
   const boundsTurn = imageBoundsTurn(quad, source);
   if (boundsTurn !== null) {
     const whole = rotateQuarterTurns(source, opts?.oriented ? (4 - boundsTurn) % 4 : 0);
-    const prepare = opts?.oriented && opts.upright !== false ? uprightPrint : chekiPrint;
-    return prepare(whole, !!opts?.photoOnly, kind);
+    return opts?.oriented && opts.upright !== false ? uprightPrint(whole, !!opts.photoOnly, !!opts.carefulTurns, kind) : chekiPrint(whole, !!opts?.photoOnly, kind);
   }
   const r = rectifyOpenCvQuad(source, quad, kind, opts?.oriented);
   if (!r.print) return null;
-  const prepare = opts?.upright === false ? chekiPrint : uprightPrint;
-  return prepare(opts?.oriented ? r.print : await uprightByFaces(r.print), !!opts?.photoOnly, undefined, opts?.inner ? { quad: opts.inner, photo: source } : null);
+  const print = opts?.oriented ? r.print : await uprightByFaces(r.print), known = opts?.inner ? { quad: opts.inner, photo: source } : null;
+  return opts?.upright === false ? chekiPrint(print, !!opts.photoOnly, undefined, known) : uprightPrint(print, !!opts?.photoOnly, !!opts?.carefulTurns, undefined, known);
 }
 
 /** The window that belongs to the chosen quad; a quad from elsewhere has none. */
@@ -181,7 +180,7 @@ async function plainestFilm(source: RGBAImage, quads: (() => Quad | null | undef
 
 /** The chosen print first, then the other prints in the photo, so that each can still be picked. */
 function withOthers(quad: Quad, { candidates = [] }: PrintAnalysis) {
-  const all = [quad, ...candidates.filter((other) => quadOverlap(other, quad) < 0.5)];
+  const all = [quad, ...candidates.filter((other) => quadOverlap(other, quad) < 0.5 && !covers(quad, middleOf(other)))];
   return { candidates: all, selectionCandidates: all };
 }
 
@@ -216,7 +215,9 @@ const covers = (quad: Quad, point: { x: number; y: number }) => quadContains(qua
  * margin is among them, since a white-bordered Bromide has no such margin, or if three are plain to see. Fewer are
  * enough when the corner model saw about the same print.
  */
-const FILM = { seen: 3, clear: 25, same: 0.85, guesses: 10, photo: 4, shape: 0.045, strong: 40, sure: 0.945, near: 0.9, other: 0.93, placed: 2, exact: 1, nearly: 1.6 };
+const FILM = { seen: 3, clear: 25, same: 0.85, guesses: 10, shape: 0.045, strong: 40, beside: 0.012, sure: 0.945, near: 0.9, other: 0.93, placed: 2, exact: 1, nearly: 1.6 };
+
+const BROMIDE = { sure: 0.94, likely: 0.6, shape: 0.035 };
 
 /** The corner model only sees mini prints this clearly. */
 const surelyCheki = ({ oriented, kind, confidence }: PrintAnalysis) => !!oriented && kind === "mini" && confidence >= FILM.sure;
@@ -230,7 +231,7 @@ function shapeError({ quad, kind }: Pick<FilmFit, "quad" | "kind">, source: RGBA
 /** Whether a frame calculated from a photo holds up against everything else that was seen. */
 function plausibleFilm(film: FilmFit, result: PrintAnalysis, source: RGBAImage, prints: Quad[]) {
   if (film.quad.some(({ x, y }) => x < 0 || y < 0 || x > source.width || y > source.height)) return false;
-  if (shapeError(film, source) > SHAPE || film.photo < FILM.photo) return false;
+  if (shapeError(film, source) > SHAPE) return false;
   const cheki = result.oriented ? result.quad : null, same = cheki ? quadOverlap(film.quad, cheki) : 0;
   if (film.seen < 4 && surelyCheki(result) && same < FILM.near && film.kind === "mini") return false;
   const proven = film.bottom ? film.seen >= FILM.seen || film.strength >= FILM.clear : film.seen >= FILM.seen && (film.paper >= FILM.seen || film.strength >= FILM.strong);
@@ -239,12 +240,20 @@ function plausibleFilm(film: FilmFit, result: PrintAnalysis, source: RGBAImage, 
   return !prints.some((print) => covers(print, middleOf(film.window)) && quadOverlap(print, film.window) < FILM.other && quadOverlap(print, film.quad) < FILM.other && sidesOnEdge(source, print) === 4);
 }
 
-/** The calculated frame, except for the sides that are plain to see. */
-function withClearSides(seen: Quad, clear: boolean[], calculated: Quad) {
+/** A Bromide with a white border can pass for film. Where the type model takes the print for one, everything has to fit. */
+async function looksLikeBromide(film: FilmFit, source: RGBAImage) {
+  const found = await classifyItemType(source, film.quad);
+  if (found?.type !== "bromide") return false;
+  return found.confidence >= BROMIDE.sure || film.seen < FILM.seen || film.photo < 4 || found.confidence >= BROMIDE.likely && film.shape > BROMIDE.shape;
+}
+
+/** The calculated frame, except for the sides that are plain to see within `reach` pixels of it. Further away a clear line is the edge of a sleeve. */
+function withClearSides(seen: Quad, clear: boolean[], calculated: Quad, reach: number) {
   const apart = (turn: number) => seen.reduce((sum, p, i) => sum + dist(p, calculated[(i + turn) % 4]), 0);
   const turn = [0, 1, 2, 3].reduce((best, next) => apart(next) < apart(best) ? next : best);
   const lines = calculated.map((_, i) => {
-    const side = (i + 4 - turn) % 4, [a, b] = clear[side] ? [seen[side], seen[(side + 1) % 4]] : [calculated[i], calculated[(i + 1) % 4]];
+    const side = (i + 4 - turn) % 4, next = (side + 1) % 4;
+    const [a, b] = clear[side] && dist(seen[side], calculated[i]) <= reach && dist(seen[next], calculated[(i + 1) % 4]) <= reach ? [seen[side], seen[next]] : [calculated[i], calculated[(i + 1) % 4]];
     return { p: a, d: { x: b.x - a.x, y: b.y - a.y } };
   });
   const quad = lines.map((line, i) => lineIntersection(lines[(i + 3) % 4], line) ?? calculated[i]) as Quad;
@@ -264,8 +273,8 @@ async function fromItsPhoto(result: PrintAnalysis, source: RGBAImage, detection:
   const guesses = [...result.innerCandidates ?? [], ...photosOnPaper(source), ...around.flatMap((print) => windowsInside(source, print)), ...prints].filter(sameSpot).slice(0, FILM.guesses);
   const film = filmFromWindows(source, guesses, result.oriented ? quad : null, surelyCheki(result), PRINT_PROFILES.filter(({ kind }) => !chosen || chosen === "auto" || kind === chosen));
   if (!film || !plausibleFilm(film, result, source, prints)) return null;
-  if (film.seen < FILM.seen && (await classifyItemType(source, film.quad))?.type === "bromide") return null;
-  if (exact && quad) film.quad = withClearSides(quad, clear, film.quad);
+  if (!surelyCheki(result) && await looksLikeBromide(film, source)) return null;
+  if (quad) film.quad = withClearSides(quad, clear, film.quad, exact ? Infinity : FILM.beside * Math.max(...film.quad.map((p, i) => dist(p, film.quad[(i + 1) % 4]))));
   return { ...result, status: "ok", confidence: Math.max(result.confidence, FRAME_CONFIDENCE), quad: film.quad, ...withOthers(film.quad, result), innerCandidates: [film.window], kind: film.kind, oriented: true };
 }
 

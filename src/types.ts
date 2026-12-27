@@ -36,8 +36,8 @@ export type Analysis = {
   confidence?: number;
   itemType: string | null;
   imageSize: Size;
-  /** Missing in photos analysed when a Bromide that fills the image was never turned: somebody may have turned those by hand. */
-  turnWhole?: boolean;
+  /** Missing in photos analysed before 0.7, when faces turned a print by other rules. They keep those, so that a stored print never turns by itself. */
+  carefulTurns?: boolean;
 };
 
 export type Photo = {

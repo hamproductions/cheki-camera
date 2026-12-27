@@ -62,10 +62,10 @@ function tilted({ width, data }: RGBAImage, window: Rect, step: number, levels: 
   return output;
 }
 
-async function faceVotes(print: RGBAImage, windows: Rect[], readFaces: ReadFaces) {
+async function faceVotes(print: RGBAImage, windows: Rect[], readFaces: ReadFaces, careful: boolean) {
   const weights = [0, 0, 0, 0];
   for (const window of windows) {
-    const levels = levelsOf(print, window);
+    const levels = careful ? levelsOf(print, window) : null;
     for (let step = 0; step < STEPS; step++) {
       await checkpoint();
       for (const { score, eyes: [a, b], mouth } of await readFaces(tilted(print, window, step, levels))) {
@@ -87,13 +87,13 @@ function turnFrom(weights: number[], { weight, lead }: typeof CARD, halfTurn = f
 const whole = ({ width, height }: RGBAImage): Rect => ({ x: 0, y: 0, w: width, h: height });
 const cropsOf = ({ x, y, w, h }: Rect) => PHOTO_CROPS.map(([left, top, size]) => ({ x: x + left * w, y: y + top * h, w: size * w, h: size * h }));
 
-/** Looks closer only when the whole picture shows no face. */
-export async function cardTurns(print: RGBAImage, photoWindow: Rect | undefined, readFaces: ReadFaces) {
-  const window = photoWindow ?? whole(print), votes = await faceVotes(print, [window], readFaces);
-  if (Math.max(...votes) >= CARD.weight) return turnFrom(votes, CARD);
-  return turnFrom(await faceVotes(print, cropsOf(window).slice(1), readFaces), CLOSER);
+/** Looks closer only when the whole picture shows no face. `careful` is false for prints stored before those rules, see `carefulTurns`. */
+export async function cardTurns(print: RGBAImage, photoWindow: Rect | undefined, readFaces: ReadFaces, careful: boolean) {
+  const window = photoWindow ?? whole(print), votes = await faceVotes(print, [window], readFaces, careful);
+  if (!careful || Math.max(...votes) >= CARD.weight) return turnFrom(votes, CARD);
+  return turnFrom(await faceVotes(print, cropsOf(window).slice(1), readFaces, careful), CLOSER);
 }
 
 /** `halfTurn`: also turns a print that stands on its head, for one whose corners say nothing about that. */
-export const photoTurns = async (print: RGBAImage, readFaces: ReadFaces, halfTurn = false) =>
-  turnFrom(await faceVotes(print, cropsOf(whole(print)), readFaces), PHOTO, halfTurn);
+export const photoTurns = async (print: RGBAImage, readFaces: ReadFaces, careful: boolean, halfTurn = false) =>
+  turnFrom(await faceVotes(print, cropsOf(whole(print)), readFaces, careful), PHOTO, halfTurn);
