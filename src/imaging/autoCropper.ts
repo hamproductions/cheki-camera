@@ -28,6 +28,7 @@ import { classifyItemType, DetectedItemType } from "./itemType";
 import { decodeToRGBA, encodeJpegDataUrl } from "../engine/codec";
 import FaceDetector, { readFaces } from "../engine/faces";
 import { timed, timedSync } from "../engine/progress";
+import { CANCELLED } from "../engine/background";
 import { rethrowModelError } from "../engine/errors";
 
 export type PrintAnalysis = {
@@ -88,6 +89,7 @@ const chekiPrint = async (print: RGBAImage, photoOnly: boolean, kind?: PrintKind
 };
 
 const noTurn = (error: unknown) => {
+  if (error instanceof Error && error.message === CANCELLED) throw error;
   console.warn("Face orientation failed", error);
   return 0;
 };
@@ -114,7 +116,7 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
     if (!print) throw new Error("Could not correct the selected corners");
     const whole = imageBoundsTurn(quad, source) !== null;
     const flat = opts.mode === "bromide" || opts.mode === "free" || whole ? print : unsleeve(print, true);
-    const turns = opts.mode === "bromide" && opts.upright !== false ? await photoTurns(flat, readFaces, whole).catch(noTurn) : 0;
+    const turns = opts.mode === "bromide" && opts.upright !== false && (!whole || opts.turnWhole) ? await photoTurns(flat, readFaces, whole).catch(noTurn) : 0;
     return { print: turns ? rotateQuarterTurns(flat, turns) : flat, inner: null, photoOnly: false };
   }
   const kind = opts?.chekiType && opts.chekiType !== "auto" ? opts.chekiType : nearestKind(quad, source);
@@ -165,7 +167,7 @@ function doubtful({ quad, confidence }: PrintAnalysis, source: RGBAImage) {
  * The first of the quads that is an instax film with all four sides on real edges, or else the one with the most. The
  * film's measurements also tell which way up it is, which the corner model only knows for mini prints.
  */
-async function plainestFilm(source: RGBAImage, quads: (() => Quad | null | undefined | Promise<Quad | null>)[], fits: (quad: Quad, kind: PrintKind) => boolean) {
+async function plainestFilm(source: RGBAImage, quads: (() => Quad | null | undefined | Promise<Quad | null | undefined>)[], fits: (quad: Quad, kind: PrintKind) => boolean) {
   let best: ReturnType<typeof filmOf> = null, most = -1;
   for (const next of quads) {
     const quad = await next(), film = quad && filmOf(source, quad);
@@ -177,6 +179,12 @@ async function plainestFilm(source: RGBAImage, quads: (() => Quad | null | undef
   return best;
 }
 
+/** The chosen print first, then the other prints in the photo, so that each can still be picked. */
+function withOthers(quad: Quad, { candidates = [] }: PrintAnalysis) {
+  const all = [quad, ...candidates.filter((other) => quadOverlap(other, quad) < 0.5)];
+  return { candidates: all, selectionCandidates: all };
+}
+
 /**
  * Asks the Bromide model, which finds prints of any shape, and the plain edges in the photo when the cheki corners are
  * in doubt or the print is a film the corner model never learned. Their print wins when it plainly is an instax film,
@@ -185,14 +193,19 @@ async function plainestFilm(source: RGBAImage, quads: (() => Quad | null | undef
 async function secondOpinion(result: PrintAnalysis, frame: ChekiFrame | null, source: RGBAImage, detection: PhotoDetection): Promise<PrintAnalysis | "bromide" | null> {
   const cheki = result.quad;
   if (!result.oriented || !cheki || (frame ? frame.kind === "mini" || frame.wholeImage : !doubtful(result, source))) return null;
-  const { bromides, films } = await printsFor(source, detection);
   const around = (quad: Quad) => covers(quad, middleOf(cheki)), same = (quad: Quad) => quadOverlap(quad, cheki) >= DOUBT.same;
-  const other = bromides.find(({ quad }) => around(quad) && !same(quad))?.quad;
-  let edges: Quad | null | undefined;
-  const plainEdges = async () => edges === undefined ? edges = detectPhotoQuad(await loadOpenCv(), source, "bromide") : edges;
-  const film = await plainestFilm(source, [() => frame && cheki, () => other, plainEdges, ...films.map(({ quad }) => () => snapQuad(source, quad).quad)], (quad, kind) => around(quad) && (kind !== "mini" || !same(quad)));
-  if (film) return { ...result, quad: film.quad, candidates: [film.quad], innerCandidates: undefined, selectionCandidates: [film.quad], kind: film.kind };
-  return !frame && other && (imageBoundsTurn(other, source) !== null || sidesOnEdge(source, other) >= sidesOnEdge(source, cheki)) ? "bromide" : null;
+  const bromide = async () => (await bromidesFor(source, detection)).find(({ quad }) => around(quad) && !same(quad))?.quad;
+  const plainEdges = async () => detectPhotoQuad(await loadOpenCv(), source, "bromide");
+  const instax = async () => {
+    const found = (await printsFor(source, detection)).films.find(({ quad }) => around(quad));
+    return found && snapQuad(source, found.quad).quad;
+  };
+  const film = await plainestFilm(source, [() => frame && cheki, bromide, plainEdges, instax], (quad, kind) => around(quad) && (kind !== "mini" || !same(quad)));
+  if (film) return { ...result, quad: film.quad, ...withOthers(film.quad, result), innerCandidates: undefined, kind: film.kind };
+  const other = !frame && await bromide();
+  if (!other) return null;
+  const clear = sidesOnEdge(source, cheki);
+  return imageBoundsTurn(other, source) !== null && clear < FILM.seen || sidesOnEdge(source, other) >= clear ? "bromide" : null;
 }
 
 const middleOf = (quad: Quad) => ({ x: quad.reduce((sum, p) => sum + p.x, 0) / 4, y: quad.reduce((sum, p) => sum + p.y, 0) / 4 });
@@ -203,7 +216,7 @@ const covers = (quad: Quad, point: { x: number; y: number }) => quadContains(qua
  * margin is among them, since a white-bordered Bromide has no such margin. One is enough when the corner model saw
  * about the same print.
  */
-const FILM = { seen: 3, clear: 25, same: 0.85, windows: 6, shape: 0.03, sure: 0.945, near: 0.9, other: 0.93, placed: 2, exact: 1 };
+const FILM = { seen: 3, clear: 25, same: 0.85, windows: 6, shape: 0.03, sure: 0.945, near: 0.9, other: 0.93, placed: 2, exact: 1, nearly: 1.6 };
 
 /** The corner model only sees mini prints this clearly. */
 const surelyCheki = ({ oriented, kind, confidence }: PrintAnalysis) => !!oriented && kind === "mini" && confidence >= FILM.sure;
@@ -237,25 +250,24 @@ function withClearSides(seen: Quad, clear: boolean[], calculated: Quad) {
 async function fromItsPhoto(result: PrintAnalysis, source: RGBAImage, detection: PhotoDetection, chosen: CropOptions["chekiType"]): Promise<PrintAnalysis | null> {
   const { quad } = result;
   const clear = quad ? edgeSides(source, quad) : [], placed = clear.filter(Boolean).length;
-  const exact = !!quad && placed >= FILM.seen && (filmOf(source, quad)?.off ?? Infinity) <= FILM.exact;
-  if (exact && placed === 4) return null;
+  const off = quad && placed >= FILM.seen ? filmOf(source, quad)?.off ?? Infinity : Infinity, exact = off <= FILM.exact;
+  if (placed === 4 && off <= (surelyCheki(result) ? FILM.nearly : FILM.exact)) return null;
   const prints = await bromidesFor(source, detection).then((found) => found.map((print) => print.quad), () => []);
-  const sameSpot = (window: Quad) => !quad || placed < FILM.placed || covers(quad, middleOf(window)) || covers(window, middleOf(quad));
+  const sameSpot = (window: Quad) => !quad || placed < FILM.placed && !surelyCheki(result) || covers(quad, middleOf(window)) || covers(window, middleOf(quad));
   const windows = [...photosOnPaper(source), ...result.innerCandidates ?? [], ...quad ? [quad] : [], ...prints].filter(sameSpot).slice(0, FILM.windows);
   const film = filmFromWindows(source, windows, result.oriented ? quad : null, surelyCheki(result), PRINT_PROFILES.filter(({ kind }) => !chosen || chosen === "auto" || kind === chosen));
   if (!film || !plausibleFilm(film, result, source, prints)) return null;
   if (film.seen < FILM.seen && (await classifyItemType(source, film.quad))?.type === "bromide") return null;
-  if (exact) film.quad = withClearSides(quad, clear, film.quad);
-  const candidates = [film.quad, ...(result.candidates ?? []).filter((other) => quadOverlap(other, film.quad) < 0.5)];
-  return { ...result, status: "ok", confidence: Math.max(result.confidence, FRAME_CONFIDENCE), quad: film.quad, candidates, innerCandidates: [film.window], selectionCandidates: candidates, kind: film.kind, oriented: true };
+  if (exact && quad) film.quad = withClearSides(quad, clear, film.quad);
+  return { ...result, status: "ok", confidence: Math.max(result.confidence, FRAME_CONFIDENCE), quad: film.quad, ...withOthers(film.quad, result), innerCandidates: [film.window], kind: film.kind, oriented: true };
 }
 
 /** Neither model saw a print and the picture reaches every edge: an already-cropped Bromide, and any rectangle found in it belongs to the picture. */
 async function isWholePicture(source: RGBAImage, detection: PhotoDetection) {
   const { bromides, films } = await printsFor(source, detection);
   if (bromides.length || films.length) return false;
-  const quad = detectPhotoQuad(await loadOpenCv(), source, "bromide");
-  return !!quad && imageBoundsTurn(quad, source) !== null;
+  const edges = detectPhotoQuad(await loadOpenCv(), source, "bromide");
+  return !!edges && imageBoundsTurn(edges, source) !== null && (await classifyItemType(source, null))?.type === "bromide";
 }
 
 export const AutoCropper = {

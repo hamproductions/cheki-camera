@@ -25,7 +25,7 @@ async function analyze(source: RGBAImage, { format, chekiType }: Settings, detec
   }
   const result = await AutoCropper.analyze(source, { mode: format, chekiType }, detection);
   if (!result) throw new Error("Couldn't analyse this photo.");
-  return { quad: result.quad, candidates: result.candidates ?? [], selectionCandidates: result.selectionCandidates ?? result.candidates ?? [], kind: result.kind, inner: result.inner ?? null, oriented: !!result.oriented, confidence: result.confidence, itemType: result.itemType?.type ?? null, imageSize: result.imageSize };
+  return { quad: result.quad, candidates: result.candidates ?? [], selectionCandidates: result.selectionCandidates ?? result.candidates ?? [], kind: result.kind, inner: result.inner ?? null, oriented: !!result.oriented, confidence: result.confidence, itemType: result.itemType?.type ?? null, imageSize: result.imageSize, turnWhole: true };
 }
 
 const reachesOutside = (quad: Quad, { width, height }: Analysis["imageSize"]) =>
@@ -44,7 +44,8 @@ async function crop(uri: string, settings: Settings, analysis: Analysis) {
     oriented: format === "cheki" && analysis.oriented && !settings.quad,
     beauty,
     upscale,
-    upright: settings.upright
+    upright: settings.upright,
+    turnWhole: analysis.turnWhole
   };
   const variants = await AutoCropper.cropVariants(uri, quad, { ...options, enhance });
   if (!variants) throw new Error("Couldn't crop with these corners. Adjust them and try again.");

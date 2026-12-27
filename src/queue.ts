@@ -167,13 +167,14 @@ async function processOne({ id, original, settings, formatChosen, analyses }: Ph
     const before = store.get(id), whole = !result.thumb && before?.quick ? await thumbnail(original) : null;
     const keptSignature = before?.signature && signatureOf(before) && before.geometry && result.geometry && sameGeometry(before.geometry, result.geometry)
       ? { ...before.signature, key: renderKey(applied) } : null;
+    const moved = !!before?.geometry && !!result.geometry && !sameGeometry(before.geometry, result.geometry);
     const censoring = before && await carryCensor(before, result, renderKey(applied)).catch((error) => {
       console.warn("Could not move the censor to the new crop", error);
       return { censorReview: true };
     });
     await store.update(id, (current) => stale(current)
       ? { analyses: { ...current.analyses, ...result.analyses } }
-      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, gain: result.gain, size: result.size, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? whole ?? current.thumb, quick: undefined, renderedKey: renderKey(applied), skipped: result.skipped, upscaleDue: result.upscaleDue, crisp: undefined, error: "", ...(keptSignature && current.signature?.blob === before?.signature?.blob && { signature: keptSignature }), ...(current.censor?.mask === before?.censor?.mask ? censoring : current.censor && { censorReview: true }) });
+      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, gain: result.gain, size: result.size, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? whole ?? current.thumb, quick: undefined, renderedKey: renderKey(applied), skipped: result.skipped, upscaleDue: result.upscaleDue, crisp: undefined, error: "", ...(moved && { inkChecked: undefined, ...(signatureOf({ ...current, renderedKey: renderKey(applied) }) && { signature: null }) }), ...(keptSignature && current.signature?.blob === before?.signature?.blob && { signature: keptSignature }), ...(current.censor?.mask === before?.censor?.mask ? censoring : current.censor && { censorReview: true }) });
     timings = { ...result.timings, save: performance.now() - saving };
     report({ stage: "save", fraction: 1 });
     console.info("[timing]", JSON.stringify(timings, (_, value) => typeof value === "number" ? Math.round(value) : value));
@@ -212,10 +213,11 @@ export async function ensureInk(id: string) {
   if (inkDue(store.get(id))) await findInk(id);
 }
 
-async function signedInk({ output, plain, photoWindow }: Photo & { output: Blob }) {
-  const found = await engine.signature(output, photoWindow);
+async function signedInk({ output, plain, photoWindow, settings }: Photo & { output: Blob }) {
+  const window = settings.photoOnly ? null : photoWindow;
+  const found = await engine.signature(output, window);
   if (!found || found.coverage >= CLEAR_INK) return found;
-  const { coverage } = plain ? await engine.signature(plain, photoWindow) ?? { coverage: 0 } : found;
+  const { coverage } = plain ? await engine.signature(plain, window) ?? { coverage: 0 } : found;
   return coverage >= MIN_PLAIN_INK ? found : null;
 }
 

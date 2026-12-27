@@ -36,6 +36,8 @@ export type Analysis = {
   confidence?: number;
   itemType: string | null;
   imageSize: Size;
+  /** Missing in photos analysed when a Bromide that fills the image was never turned: somebody may have turned those by hand. */
+  turnWhole?: boolean;
 };
 
 export type Photo = {

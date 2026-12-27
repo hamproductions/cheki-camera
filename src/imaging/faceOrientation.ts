@@ -1,6 +1,7 @@
 import type { Point } from "./geometry";
 import type { Rect } from "./innerPhoto";
 import { createImage, RGBAImage } from "./raster";
+import { checkpoint } from "../engine/background";
 
 export type FaceMarks = { score: number; eyes: [Point, Point]; mouth: Point };
 export type ReadFaces = (image: RGBAImage) => Promise<FaceMarks[]>;
@@ -66,6 +67,7 @@ async function faceVotes(print: RGBAImage, windows: Rect[], readFaces: ReadFaces
   for (const window of windows) {
     const levels = levelsOf(print, window);
     for (let step = 0; step < STEPS; step++) {
+      await checkpoint();
       for (const { score, eyes: [a, b], mouth } of await readFaces(tilted(print, window, step, levels))) {
         if (score < MIN_SCORE) continue;
         const lean = Math.atan2((a.x + b.x) / 2 - mouth.x, mouth.y - (a.y + b.y) / 2) * 180 / Math.PI;
