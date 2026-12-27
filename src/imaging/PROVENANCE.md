@@ -117,3 +117,4 @@ Controlled border compositions reproduce both inward snapping and destructive po
 
 - `printEnhance.ts`: the photo gets the full correction of the frame, up to 30 times brighter. The earlier limits (`colorStrength`, 5 and 2.5 times) kept half of a cast on skin and left prints from dark rooms dark. Measured in the app against the original prints made neutral: colour of skin off by 5.6 before and 2.9 now over 29 prints, in dark light 11.7 and 3.1, brightness 40.6 and 3.2.
 - `photoNeutral.ts`: `scaleColor` and `colorStrength` removed, nothing uses them any more.
+- `pictureGain.ts` (local): colour and brightness for Bromides and Free pictures, which have no frame, from `photoNeutrals`.

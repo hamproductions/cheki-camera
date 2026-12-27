@@ -17,6 +17,7 @@ import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { filmShape } from "./filmShape";
 import { knownInnerPhoto, modelInnerPhoto } from "./innerModel";
 import { FrameCall, judgeFrame } from "./frameDecision";
+import { pictureGain } from "./pictureGain";
 import { cropGain, frameGainGrid, GainGrid } from "./printEnhance";
 import { cardTurns, photoTurns } from "./faceOrientation";
 import { warpCard } from "./chekiVision";
@@ -260,7 +261,8 @@ export const AutoCropper = {
       if (!prepared) return null;
       const frame = prepared.inner ? await timed("crop", () => judgeFrame(prepared.print, prepared.inner!.rect)) : null;
       const { print, inner, photoOnly } = prepared;
-      const gain = inner && frame?.kind !== "coloured" ? timedSync("balance", () => frameGainGrid(print, inner.rect, frame?.isInk)) : null;
+      const frameless = opts?.mode === "free" || opts?.mode === "bromide";
+      const gain = timedSync("balance", () => frameless ? pictureGain(print) : inner && frame?.kind !== "coloured" ? frameGainGrid(print, inner.rect, frame?.isInk) : null);
       const finish = { ...finishOptions(opts, photoOnly), gain };
       const plain = encodePrint(await finishPrint(prepared.print, prepared.inner, { ...finish, enhance: false }));
       const enhanced = opts?.enhance === false ? plain : encodePrint(await finishPrint(prepared.print, prepared.inner, { ...finish, enhance: true }));

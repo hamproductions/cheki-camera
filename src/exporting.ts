@@ -98,10 +98,16 @@ export function looksKey(photo: Photo, shiny = shine.get()) {
 /** Names one file of it. The app can still improve that by itself, by upscaling or by averaging the extra frames. */
 const fileKey = async (photo: Photo, shiny: boolean) => [await looksKey(photo, shiny), photo.renderedKey, photo.size?.width, photo.negative ? "merged" : photo.burst?.length ?? 0, FILTER].join("|");
 
-/** The lossless file, taken from the ones prepared while the app was idle when it still fits. */
+/** Prepared files may fill this much of what the browser allows, well below what extra frames may use. */
+const FILES_SHARE = 0.3;
+
+/** The lossless file, taken from the ones prepared while the app was idle when it still fits. One made here is kept as well, since making it is slow. */
 export async function printFile(photo: Photo, options: BuildOptions = {}): Promise<SavedPrint & { looks: string }> {
-  const shiny = shine.get(), looks = await looksKey(photo, shiny), blob = await files.get(photo.id, await fileKey(photo, shiny));
-  return { ...blob ? { blob, name: `${await baseName(photo)}.png` } : await build(photo, "png", { ...options, shiny }), looks };
+  const shiny = shine.get(), looks = await looksKey(photo, shiny), key = await fileKey(photo, shiny), blob = await files.get(photo.id, key);
+  if (blob) return { blob, name: `${await baseName(photo)}.png`, looks };
+  const made = await build(photo, "png", { ...options, shiny });
+  if (!made.rough && !made.reduced && store.get(photo.id) && await roomLeft(FILES_SHARE)) await files.put({ id: photo.id, key, blob: made.blob }).catch((error) => console.warn("Could not keep the file", error));
+  return { ...made, looks };
 }
 
 export const isSaved = async (photo: Photo) => !!photo.saved && photo.saved === await looksKey(photo);
@@ -109,8 +115,6 @@ export const isSaved = async (photo: Photo) => !!photo.saved && photo.saved === 
 /** Remembers that this very version was saved. Its file stays until the next visit, in case the browser swallowed the download. */
 export const markSaved = (id: string, looks: string) => store.keep(id, { saved: looks });
 
-/** Prepared files may fill this much of what the browser allows, well below what extra frames may use. */
-const FILES_SHARE = 0.3;
 /** Versions that could not be made or stored. Trying again would repeat the work for nothing. */
 const unmade = new Set<string>();
 let viewed = "";
