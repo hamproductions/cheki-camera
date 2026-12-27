@@ -4,7 +4,7 @@ import { GainGrid } from "./printEnhance";
 import { applyGain, Cv, FLAT_GAIN, Mat, smoothSkin, Strip } from "./printFilters";
 import { RGBAImage } from "./raster";
 import { SkinMask } from "./skinMask";
-import { timedSync } from "../engine/progress";
+import { report, timedSync } from "../engine/progress";
 
 /**
  * Undoes the softness of lens and resampling in brightness only, held near the darkest and brightest neighbour so that
@@ -71,6 +71,7 @@ export async function crispPrint(print: RGBAImage, gain: GainGrid | null, skin: 
     const last = top + TILE >= height, cleaned = last ? height : top + TILE - MARGIN, to = last ? height : cleaned - REACH;
     crispStrip(cv, band.subarray(0, (cleaned - first) * line), print, { from: done, to, top: first, bottom: cleaned }, scale, gain, print.data);
     done = to;
+    report("denoise", done / height);
   }
   if (skin) timedSync("beauty", () => smoothSkin(cv, print.data, width, height, skin));
   return print;

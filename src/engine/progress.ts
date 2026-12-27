@@ -14,12 +14,15 @@ const SPAN: Record<Stage, [number, number]> = {
   save: [0.97, 1]
 };
 
-type Trace = { listener: (progress: StageProgress) => void; timings: Timings; fraction: number; open: { nested: number }[] };
+/** A save has its own steps: nearly all of it is cleaning, the rest is writing the file. */
+export const SAVE_SPAN: Partial<typeof SPAN> = { denoise: [0.03, 0.85], encode: [0.85, 1] };
+
+type Trace = { span: Partial<typeof SPAN>;  listener: (progress: StageProgress) => void; timings: Timings; fraction: number; open: { nested: number }[] };
 
 let trace: Trace | null = null;
 
-export function startTrace(listener: Trace["listener"]) {
-  trace = { listener, timings: {}, fraction: 0, open: [] };
+export function startTrace(listener: Trace["listener"], span: Trace["span"] = SPAN) {
+  trace = { span, listener, timings: {}, fraction: 0, open: [] };
 }
 
 export function endTrace() {
@@ -30,7 +33,7 @@ export function endTrace() {
 
 export function report(stage: Stage, share = 0, download?: Download) {
   if (!trace) return;
-  const [from, to] = SPAN[stage];
+  const [from, to] = trace.span[stage] ?? [trace.fraction, trace.fraction];
   trace.fraction = Math.max(trace.fraction, from + (to - from) * share);
   trace.listener({ stage, fraction: trace.fraction, download });
 }

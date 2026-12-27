@@ -54,10 +54,10 @@ const roughLook = (photo: Photo) => !!photo.size && !!photo.geometry && photo.cr
 /** Swaps the stored crop, and only that: whatever else changed meanwhile stays, and another crop is left alone. */
 const refine = ({ id, renderedKey, geometry }: Photo, look?: Look | null) => store.keep(id, (current) => current.renderedKey === renderedKey && String(current.geometry) === String(geometry) ? { crisp: renderedKey, ...look } : {});
 
-type BuildOptions = { preview?: boolean; background?: boolean; cancellable?: boolean; lookOnly?: boolean; shiny?: boolean; dropped?: () => boolean };
+type BuildOptions = { preview?: boolean; background?: boolean; cancellable?: boolean; lookOnly?: boolean; shiny?: boolean; dropped?: () => boolean; onShare?: (share: number) => void };
 
 /** The saved file: rendered again from the original at full size. The PNG has no lossy step on the way. */
-async function build(photo: Photo, kind: ExportKind, { preview = false, background = false, cancellable = false, lookOnly = false, shiny = shine.get(), dropped }: BuildOptions = {}): Promise<SavedPrint> {
+async function build(photo: Photo, kind: ExportKind, { preview = false, background = false, cancellable = false, lookOnly = false, shiny = shine.get(), dropped, onShare }: BuildOptions = {}): Promise<SavedPrint> {
   const name = await baseName(photo);
   if (kind === "original") return { blob: photo.original, name: `${name}-original.${extension(photo.original.type)}` };
   if (photoState(photo) !== "ready") throw new Error("Wait for this photo to finish processing.");
@@ -67,7 +67,7 @@ async function build(photo: Photo, kind: ExportKind, { preview = false, backgrou
   const surface = shiny ? surfaceOf(photo) : null, inches = filmInches(photo);
   if (background && !mayUpscale() || dropped?.()) throw new Error(CANCELLED);
   const due = !preview && roughLook(photo);
-  const { look, ...saved } = await engine.save({ ...safe, look: due ? photo.size : null, preview, background, cancellable, lookOnly, type: `image/${kind}`, surface, signature: shiny ? safe.signature : null, taken, inches });
+  const { look, ...saved } = await engine.save({ ...safe, look: due ? photo.size : null, preview, background, cancellable, lookOnly, type: `image/${kind}`, surface, signature: shiny ? safe.signature : null, taken, inches }, ({ fraction }) => onShare?.(fraction));
   if (due && !saved.rough && !saved.reduced && !editing()) await refine(photo, look).catch((error) => console.warn("Could not store the cleaner picture", error));
   return { ...saved, name: `${name}.${kind === "png" ? "png" : "jpg"}` };
 }
@@ -154,7 +154,7 @@ async function current(id: string) {
   return store.get(id);
 }
 
-type Prepared = { parts: unknown[]; file: ReturnType<typeof printFile>; claimed?: boolean; dropped?: boolean };
+type Prepared = { parts: unknown[]; file: ReturnType<typeof printFile>; claimed?: boolean; dropped?: boolean; share: number; watch?: (share: number) => void };
 let prepared: Prepared | null = null;
 let sheet = 0;
 
@@ -162,8 +162,9 @@ let sheet = 0;
 function losslessOf(photo: Photo) {
   const parts = [photo.renderedKey, photo.size?.width, photo.negative, signatureOf(photo), censorOf(photo), shine.get()];
   if (!prepared || parts.some((part, i) => part !== prepared!.parts[i])) {
-    const own = { parts } as Prepared;
-    own.file = printFile(photo, { cancellable: true, dropped: () => !!own.dropped });
+    const own = { parts, share: 0 } as Prepared;
+    const onShare = (share: number) => { own.share = share; own.watch?.(share); };
+    own.file = printFile(photo, { cancellable: true, dropped: () => !!own.dropped, onShare });
     prepared = own;
     own.file.catch(() => { if (prepared === own) prepared = null; });
   }
@@ -188,11 +189,13 @@ export function endPreview() {
 }
 
 /** From now on somebody waits for this file, so closing the sheet no longer stops it. A stop meant for idle work can still hit it, and then it is made once more. */
-function claim(photo: Photo) {
+function claim(photo: Photo, watch?: (share: number) => void) {
   const own = losslessOf(photo);
   own.claimed = true;
+  own.watch = watch;
+  watch?.(own.share);
   return own.file.catch((error) => {
-    if (error instanceof Error && error.message === CANCELLED) return printFile(photo);
+    if (error instanceof Error && error.message === CANCELLED) return printFile(photo, { onShare: watch });
     throw error;
   });
 }
@@ -200,11 +203,11 @@ function claim(photo: Photo) {
 const SLOW_MS = 400;
 const REDUCED = "Saved at screen size only. This photo is too large for this device.";
 
-export async function exportPhoto(photo: Photo, kind: ExportKind) {
-  const slow = setTimeout(() => notify("Saving…"), SLOW_MS), opened = sheet;
+export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share: number) => void) {
+  const slow = watch ? 0 : setTimeout(() => notify("Saving…"), SLOW_MS), opened = sheet;
   try {
     const latest = kind === "original" ? photo : await current(photo.id) ?? photo;
-    const made: SavedPrint & { looks?: string } = await (kind === "png" ? claim(latest) : build(latest, kind));
+    const made: SavedPrint & { looks?: string } = await (kind === "png" ? claim(latest, watch) : build(latest, kind));
     clearTimeout(slow);
     const handed = await handOver([made]);
     if (handed === "closed") return;

@@ -8,6 +8,7 @@ import { CANCELLED, checkpoint } from "./background";
 import { readPixels, toJpeg, toThumbnail } from "./codec";
 import { renderFullSize } from "./fullSize";
 import { colourChunks, createPngWriter } from "./png";
+import { report } from "./progress";
 
 const ROWS = 256;
 const PREVIEW_SIDE = 1600;
@@ -106,6 +107,7 @@ export async function saveFile(input: SaveInput): Promise<SavedFile> {
     for (let top = 0; top < height; top += ROWS) {
       await checkpoint();
       await png.write(pixels(top, Math.min(ROWS, height - top)));
+      report("encode", top / height);
     }
     foil?.close();
     const blob = await png.finish();

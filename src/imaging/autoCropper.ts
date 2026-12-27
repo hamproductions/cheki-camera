@@ -4,7 +4,7 @@ import { detectPhotoQuad } from "./photoDetect";
 import { Quad, polygonArea, quadAspect } from "./geometry";
 import { quadContains, quadOverlap } from "./quadOverlap";
 import { DetectionStatus } from "./printDetect";
-import { matchProfile, PrintKind } from "./profiles";
+import { matchProfile, PRINT_PROFILES, PrintKind } from "./profiles";
 import { RGBAImage, rotateQuarterTurns } from "./raster";
 import { nearestKind } from "./scan";
 import { FinishOptions, finishPrint, OUTPUT_QUALITY } from "./finishPrint";
@@ -14,7 +14,9 @@ import { ChekiFrame, filmOf, filmWindow, findChekiFrame } from "./chekiFrame";
 import { BromideDetection, chekiMissed, detectBromides, enclosingPrint, isTinyPrint, withClassicalQuad } from "./bromideModel";
 import { fullImageQuad, imageBoundsTurn } from "./chekiModel";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
+import { FilmFit, filmFromWindows } from "./filmFit";
 import { filmShape } from "./filmShape";
+import { photosOnPaper } from "./paperWindow";
 import { knownInnerPhoto, modelInnerPhoto } from "./innerModel";
 import { FrameCall, judgeFrame } from "./frameDecision";
 import { pictureGain } from "./pictureGain";
@@ -172,6 +174,43 @@ async function secondOpinion(result: PrintAnalysis, source: RGBAImage, detection
   return other && sidesOnEdge(source, quad) >= sidesOnEdge(source, cheki) ? "bromide" : null;
 }
 
+/**
+ * Three faint edges where the film's measurements put them prove a frame, or two clear ones, if the one below the thick
+ * margin is among them, since a white-bordered Bromide has no such margin. One is enough when the corner model saw
+ * about the same print.
+ */
+const FILM = { seen: 3, clear: 25, same: 0.85, windows: 6, shape: 0.03, sure: 0.945, near: 0.9, other: 0.93 };
+
+const middleOf = (quad: Quad) => ({ x: quad.reduce((sum, p) => sum + p.x, 0) / 4, y: quad.reduce((sum, p) => sum + p.y, 0) / 4 });
+const covers = (quad: Quad, point: { x: number; y: number }) => quadContains(quad, [point, point, point, point]);
+
+/** Whether a frame calculated from a photo holds up against everything else that was seen. */
+function plausibleFilm(film: FilmFit, result: PrintAnalysis, source: RGBAImage, prints: Quad[]) {
+  if (film.quad.some(({ x, y }) => x < 0 || y < 0 || x > source.width || y > source.height)) return false;
+  const profile = PRINT_PROFILES.find(({ kind }) => kind === film.kind)!, shape = quadAspect(film.quad, source) / (profile.width / profile.height);
+  if (Math.abs(Math.log(shape)) > FILM.shape) return false;
+  const cheki = result.oriented ? result.quad : null, same = cheki ? quadOverlap(film.quad, cheki) : 0;
+  if (film.seen < 4 && cheki && result.kind === "mini" && result.confidence >= FILM.sure && same < FILM.near && film.kind === "mini") return false;
+  const proven = film.bottom && (film.seen >= FILM.seen || film.seen === 2 && film.strength >= FILM.clear);
+  if (!proven && !(film.seen && same > FILM.same)) return false;
+  /** Another print with four plain edges around the same photo is what the photo belongs to. */
+  return !prints.some((print) => covers(print, middleOf(film.window)) && quadOverlap(print, film.window) < FILM.other && quadOverlap(print, film.quad) < FILM.other && sidesOnEdge(source, print) === 4);
+}
+
+/** A print whose paper can't be told from the table, found by its photo. Null when all four edges are plain to see, or when nothing proves a film. */
+async function fromItsPhoto(result: PrintAnalysis, source: RGBAImage, detection: PhotoDetection): Promise<PrintAnalysis | null> {
+  const { quad } = result;
+  if (quad && sidesOnEdge(source, quad) === 4 && filmOf(source, quad)) return null;
+  const prints = (await bromidesFor(source, detection)).map((found) => found.quad);
+  const sameSpot = (window: Quad) => !quad || covers(quad, middleOf(window)) || covers(window, middleOf(quad));
+  const windows = [...photosOnPaper(source), ...result.innerCandidates ?? [], ...quad ? [quad] : [], ...prints].filter(sameSpot).slice(0, FILM.windows);
+  const film = filmFromWindows(source, windows, result.oriented ? quad : null);
+  if (!film || !plausibleFilm(film, result, source, prints)) return null;
+  if (film.seen < 4 && (await classifyItemType(source, film.quad))?.type === "bromide") return null;
+  const candidates = [film.quad, ...(result.candidates ?? []).filter((other) => quadOverlap(other, film.quad) < 0.5)];
+  return { ...result, status: "ok", confidence: Math.max(result.confidence, FRAME_CONFIDENCE), quad: film.quad, candidates, innerCandidates: [film.window], selectionCandidates: candidates, kind: film.kind, oriented: true };
+}
+
 export const AutoCropper = {
   /** In-house four-corner print detection (runs locally; nothing is uploaded). */
   analyze: async (source: RGBAImage, opts?: CropOptions, detection: PhotoDetection = {}): Promise<PrintAnalysis | null> => {
@@ -180,7 +219,9 @@ export const AutoCropper = {
       if (!detected || opts?.mode === "free") return detected;
       const chekiMode = (opts?.mode ?? "cheki") === "cheki";
       let result = opts?.mode === "bromide" && detected.status === "ok" ? detected : (detected.oriented ? settleDetected : snapDetected)(source, detected);
-      let frame = chekiMode ? findChekiFrame(source, result.quad) : null;
+      const film = chekiMode ? await fromItsPhoto(result, source, detection) : null;
+      if (film) result = film;
+      let frame = film ? { kind: film.kind as ChekiFrame["kind"], wholeImage: false } : chekiMode ? findChekiFrame(source, result.quad) : null;
       if (chekiMode && !frame) {
         const other = await secondOpinion(result, source, detection);
         if (other === "bromide") return { ...result, oriented: false, itemType: { type: "bromide", confidence: DOUBT.confidence } };

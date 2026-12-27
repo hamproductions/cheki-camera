@@ -340,7 +340,7 @@ function withProfiles<T>(image: RGBAImage, operation: (source: ProfileImage) => 
   finally { profiles.close(); }
 }
 
-export const snapQuad = (image: RGBAImage, quad: Quad) => withProfiles(image, (source) => snapQuadInternal(source, quad));
+export const snapQuad = (image: RGBAImage, quad: Quad, bands?: number[]) => withProfiles(image, (source) => snapQuadInternal(source, quad, bands));
 export const snapDetected = <T extends Detected>(image: RGBAImage, detected: T, refine?: (quad: Quad) => Quad): T => !detected.quad && !detected.candidates?.length && !detected.selectionCandidates?.length ? detected : withProfiles(image, (source) => snapDetectedInternal(source, detected, refine));
 /** Last correction of corners the model's own refinement has already placed. A side without an edge under it still looks further out, never further in. */
 export const settleDetected = <T extends Detected>(image: RGBAImage, detected: T): T => withProfiles(image, (source) => snapDetectedInternal(source, detected, (quad) => snapQuadInternal(source, quad, SETTLED_BANDS).quad));

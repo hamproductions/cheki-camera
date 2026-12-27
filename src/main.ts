@@ -14,10 +14,12 @@ import { setUpUnsaved } from "./ui/unsaved";
 import { createGallery } from "./ui/gallery";
 import { nav, Page } from "./ui/nav";
 import { setUpSaveMany } from "./ui/saveManySheet";
+import { setUpViewport } from "./ui/viewport";
 import { setupSettings } from "./ui/settings";
 import { watchLatest, watchProgress } from "./ui/strip";
 
 catchAll();
+setUpViewport();
 setupSettings();
 setUpLicenses();
 setUpUnsaved();

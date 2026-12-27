@@ -12,7 +12,7 @@ type Runtime = typeof import("onnxruntime-web");
 const ASSET_BASE = "onnxruntime";
 const PARAMS = new URLSearchParams(self.name);
 export const LIVE_WORKER = PARAMS.get("role") === "live";
-const MAX_THREADS = /Android|Mobi/.test(navigator.userAgent) ? 2 : 4;
+const MAX_THREADS = /Android|Mobi/.test(navigator.userAgent) ? 3 : 4;
 const THREADS = LIVE_WORKER
   ? Math.min(2, Math.floor(navigator.hardwareConcurrency / 4) || 1)
   : Math.min(MAX_THREADS, Math.ceil(navigator.hardwareConcurrency / 2) || 1);

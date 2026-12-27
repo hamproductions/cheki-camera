@@ -83,12 +83,25 @@ async function sha(parts: BlobPart[]) {
   return Array.from(new Uint8Array(hash, 0, 6), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** Takes a file over from an earlier version when it is the same, so that an update only downloads what changed. */
+async function reuse(name: string, url: string, hash: string) {
+  for (const other of await caches.keys()) {
+    if (other === name || !other.startsWith("cheki-camera-")) continue;
+    const hit = await (await caches.open(other)).match(url);
+    const blob = await hit?.blob();
+    if (!hit || !blob || await sha([blob]) !== hash) continue;
+    await (await caches.open(name)).put(url, new Response(blob, { headers: hit.headers }));
+    return true;
+  }
+  return false;
+}
+
 async function fill(name: string, files: { url: string; hash?: string }[], intact: (blobs: BlobPart[]) => Promise<boolean> = async () => true) {
   const cache = await caches.open(name);
   if (await cache.match(COMPLETE)) return;
   const parts: BlobPart[] = [];
   for (const { url, hash } of files) {
-    if (!await cache.match(url)) await (inflight.get(url) ?? save(name, url));
+    if (!await cache.match(url) && !(hash && !inflight.has(url) && await reuse(name, url, hash))) await (inflight.get(url) ?? save(name, url));
     const blob = await (await cache.match(url))!.blob();
     if (hash && await sha([blob]) !== hash) {
       await cache.delete(url);

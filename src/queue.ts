@@ -65,7 +65,10 @@ export const queue = {
 const UPSCALE_CHECK_MS = 3000;
 const EDITORS = ["crop-view", "enhance-view", "signature-view", "censor-view"];
 
-const cameraActive = () => !!document.querySelector<HTMLVideoElement>("#video")?.srcObject;
+/** With cores to spare, prints are also prepared behind the open camera once nobody has taken a photo for a while. */
+const SPARE_CORES = 6, CAMERA_REST_MS = 5000;
+let lastShot = -Infinity;
+const cameraActive = () => !!document.querySelector<HTMLVideoElement>("#video")?.srcObject && (navigator.hardwareConcurrency < SPARE_CORES || performance.now() - lastShot < CAMERA_REST_MS);
 let held = false;
 /** An editor works on the stored crop, which must not be swapped under it. */
 export const editing = () => EDITORS.includes(nav.screen());
@@ -266,6 +269,7 @@ async function firstLook(original: Blob, quick: Promise<Blob | null>) {
 
 export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | null)[] = [null], ids: string[] = [], quick: Promise<Blob | null> = Promise.resolve(null)) {
   navigator.storage?.persist?.().catch(() => false);
+  lastShot = performance.now();
   const failed: FailedShot[] = [];
   for (const [file, quad] of blobs.flatMap((blob) => quads.map((quad) => [blob, quad] as const))) {
     const id = crypto.randomUUID();

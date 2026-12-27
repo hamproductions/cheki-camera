@@ -9,7 +9,7 @@ import { ModelError } from "./errors";
 import { mergeNegative } from "./fullSize";
 import { hasF16Gpu } from "./gpu";
 import { detectLive, processPhoto } from "./pipeline";
-import { endTrace, startTrace } from "./progress";
+import { endTrace, SAVE_SPAN, startTrace } from "./progress";
 import { quickCrop } from "./quick";
 import { LIVE_WORKER, loadLiveSession, loadSession } from "./runtime";
 import { releaseSave, saveFile } from "./saveFile";
@@ -55,7 +55,8 @@ function handle(request: Exclude<EngineRequest, { type: "cancel" }>) {
   }
   if (request.type === "live") return detectLive(request.frame, request.mode, request.calm);
   if (request.type === "quick") return quickCrop(request.frame, request.quad);
-  if (request.type === "save") return request.input.background || request.input.cancellable ? inBackground(() => saveFile(request.input)) : saveFile(request.input);
+  if (request.type === "save" && !request.input.background) startTrace((progress) => send({ id: request.id, progress }), SAVE_SPAN);
+  if (request.type === "save") return request.input.background || request.input.cancellable ? inBackground(() => saveFile(request.input).finally(endTrace)) : saveFile(request.input).finally(endTrace);
   if (request.type === "release") return releaseSave();
   if (request.type === "merge") return mergeNegative(request.input);
   if (request.type === "png") return toPng(request.frame);

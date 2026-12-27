@@ -46,7 +46,7 @@ type Actions = { censor: () => void; corners: () => void; free: () => void };
 
 export function createSaveSheet(current: () => Photo | null, actions: Actions) {
   const zoom = attachZoom($("save-zoom"));
-  let generation = 0;
+  let generation = 0, saving = false;
   let shown = "", around = "";
   let previewUrl = "";
   const releasePreview = () => {
@@ -122,8 +122,14 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     render();
   });
   for (const kind of ["jpeg", "png", "original"] as const) $(`export-${kind}`).addEventListener("click", () => {
-    const photo = current();
-    if (photo) exportPhoto(photo, kind);
+    const photo = current(), button = $<HTMLButtonElement>(`export-${kind}`);
+    if (!photo || saving) return;
+    if (kind !== "png") return void exportPhoto(photo, kind);
+    saving = true;
+    exportPhoto(photo, kind, (share) => { button.textContent = `Saving… ${Math.round(share * 100)}%`; }).finally(() => {
+      saving = false;
+      button.textContent = "Save photo";
+    });
   });
 
   return { open: () => nav.open(page), render };

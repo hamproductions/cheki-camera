@@ -376,6 +376,7 @@ export const TEMPLATES: [string, string][] = [
   ["{n} of {n} saved", "$2枚中 $1枚を保存済み"],
   ["Preparing {n} of {n}", "準備中 $1/$2"],
   ["Save {n} to Photos", "$1枚を「写真」に保存"],
+  ["Saving… {n}%", "保存中… $1%"],
   ["Saving {n} photos was interrupted.", "$1枚の保存が中断されました。"],
   ["Couldn't add {n} of {n}. Use JPEG or PNG and check free storage.", "$2枚中$1枚を追加できませんでした。JPEG または PNG を使い、空き容量を確認してください。"],
   ["{p}…", "$1…"]

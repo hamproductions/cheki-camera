@@ -23,7 +23,7 @@ input { cursor: pointer; }
 .icon { width: var(--icon); height: var(--icon); flex-shrink: 0; fill: currentColor; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.app { display: flex; flex-direction: column; height: 100dvh; font-size: var(--text-sm); line-height: 1.35; }
+.app { display: flex; flex-direction: column; height: var(--app-height); font-size: var(--text-sm); line-height: 1.35; }
 .screens { position: relative; flex: 1; min-height: 0; }
 .screen { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .screen:not(.camera) { padding-inline: var(--safe-left) var(--safe-right); }
@@ -134,7 +134,7 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .empty h3 { font-size: var(--text-lg); }
 .empty p { color: var(--color-text-muted); }
 
-.sheet { width: min(100%, 480px); max-width: 100%; max-height: 92dvh; margin: auto auto 0; padding: 0; border: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--color-surface); color: var(--color-text); overflow-y: auto; overscroll-behavior: contain; }
+.sheet { width: min(100%, 480px); max-width: 100%; max-height: calc(var(--app-height) - max(var(--safe-top) + var(--space-2), 8dvh)); margin: auto auto var(--covered); padding: 0; border: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--color-surface); color: var(--color-text); overflow-y: auto; overscroll-behavior: contain; }
 .sheet::backdrop { background: var(--color-scrim); }
 .sheet-body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4) calc(var(--space-4) + var(--safe-bottom)); }
 .sheet header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
@@ -233,7 +233,7 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .stage-overlay > .status p { padding-block: var(--space-1); }
 .stage-overlay > .progress { width: min(100%, 320px); border-radius: var(--radius-md); background: var(--color-surface-2); }
 .stage-overlay > .pair { width: min(100%, 420px); }
-.stage-overlay > .notice { position: static; max-height: 40dvh; }
+.stage-overlay > .notice { position: static; max-height: calc(var(--app-height) * .4); }
 .stage-overlay button, .stage-overlay > .notice { pointer-events: auto; }
 .stage-banner { position: absolute; inset: var(--space-2) var(--space-4) auto; z-index: 2; max-width: 320px; margin-inline: auto; border-radius: var(--radius-md); background: var(--color-scrim); pointer-events: none; }
 .overlay-anchor { position: relative; z-index: 2; height: 0; }
@@ -272,7 +272,7 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "bar" "stage" "panel"; height: 100%; min-height: 0; }
 .editor > .appbar { grid-area: bar; }
 .editor > .stage { grid-area: stage; }
-.panel { grid-area: panel; display: flex; flex-direction: column; gap: var(--space-2); max-height: 54dvh; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) var(--space-4) calc(var(--space-2) + var(--safe-bottom)); }
+.panel { grid-area: panel; display: flex; flex-direction: column; gap: var(--space-2); max-height: calc(var(--app-height) * .54); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) var(--space-4) calc(var(--space-2) + var(--safe-bottom)); }
 .panel > * { flex-shrink: 0; }
 .panel .list { margin: 0; }
 .editor .zoom-content.roomy { inset: var(--space-5) var(--space-5) calc(var(--touch) + var(--space-5)); container-type: size; }
@@ -300,7 +300,7 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 
 .editor canvas { display: block; margin-inline: auto; touch-action: none; cursor: crosshair; }
 
-.save-preview { height: min(36dvh, 320px); border-radius: var(--radius-md); background: var(--color-bg); }
+.save-preview { height: min(var(--app-height) * .36, 320px); border-radius: var(--radius-md); background: var(--color-bg); }
 .save-preview .zoom-content { inset: var(--space-2); }
 
 @media (min-width: 700px) {
