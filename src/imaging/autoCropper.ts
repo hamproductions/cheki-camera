@@ -216,19 +216,24 @@ const covers = (quad: Quad, point: { x: number; y: number }) => quadContains(qua
  * margin is among them, since a white-bordered Bromide has no such margin, or if three are plain to see. Fewer are
  * enough when the corner model saw about the same print.
  */
-const FILM = { seen: 3, clear: 25, same: 0.85, guesses: 10, photo: 4, sure: 0.945, near: 0.9, other: 0.93, placed: 2, exact: 1, nearly: 1.6 };
+const FILM = { seen: 3, clear: 25, same: 0.85, guesses: 10, photo: 4, shape: 0.045, strong: 40, sure: 0.945, near: 0.9, other: 0.93, placed: 2, exact: 1, nearly: 1.6 };
 
 /** The corner model only sees mini prints this clearly. */
 const surelyCheki = ({ oriented, kind, confidence }: PrintAnalysis) => !!oriented && kind === "mini" && confidence >= FILM.sure;
 
+/** How far a quad's shape is from its film's, as a share. */
+function shapeError({ quad, kind }: Pick<FilmFit, "quad" | "kind">, source: RGBAImage) {
+  const { width, height } = PRINT_PROFILES.find((profile) => profile.kind === kind)!;
+  return Math.abs(Math.log(quadAspect(quad, source) / (width / height)));
+}
+
 /** Whether a frame calculated from a photo holds up against everything else that was seen. */
 function plausibleFilm(film: FilmFit, result: PrintAnalysis, source: RGBAImage, prints: Quad[]) {
   if (film.quad.some(({ x, y }) => x < 0 || y < 0 || x > source.width || y > source.height)) return false;
-  const profile = PRINT_PROFILES.find(({ kind }) => kind === film.kind)!, shape = quadAspect(film.quad, source) / (profile.width / profile.height);
-  if (Math.abs(Math.log(shape)) > SHAPE || film.photo < FILM.photo) return false;
+  if (shapeError(film, source) > SHAPE || film.photo < FILM.photo) return false;
   const cheki = result.oriented ? result.quad : null, same = cheki ? quadOverlap(film.quad, cheki) : 0;
   if (film.seen < 4 && surelyCheki(result) && same < FILM.near && film.kind === "mini") return false;
-  const proven = film.bottom ? film.seen >= FILM.seen || film.strength >= FILM.clear : film.seen >= FILM.seen && film.paper >= FILM.seen;
+  const proven = film.bottom ? film.seen >= FILM.seen || film.strength >= FILM.clear : film.seen >= FILM.seen && (film.paper >= FILM.seen || film.strength >= FILM.strong);
   if (!proven && same <= FILM.same) return false;
   /** Another print with four plain edges around the same photo is what the photo belongs to. */
   return !prints.some((print) => covers(print, middleOf(film.window)) && quadOverlap(print, film.window) < FILM.other && quadOverlap(print, film.quad) < FILM.other && sidesOnEdge(source, print) === 4);
@@ -250,7 +255,7 @@ function withClearSides(seen: Quad, clear: boolean[], calculated: Quad) {
 async function fromItsPhoto(result: PrintAnalysis, source: RGBAImage, detection: PhotoDetection, chosen: CropOptions["chekiType"]): Promise<PrintAnalysis | null> {
   const { quad } = result;
   const clear = quad ? edgeSides(source, quad) : [], placed = clear.filter(Boolean).length;
-  const off = quad && placed >= FILM.seen ? filmOf(source, quad)?.off ?? Infinity : Infinity, exact = off <= FILM.exact;
+  const shown = quad && placed >= FILM.seen ? filmOf(source, quad) : null, off = shown && shapeError(shown, source) <= FILM.shape ? shown.off : Infinity, exact = off <= FILM.exact;
   if (placed === 4 && off <= (surelyCheki(result) ? FILM.nearly : FILM.exact)) return null;
   const prints = await bromidesFor(source, detection).then((found) => found.map((print) => print.quad), () => []);
   const sameSpot = (window: Quad) => !quad || placed < FILM.placed && !surelyCheki(result) || covers(quad, middleOf(window)) || covers(window, middleOf(quad));
