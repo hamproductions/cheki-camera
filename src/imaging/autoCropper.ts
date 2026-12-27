@@ -239,6 +239,7 @@ function plausibleFilm(film: FilmFit, result: PrintAnalysis, source: RGBAImage, 
   if (film.quad.some(({ x, y }) => x < 0 || y < 0 || x > source.width || y > source.height)) return false;
   if (shapeError(film, source) > SHAPE) return false;
   const cheki = result.oriented ? result.quad : null, same = cheki ? quadOverlap(film.quad, cheki) : 0;
+  if (!cheki && isTinyPrint(film.quad, source)) return false;
   /** The corner model knows which way up a mini print is. A frame that says otherwise was fitted to a wrong line. */
   if (cheki && result.kind === "mini" && film.kind === "mini" && same > FILM.same && turnBetween(cheki, film.quad)) return false;
   if (film.seen < 4 && surelyCheki(result) && same < FILM.near && film.kind === "mini") return false;
