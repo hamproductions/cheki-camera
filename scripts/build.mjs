@@ -26,6 +26,8 @@ const DOWNLOAD_ORDER = ["onnxruntime/", "models/cheki-pose", "opencv/", "models/
 /** Models rewritten ahead of time replace the shared originals of the same name (`assets/models-web/README.md`). */
 const STATIC_FOLDERS = [["assets/vendor/opencv", "opencv"], ["assets/vendor/mediapipe", "mediapipe"], ["assets/models", "models"], ["assets/models-web", "models"]];
 const OPENCV = "opencv/4.12.0-release.1/opencv";
+/** WebGPU runs the shared original: the prepared copy converts back and forth for processors without 16-bit floats. */
+const GPU_MODEL = "cheki-pose.onnx";
 const RUNTIME_FOLDERS = ["onnxruntime", ...new Set(STATIC_FOLDERS.map(([, to]) => to))];
 const SHELL = ["index.html", "app.js", "worker.js", "face-worker.js", "tokens.css", "styles.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "assets.json", "THIRD_PARTY_NOTICES.txt"];
 const { "Cache-Control": _, ...SERVED_HEADERS } = HEADERS;
@@ -43,14 +45,16 @@ async function copy(from, to) {
   });
 }
 
-/** The vendored OpenCV carries its WebAssembly as text. As a file it is a quarter smaller, compiles while it downloads and stays compiled in the browser's cache. */
+/** The vendored OpenCV carries its WebAssembly as text. As a file it is a quarter smaller and compiles while it downloads. The options let the app load it, so that a failed download is noticed. */
 async function splitOpenCv() {
   const script = await readFile(join(dist, `${OPENCV}.js`), "latin1");
   const prefix = '"data:application/octet-stream;base64,', start = script.indexOf(`${prefix}AGFzb`), end = script.indexOf('"', start + prefix.length);
   if (start < 0) throw new Error("No embedded WebAssembly in opencv.js");
   const wasm = Buffer.from(script.slice(start + prefix.length, end), "base64");
   await writeFile(join(dist, `${OPENCV}.wasm`), wasm);
-  await writeFile(join(dist, `${OPENCV}.js`), `${script.slice(0, start)}"${OPENCV}.wasm"${script.slice(end + 1)}`, "latin1");
+  const factory = "return cv(Module);", rest = script.slice(end + 1);
+  if (!rest.includes(factory)) throw new Error("No factory call in opencv.js");
+  await writeFile(join(dist, `${OPENCV}.js`), `${script.slice(0, start)}"${OPENCV}.wasm"${rest.replace(factory, "return cv(self.openCvOptions || Module);")}`, "latin1");
 }
 
 async function bundle(entry, outfile, options) {
@@ -91,6 +95,7 @@ export async function build({ offline = true } = {}) {
   await copy("public", ".");
   for (const [from, to] of STATIC_FOLDERS) await copy(from, to);
   await splitOpenCv();
+  await copy(`assets/models/${GPU_MODEL}`, `models/gpu/${GPU_MODEL}`);
   for (const file of ORT_FILES) await copy(`${ORT_DIST}/${file}`, `onnxruntime/${file}`);
 
   const inputs = (await Promise.all([
@@ -100,7 +105,7 @@ export async function build({ offline = true } = {}) {
   ])).flat();
 
   const assetUrls = (await Promise.all(RUNTIME_FOLDERS.map(listFiles))).flat();
-  const gpuUrls = ORT_GPU_FILES.map((file) => `onnxruntime/${file}`);
+  const gpuUrls = [...ORT_GPU_FILES.map((file) => `onnxruntime/${file}`), `models/gpu/${GPU_MODEL}`];
   const rank = (url) => DOWNLOAD_ORDER.findIndex((prefix) => url.startsWith(prefix));
   const group = async (name, urls) => {
     const { hash, files } = await digest(urls);

@@ -156,7 +156,7 @@ export function createCameraView() {
     } catch (error) {
       if (own !== liveRun) return;
       console.warn("Live outline failed", error);
-      outline.setAttribute("points", "");
+      clearOutline();
       show("failed", "Live outline unavailable. The shutter still works.");
     }
   };

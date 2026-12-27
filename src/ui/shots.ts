@@ -5,7 +5,7 @@ import { addPhotos, queue } from "../queue";
 import { files } from "../fileCache";
 import { roomLeft, store } from "../store";
 import { engine } from "../engine/client";
-import type { BurstFrame, Format, Size } from "../types";
+import { type BurstFrame, type Format, photoState, type Size } from "../types";
 import { blobDataUrl } from "../effects/canvas";
 import { errorText, notify } from "./dom";
 import { keepUnsaved } from "./unsaved";
@@ -24,9 +24,11 @@ const EXTRA_SIZE = 0.7;
 const TARGET_MARGIN = 0.12;
 
 const LIVE_SIDE = 480;
+/** An outline may reach this much past the part of the picture that is kept, as a share of it. */
+const EDGE = 0.03;
 
 /** Cuts the print out of the frame of the moment, along the outline on screen or one found now. */
-async function quickCrop(frame: ImageBitmap, preview: Size, { target, live, quads, format }: Shot) {
+async function quickCrop(frame: ImageBitmap, preview: Size, { target, live, quads, format, view }: Shot) {
   if (quads || format === "free" || !target && !live) return null;
   const scale = frame.width / preview.width;
   let quad = target?.map((p) => ({ x: p.x * scale, y: p.y * scale })) as Quad | undefined;
@@ -35,7 +37,8 @@ async function quickCrop(frame: ImageBitmap, preview: Size, { target, live, quad
     const found = await engine.live(await createImageBitmap(frame, { resizeWidth: Math.round(frame.width * small), resizeHeight: Math.round(frame.height * small) }), format);
     quad = found.quad?.map((p) => ({ x: p.x / small, y: p.y / small })) as Quad | undefined;
   }
-  return quad ? engine.quick(await createImageBitmap(frame), quad) : null;
+  const inView = quad?.every(({ x, y }) => x >= (view.x - EDGE * view.width) * scale && y >= (view.y - EDGE * view.height) * scale && x <= (view.x + view.width * (1 + EDGE)) * scale && y <= (view.y + view.height * (1 + EDGE)) * scale);
+  return quad && inView ? engine.quick(await createImageBitmap(frame), quad) : null;
 }
 
 type Capturing = { count: number; preview: string | null };
@@ -162,7 +165,7 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
   if (!blob || !whole) {
     const bitmap = blob ? await createImageBitmap(blob) : backup;
     blob = await encode(bitmap, area);
-    bitmap.close();
+    if (bitmap !== backup) bitmap.close();
   }
   const mapped = quads?.map((quad) => quad.map((point) => {
     const moved = map(point);
@@ -173,7 +176,7 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
   else if (still) notify(`Full photo failed. Saved the preview frame instead: ${area.width}×${area.height}.`);
   const ids: string[] = [];
   keepUnsaved(await addPhotos([blob], format, mapped, ids, quick));
-  void quick.then((crop) => crop && Promise.all(ids.map((id) => store.update(id, (current) => current.output || current.quick ? {} : { quick: crop, thumb: crop }))));
+  void quick.then((crop) => crop && Promise.all(ids.map((id) => store.update(id, (current) => current.quick || current.settings.quad || photoState(current) !== "pending" ? {} : { quick: crop, thumb: crop }))));
   void quick.finally(() => backup.close());
   const found = await more;
   const useful = ids.length > 0 && found.length > 0 && Math.max(preview.width, preview.height) >= EXTRA_SIZE * Math.max(source.width, source.height) && (await roomLeft() || await files.clear() && await roomLeft());

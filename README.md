@@ -73,7 +73,7 @@ location / {
 The Content Security Policy limits network connections to the app's own origin. A worker takes its policy from the headers of its own script ([MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy#csp_in_workers)), so the headers must cover `worker.js`, `sw.js` and `onnxruntime/*.mjs`. The policy has to allow:
 
 - `'unsafe-eval'`: WebAssembly, and the `Function()` calls in the OpenCV and ONNX Runtime builds and in the app's runtime imports;
-- `blob:` and `data:`: photos, textures, the OpenCV WebAssembly payload and runtime workers;
+- `blob:` and `data:`: photos, textures and runtime workers;
 - inline styles: the foil effect injects a `<style>` element.
 
 MediaPipe's usage logging is removed from the vendored bundle ([patch](assets/vendor/mediapipe/README.md)).
@@ -95,6 +95,7 @@ Cached files keep the headers they were downloaded with, so a header-only change
 | `src/censor/` | Local face detection, editable circles and brushes, blur/pixelate/mosaic |
 | `src/ui/` | Camera, gallery, viewer and editor screens, navigation stack and zoom ([design system](design-system.md)) |
 | `assets/models/` | ONNX models |
+| `assets/models-web/` | The same models prepared for faster loading in the browser ([how](assets/models-web/README.md)) |
 | `assets/vendor/` | OpenCV.js and MediaPipe browser runtimes |
 | `public/` | HTML, CSS, manifest, icons |
 
@@ -148,7 +149,7 @@ type Stage = "load" | "decode" | "detect" | "crop" | "upscale" | "beauty" | "den
 - Overall batch fraction is `(done + fraction) / total`.
 - Stages that do not apply are skipped, so `fraction` can jump. `upscale` advances per tile.
 - `load` appears when a model or runtime is first needed. `download` is set on model file events; `total` is null if the server sends no `Content-Length`. The OpenCV, MediaPipe and ONNX Runtime files report no bytes.
-- The engine preloads OpenCV, the pose, item-type and upscale models when the app is idle. A photo added during preload waits for at most the step in flight.
+- The engine preloads OpenCV, the pose and item-type models when the app is idle, and the upscaler on devices with a fast GPU. A photo added during preload waits for at most the step in flight.
 
 ## Model errors
 
@@ -164,7 +165,7 @@ class ModelError extends Error {
 
 | `reason` | Meaning |
 |---|---|
-| `unavailable` | The file could not be downloaded (network error or HTTP status in `detail`): ONNX models, `opencv.js`, the ONNX Runtime module |
+| `unavailable` | The file could not be downloaded (network error or HTTP status in `detail`): ONNX models, `opencv.js`, `opencv.wasm`, the ONNX Runtime module |
 | `load` | The file arrived but could not be started; `detail` is the cause. Face detection failures report this reason |
 
 `src/ui/modelCheck.ts` turns it into the message stored on the photo. Retry processes the photo again in a fresh worker. A WebGPU failure other than a missing file falls back to WASM without an error. Face detection used only to turn a print upright stays optional.
@@ -187,7 +188,7 @@ photo.frame?: { kind: "white" | "coloured"; confidence: number } | null  // src/
 
 The decision looks at the frame without ink, glare and clipped pixels (the signature model runs only when pen strokes could change the answer). A frame is `coloured` when it is dark next to the rest of the print, when its colour is far from any plausible light (daylight warm to cool, cyan, pink) after allowing for the cast seen in the photo itself, or when its colour varies like a printed pattern. One image cannot tell pale pink paper from white paper under pink light, so pale tints count as white. Checked patterns on a white base can also count as white.
 
-The same light falls on the frame and on the photo, so the photo gets the full correction of the frame around it, also in the dark (up to 30 times brighter, linear). Skin on 29 prints shot under tinted and dim light ended 2.9 Lab units from the original print on average, 5.6 when the correction was held back inside the photo. Highlights roll off softly above 90% instead of clipping. Bromides and Free pictures have no white frame, so `src/imaging/pictureGain.ts` reads the light from the picture's own greys and whites. That is less exact: about 6 Lab units off in tinted dim light, 20.7 without it.
+The same light falls on the frame and on the photo, so the photo gets the full correction of the frame around it, also in the dark (up to 30 times brighter, linear). Skin on 29 prints shot under tinted and dim light ended 2.9 Lab units from the original print on average, 5.6 when the correction was held back inside the photo. Highlights roll off softly above 90% instead of clipping. Bromides and Free pictures have no white frame, so `src/imaging/pictureGain.ts` reads the light from the picture's own greys and whites. That is less exact: on five prints in tinted dim light skin ended 7.9 Lab units off in colour, 14.1 without it.
 
 ## Performance
 

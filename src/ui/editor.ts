@@ -42,7 +42,10 @@ export function createEditor(onClose: (id: string) => void) {
 
   const save = async (id: string, patch: (photo: Photo) => Partial<Photo>) => {
     try {
-      await store.update(id, (photo) => ({ error: "", ...patch(photo) }));
+      await store.update(id, (photo) => {
+        const next = patch(photo);
+        return { error: "", ...(next.settings && photo.quick && { quick: undefined }), ...next };
+      });
       queue.run();
       return true;
     } catch (error) {

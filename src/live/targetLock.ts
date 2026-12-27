@@ -7,7 +7,7 @@ import type { createTracker } from "./tracker";
 
 const REACQUIRE_MS = 600;
 const REACQUIRE_COST_RATIO = 4;
-/** While a print is processed: how long a followed outline is trusted, and how much rest a search for a new one takes. */
+/** While a print is processed: how long a followed outline is trusted, and how much rest a search for a new one takes. Only one outline is followed, so several prints are looked for as often as ever. */
 const CALM = { followMs: 6000, restRatio: 3 };
 const TRACKED_OVERLAP = 0.8;
 const LAST_SEEN_OVERLAP = 0.5;
@@ -35,7 +35,7 @@ export function createTargetLock(follower: Follower, detect: Detect, persist: bo
     const predicted = target ? follower.track(source) : null;
     if (target && predicted) {
       target.quad = predicted;
-      if (target.missedAt === null && now() - detectedAt < Math.max(calm ? CALM.followMs : REACQUIRE_MS, detectMs * REACQUIRE_COST_RATIO)) return { quad: predicted, method: "tracked", target: target.id, prints };
+      if (target.missedAt === null && now() - detectedAt < Math.max(calm && prints.length < 2 ? CALM.followMs : REACQUIRE_MS, detectMs * REACQUIRE_COST_RATIO)) return { quad: predicted, method: "tracked", target: target.id, prints };
     }
     if (calm && !target && now() - detectedAt < detectMs * CALM.restRatio) return { quad: null, method: "detected", target: null, prints: [] };
     const detecting = now();

@@ -52,9 +52,10 @@ async function crop(uri: string, settings: Settings, analysis: Analysis) {
   return { plain: variants.plain, output: variants.enhanced, photoWindow: variants.photoWindow, frame: variants.frame, gain: variants.gain, cropReview: reachesOutside(quad, analysis.imageSize) };
 }
 
+/** Looks at the crop afresh: the window seen in the whole photo may be an inner border of a Bromide. */
 const hasChekiFrame = async (uri: string, settings: Settings, analysis: Analysis) =>
   analysis.oriented && (analysis.confidence ?? 0) >= CHEKI_FRAME_CONFIDENCE
-  && !!(await crop(uri, { ...settings, enhance: false, photoOnly: false, upright: false }, analysis))?.photoWindow;
+  && !!(await crop(uri, { ...settings, enhance: false, photoOnly: false, upright: false }, { ...analysis, inner: null }))?.photoWindow;
 
 export async function processPhoto({ id, original, settings, formatChosen, analyses, background }: ProcessInput, onProgress: (progress: StageProgress) => void): Promise<ProcessResult> {
   startTrace(onProgress);

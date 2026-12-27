@@ -10,16 +10,34 @@ import { modelError } from "../engine/errors";
 
 let runtime: Promise<unknown> | undefined;
 
+const OPENCV = "opencv/4.12.0-release.1/opencv";
+
+async function instantiate(imports: WebAssembly.Imports) {
+  const response = await fetch(`${OPENCV}.wasm`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const streams = response.headers.get("Content-Type")?.startsWith("application/wasm");
+  const { instance } = streams ? await WebAssembly.instantiateStreaming(response, imports) : await WebAssembly.instantiate(await response.arrayBuffer(), imports);
+  return instance;
+}
+
 export function loadOpenCv(): Promise<unknown> {
   if (!runtime) runtime = timed("load", () => new Promise((resolve, reject) => {
+    const fail = (file: string, error: unknown) => { runtime = undefined; reject(modelError("unavailable", file, error)); };
+    /** Left to itself OpenCV waits forever when its WebAssembly can't be downloaded. */
+    (window as unknown as { openCvOptions: unknown }).openCvOptions = {
+      instantiateWasm: (imports: WebAssembly.Imports, receive: (instance: WebAssembly.Instance) => void) => {
+        instantiate(imports).then(receive).catch((error) => fail(`${OPENCV}.wasm`, error));
+        return {};
+      }
+    };
     const script = document.createElement("script");
-    script.src = "opencv/4.12.0-release.1/opencv.js";
+    script.src = `${OPENCV}.js`;
     script.onload = () => {
       const cv = (window as unknown as { cv: { then?: (ready: (value: unknown) => void) => void } }).cv;
       if (cv.then) cv.then((value) => { delete (value as { then?: unknown }).then; resolve(value); });
       else resolve(cv);
     };
-    script.onerror = () => { runtime = undefined; reject(modelError("unavailable", script.src, "script failed to load")); };
+    script.onerror = () => fail(script.src, "script failed to load");
     document.head.appendChild(script);
   }));
   return runtime;
