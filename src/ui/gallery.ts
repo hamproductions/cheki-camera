@@ -1,3 +1,4 @@
+import { isPrivate } from "../storable";
 import { store } from "../store";
 import { photoState } from "../types";
 import { needsCropCheck } from "./cropCheck";
@@ -53,6 +54,7 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
     $("select-cancel").hidden = $("select-all").hidden = $("select-bar").hidden = !selected;
     $("gallery-empty").hidden = !!store.all().length;
     $("photos-grid").hidden = !store.all().length;
+    $("private-banner").hidden = !isPrivate() || !!selected || !store.all().length;
     $<HTMLButtonElement>("select-save").disabled = !chosen().some((photo) => photoState(photo) === "ready");
     $<HTMLButtonElement>("select-delete").disabled = !count;
   };
@@ -90,6 +92,7 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
       }
     });
   });
+  $("private-save").addEventListener("click", () => saveMany(store.all().map((photo) => photo.id)));
   $("empty-camera").addEventListener("click", () => nav.show("camera"));
 
   let newest = "";

@@ -3,6 +3,7 @@ import { CANCELLED } from "./engine/background";
 import { engine } from "./engine/client";
 import type { Quad } from "./imaging/geometry";
 import { colorSpaceOf, openRaw } from "./photoFile";
+import { isPrivate } from "./storable";
 import { store } from "./store";
 import { DEFAULT_SETTINGS, Format, Photo, photoState, ProcessResult, renderKey, signatureKey, signatureOf, Stage, StageProgress, Timings } from "./types";
 import { failureMessage } from "./ui/modelCheck";
@@ -276,7 +277,7 @@ idle(() => {
 
 let added = 0;
 
-export type FailedShot = { original: Blob; format?: Format; quad: Quad | null; full: boolean };
+export type FailedShot = { original: Blob; format?: Format; quad: Quad | null; full: boolean; /** The photo could be read but not stored. */ refused: boolean };
 
 /** The quick crop when it is there before the photo's own thumbnail, so that the picture never jumps back. */
 async function firstLook(original: Blob, quick: Promise<Blob | null>) {
@@ -292,14 +293,17 @@ export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | n
   const failed: FailedShot[] = [];
   for (const [file, quad] of blobs.flatMap((blob) => quads.map((quad) => [blob, quad] as const))) {
     const id = crypto.randomUUID();
-    let original = file;
+    let original = file, opened = false;
     try {
       original = await openRaw(file, () => notify("This RAW file only holds a small picture. For full quality, import the camera's JPEG."));
+      const look = await firstLook(original, quick);
+      opened = true;
+      const known = isPrivate();
       await store.add({
         id,
         createdAt: Date.now() * 1000 + (added++ % 1000),
         original,
-        ...await firstLook(original, quick),
+        ...look,
         settings: { ...DEFAULT_SETTINGS, ...(format && { format }), quad },
         formatChosen: !!format || !!quad,
         extracted: !!quad,
@@ -310,11 +314,12 @@ export async function addPhotos(blobs: Blob[], format?: Format, quads: (Quad | n
         renderedKey: "",
         error: ""
       });
+      if (isPrivate() && !known) notify("Private browsing deletes these photos when you close it.");
       ids.push(id);
       queue.run();
     } catch (error) {
       console.warn("Could not add photo", error);
-      failed.push({ original, format, quad, full: error instanceof DOMException && error.name === "QuotaExceededError" });
+      failed.push({ original, format, quad, full: error instanceof DOMException && error.name === "QuotaExceededError", refused: opened });
     }
   }
   return failed;

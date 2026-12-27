@@ -1,4 +1,5 @@
 import { files } from "./fileCache";
+import { isPrivate, restored, storing } from "./storable";
 import { DEFAULT_SETTINGS, Photo } from "./types";
 
 type Change = Partial<Photo> | ((photo: Photo) => Partial<Photo>);
@@ -60,7 +61,7 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
 }
 
 /** Writes photos. When the storage is full, the files made ahead of time make room first. */
-const write = <T>(run: (store: IDBObjectStore) => IDBRequest<T>) => withRoom(() => transact("readwrite", run));
+const write = (records: Photo[]) => withRoom(() => storing(records, (rows) => transact("readwrite", (store) => rows.map((row) => store.put(row))[0])));
 
 async function withRoom<T>(task: () => Promise<T>) {
   try {
@@ -74,6 +75,12 @@ async function withRoom<T>(task: () => Promise<T>) {
 
 /** Reads and writes one record in a single step. False when the photo is gone. */
 async function amend(id: string, change: Change) {
+  /** Turning files into bytes takes longer than a transaction lives. A private window has no second one that could write in between. */
+  if (isPrivate()) {
+    const stored = await transact<Photo | undefined>("readonly", (store) => store.get(id));
+    if (stored) await write([changed(restored(stored), change)]);
+    return !!stored;
+  }
   const put = async () => {
     const transaction = await begin("readwrite"), records = transaction.objectStore(STORE);
     let found = false;
@@ -113,12 +120,12 @@ export const store = {
   /** The photo without the changes of an editor that is still open. */
   saved: (id: string) => drafts.get(id) ?? store.get(id),
   load: () => serialize(async () => {
-    const saved = await transact<Photo[]>("readonly", (s) => s.getAll());
+    const saved = (await transact<Photo[]>("readonly", (s) => s.getAll())).map(restored);
     publish(saved.map((photo) => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings, upright: photo.settings.upright ?? !photo.settings.turns }, error: "" })).sort((a, b) => a.createdAt - b.createdAt));
     await files.load(new Set(saved.filter((photo) => !photo.saved).map(({ id }) => id))).catch((error) => console.warn("Could not open the prepared files", error));
   }),
   add: (photo: Photo) => serialize(async () => {
-    await write((s) => s.put(photo));
+    await write([photo]);
     publish([...photos, photo]);
   }),
   expand: (id: string, build: (photo: Photo) => Photo[]) => serialize(async () => {
@@ -128,18 +135,14 @@ export const store = {
     if (!expanded.length || expanded[0].id !== id) throw new Error("The original photo must be retained.");
     const ids = new Set(expanded.map((photo) => photo.id));
     if (ids.size !== expanded.length || photos.some((photo) => photo.id !== id && ids.has(photo.id))) throw new Error("Duplicate photo identifier.");
-    await write((s) => {
-      let request = s.put(expanded[0]);
-      for (const photo of expanded.slice(1)) request = s.put(photo);
-      return request;
-    });
+    await write(expanded);
     publish(photos.flatMap((photo) => photo.id === id ? expanded : [photo]));
   }),
   update: (id: string, change: Change) => serialize(async () => {
     const current = store.get(id);
     if (!current) return;
     const updated = changed(current, change);
-    if (!drafts.has(id)) await write((s) => s.put(updated));
+    if (!drafts.has(id)) await write([updated]);
     publish(replaced(updated));
   }),
   /** Changes a photo for good, even while an editor is open that may still be cancelled. It starts from the stored record, so what another window changed meanwhile stays. */
@@ -156,7 +159,7 @@ export const store = {
   commit: (id: string) => serialize(async () => {
     const current = store.get(id);
     if (!drafts.has(id) || !current) return;
-    await write((s) => s.put(current));
+    await write([current]);
     drafts.delete(id);
   }),
   discard: (id: string) => serialize(() => {

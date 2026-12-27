@@ -5,6 +5,9 @@ export const MESSAGES: Record<string, string> = {
   "Close": "閉じる",
 
   "Sections": "セクション",
+  "Private browsing deletes these photos when you close it.": "プライベートブラウズを閉じると、これらの写真は消えます。",
+  "Save all": "すべて保存",
+  "This browser can't keep photos. Open the app in another one.": "このブラウザでは写真を保管できません。別のブラウザで開いてください。",
   "Dismiss": "閉じる",
   "Censor needs review": "隠す範囲の確認が必要です",
   "The crop changed. Check the hidden areas before saving.": "切り抜きが変わりました。保存する前に隠す範囲を確認してください。",

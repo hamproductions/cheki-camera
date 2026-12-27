@@ -1,3 +1,5 @@
+import { restored, storing } from "./storable";
+
 const DB_NAME = "cheki-camera-files";
 const STORE = "files";
 
@@ -44,10 +46,10 @@ export const files = {
   get: async (id: string, key: string) => {
     if (ready.get(id) !== key) return null;
     const entry = await transact<Entry | undefined>("readonly", (store) => store.get(id)).catch(() => undefined);
-    return entry?.key === key ? entry.blob : null;
+    return entry?.key === key ? restored(entry).blob : null;
   },
   put: async (entry: Entry) => {
-    await transact("readwrite", (store) => store.put(entry));
+    await storing([entry], ([row]) => transact("readwrite", (store) => store.put(row)));
     ready.set(entry.id, entry.key);
   },
   drop: async (id: string) => {

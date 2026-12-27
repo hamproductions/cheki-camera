@@ -52,6 +52,7 @@ for (const files of ["import", "empty-import"].map((id) => $<HTMLInputElement>(i
   files.value = "";
   const failed = await addPhotos(selected, camera.format());
   if (failed.some((shot) => shot.full)) notify("Storage is full. Delete some photos or free space, then try again.");
+  else if (failed.some((shot) => shot.refused)) notify("This browser can't keep photos. Open the app in another one.");
   else if (failed.length) notify(`Couldn't add ${failed.length} of ${selected.length}. Use JPEG or PNG.`);
 });
 
