@@ -14,7 +14,7 @@ const SCORE_POWER = 4;
 const OPPOSING_LEAD = 1.5;
 const CARD = { weight: 0.7, lead: 1.2 };
 const PHOTO = { weight: 0.3, lead: 5 };
-const CLOSER = { weight: 0.7, lead: 5 };
+const CLOSER = { weight: 1.8, lead: 5 };
 const PHOTO_CROPS = [[0, 0, 1], [0.175, 0.175, 0.65], [0, 0, 0.6], [0.4, 0, 0.6], [0, 0.4, 0.6], [0.4, 0.4, 0.6]];
 
 const LEVELS = { samples: 60, low: 0.02, high: 0.98, span: 235, strongest: 5, needed: 1.6 };
