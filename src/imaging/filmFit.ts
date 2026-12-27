@@ -1,17 +1,21 @@
 import { warpCard } from "./chekiVision";
-import { applyHomography, homography, isConvexQuad, lineIntersection, Point, Quad, quadAspect } from "./geometry";
+import { applyHomography, dist, homography, isConvexQuad, lineIntersection, Point, Quad, quadAspect } from "./geometry";
 import { TOP_MARGIN_MM } from "./innerPhoto";
-import { snapQuad } from "./outerSnap";
+import { sidesOnEdge, snapQuad } from "./outerSnap";
 import { toLab } from "./photoNeutral";
 import { PRINT_PROFILES, PrintProfile } from "./profiles";
-import { RGBAImage } from "./raster";
+import { downscale, RGBAImage } from "./raster";
 
 /** Millimetres of table kept around the frame, and pixels per millimetre of the flattened print. */
 const ROOM = 5, SCALE = 10;
-/** Relative difference between the window's shape and the film's. Square, mini and wide lie far apart. */
-const SHAPE = 0.045;
-/** Window corners may be this far off (share of the print) before they are laid onto the visible photo edge. */
-const WINDOW_BANDS = [0.03, 0.0125];
+/** Relative difference between the window's shape and the film's. Square, mini and wide lie far apart, and at a steep angle the shape is only roughly known. */
+export const SHAPE = 0.1;
+/** Window corners may be this far off (share of the print) before they are laid onto the visible photo edge. Near ones are tried first, since a wide search can end on a line further out. */
+const WINDOW_BANDS = [[0.03, 0.0125], [0.1, 0.04, 0.0125]];
+/** The search runs on a copy of this size, and only its result is laid exactly onto the edge in the photo itself. */
+const SEARCH_SIDE = 1200, FINAL_BAND = [0.008];
+/** Windows whose corners lie closer together than this share of their size are the same. */
+const SAME_WINDOW = 0.004;
 /** How far the paper's edge is looked for around the place the film's measurements give, and how much a side may tilt (mm). */
 const REACH = 2.2, TILT = 1.2, TILT_STEP = 0.15, STRETCHES = 40;
 /** Half of the edge kernel and its gap in pixels, and the ends of a side that are left out. */
@@ -29,9 +33,9 @@ const INK = 40;
 /** A thin border ends this far (mm) below the photo, where instax still has paper. */
 const THIN = { from: 3.2, to: 12, step: 1.6, reach: 1 };
 /** Paper: at least this light, and at most this colourful. */
-const PAPER = { light: 45, chroma: 30, bands: 3 };
+const PAPER = { light: 45, chroma: 30, bands: 3, samples: 12 };
 
-export type FilmFit = { quad: Quad; window: Quad; kind: PrintProfile["kind"]; /** Sides whose faint edge was really seen, and whether the one below the thick margin is among them. */ seen: number; bottom: boolean; strength: number };
+export type FilmFit = { quad: Quad; window: Quad; kind: PrintProfile["kind"]; /** Sides whose faint edge was really seen, and whether the one below the thick margin is among them. */ seen: number; bottom: boolean; strength: number; /** Sides of the photo, and of the paper, that lie on a clear line. */ photo: number; paper: number; /** How far the photo's shape is from the film's, as a share. */ shape: number };
 
 type Line = { at: number; tilt: number; strength: number };
 
@@ -99,85 +103,122 @@ function faintEdge({ width, height, data }: RGBAImage, paper: number[], vertical
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 
 /** The colour of the paper between window and edge, or null when too few of the four margins look like one pale sheet. */
-function paperOf({ width, data }: RGBAImage, rects: number[][]) {
+function paperOf({ width, height, data }: RGBAImage, place: (x: number, y: number) => Point, margins: number[][]) {
   const colours: number[][] = [];
-  const pale = rects.filter(([x0, y0, x1, y1]) => {
+  for (const [x0, y0, x1, y1] of margins) {
     const light: number[] = [], chroma: number[] = [], seen: number[][] = [];
-    const step = Math.max(1, Math.floor(Math.min(x1 - x0, y1 - y0) / 8));
-    for (let y = Math.round(y0); y < y1; y += step) {
-      for (let x = Math.round(x0); x < x1; x += step) {
-        const o = (y * width + x) * 4, [l, a, b] = toLab(data[o], data[o + 1], data[o + 2]);
+    for (let i = 0; i < PAPER.samples; i++) {
+      for (let j = 0; j < PAPER.samples; j++) {
+        const { x, y } = place(x0 + (x1 - x0) * (i + 0.5) / PAPER.samples, y0 + (y1 - y0) * (j + 0.5) / PAPER.samples), column = Math.floor(x), row = Math.floor(y);
+        if (column < 0 || row < 0 || column >= width || row >= height) continue;
+        const o = (row * width + column) * 4, [l, a, b] = toLab(data[o], data[o + 1], data[o + 2]);
         light.push(l);
         chroma.push(Math.hypot(a, b));
         seen.push([data[o], data[o + 1], data[o + 2]]);
       }
     }
-    const paper = light.length > 0 && median(light) >= PAPER.light && median(chroma) <= PAPER.chroma;
-    if (paper) colours.push([0, 1, 2].map((c) => median(seen.map((colour) => colour[c]))));
-    return paper;
-  });
-  return pale.length < PAPER.bands ? null : [0, 1, 2].map((c) => median(colours.map((colour) => colour[c])));
+    if (light.length && median(light) >= PAPER.light && median(chroma) <= PAPER.chroma) colours.push([0, 1, 2].map((c) => median(seen.map((colour) => colour[c]))));
+  }
+  return colours.length < PAPER.bands ? null : [0, 1, 2].map((c) => median(colours.map((colour) => colour[c])));
 }
 
 /** The frame that belongs to `window` if it is the photo of this film with its thick margin at the window's fourth to third corner. */
-function fitFilm(source: RGBAImage, window: Quad, film: PrintProfile, prior: Quad | null, certain: boolean): FilmFit | null {
-  const side = (film.width - film.photo.width) / 2, bottom = TOP_MARGIN_MM + film.photo.height;
-  const inFilm: Point[] = [{ x: side, y: TOP_MARGIN_MM }, { x: film.width - side, y: TOP_MARGIN_MM }, { x: film.width - side, y: bottom }, { x: side, y: bottom }];
+function fitFilm(source: RGBAImage, window: Quad, photo: number, shape: number, film: PrintProfile, prior: Quad | null, certain: boolean): FilmFit | null {
+  const side = (film.width - film.photo.width) / 2, bottom = TOP_MARGIN_MM + film.photo.height, right = film.width - side, gap = 0.8;
+  const inFilm: Point[] = [{ x: side, y: TOP_MARGIN_MM }, { x: right, y: TOP_MARGIN_MM }, { x: right, y: bottom }, { x: side, y: bottom }];
   const toImage = homography(inFilm, window);
   if (!toImage) return null;
   const place = (x: number, y: number) => applyHomography(toImage, { x, y });
-  const wide = film.width + ROOM * 2, high = film.height + ROOM * 2;
-  const around: Quad = [place(-ROOM, -ROOM), place(film.width + ROOM, -ROOM), place(film.width + ROOM, film.height + ROOM), place(-ROOM, film.height + ROOM)];
-  if (!isConvexQuad(around)) return null;
-  const flat = warpCard(source, around, Math.round(wide * SCALE), Math.round(high * SCALE));
-  const mm = (value: number) => (value + ROOM) * SCALE, gap = 0.8;
-  const paper = paperOf(flat, [[mm(side), mm(gap), mm(film.width - side), mm(TOP_MARGIN_MM - gap)], [mm(film.width - side + gap), mm(TOP_MARGIN_MM), mm(film.width - gap), mm(bottom)], [mm(side), mm(bottom + gap), mm(film.width - side), mm(film.height - gap)], [mm(gap), mm(TOP_MARGIN_MM), mm(side - gap), mm(bottom)]]);
+  if (!isConvexQuad([place(-ROOM, -ROOM), place(film.width + ROOM, -ROOM), place(film.width + ROOM, film.height + ROOM), place(-ROOM, film.height + ROOM)])) return null;
+  const paper = paperOf(source, place, [[side, gap, right, TOP_MARGIN_MM - gap], [right + gap, TOP_MARGIN_MM, film.width - gap, bottom], [side, bottom + gap, right, film.height - gap], [gap, TOP_MARGIN_MM, side - gap, bottom]]);
   if (!paper) return null;
+  /** The edge near one straight line of the film, seen in a flattened strip along it. All in mm. */
+  const edgeAt = (vertical: boolean, at: number, to: number) => {
+    const from = at - ROOM, until = at + ROOM;
+    const strip: Quad = vertical ? [place(from, 0), place(until, 0), place(until, to), place(from, to)] : [place(0, from), place(to, from), place(to, until), place(0, until)];
+    const wide = Math.round(ROOM * 2 * SCALE), long = Math.round(to * SCALE);
+    const edge = faintEdge(warpCard(source, strip, vertical ? wide : long, vertical ? long : wide), paper, vertical, ROOM * SCALE, 0, long);
+    return edge && { at: at - ROOM + edge.at / SCALE, tilt: edge.tilt, strength: edge.strength };
+  };
   const sides = [
     { vertical: false, at: 0, to: film.width }, { vertical: true, at: film.width, to: film.height },
     { vertical: false, at: film.height, to: film.width }, { vertical: true, at: 0, to: film.height }
   ].map(({ vertical, at, to }) => {
-    const edge = faintEdge(flat, paper, vertical, mm(at), mm(0), mm(to));
-    return { vertical, to, at: mm(at), edge: edge && Math.abs(edge.at - mm(at)) <= PLACE * SCALE ? edge : null };
+    const edge = edgeAt(vertical, at, to);
+    return { vertical, to, at, edge: edge && Math.abs(edge.at - at) <= PLACE ? edge : null };
   });
-  const plain = sides.every(({ edge }) => edge), below = sides[2].edge?.strength ?? 0;
-  for (let depth = THIN.from; !plain && !certain && depth <= THIN.to; depth += THIN.step) {
-    const thin = faintEdge(flat, paper, false, mm(bottom + depth), mm(0), mm(film.width));
-    if (thin && thin.strength > Math.max(below, CLEAR * 1.5) && Math.abs(thin.at - mm(bottom + depth)) <= THIN.reach * SCALE) return null;
+  const seen = sides.filter(({ edge }) => edge).length, below = sides[2].edge?.strength ?? 0;
+  if (seen < HOPELESS) return null;
+  for (let depth = THIN.from; !certain && !(below && seen >= 3) && depth <= THIN.to; depth += THIN.step) {
+    const thin = edgeAt(false, bottom + depth, film.width);
+    if (thin && thin.strength > Math.max(below, CLEAR * 1.5) && Math.abs(thin.at - bottom - depth) <= THIN.reach) return null;
   }
   const back = prior && homography(window, inFilm), known = back && prior.map((p) => applyHomography(back, p));
   const lines = sides.map(({ vertical, at, to, edge }) => {
-    const axis = vertical ? "x" : "y", place = at / SCALE - ROOM;
-    const near = !edge && known?.map((p, i) => [p, known[(i + 1) % 4]]).find((ends) => ends.every((p) => Math.abs(p[axis] - place) <= PRIOR));
-    if (near) return { p: { x: mm(near[0].x), y: mm(near[0].y) }, d: { x: (near[1].x - near[0].x) * SCALE, y: (near[1].y - near[0].y) * SCALE } };
-    const middle = edge?.at ?? at, half = (edge?.tilt ?? 0) * SCALE / 2;
-    return vertical ? { p: { x: middle - half, y: mm(0) }, d: { x: half * 2, y: to * SCALE } } : { p: { x: mm(0), y: middle - half }, d: { x: to * SCALE, y: half * 2 } };
+    const axis = vertical ? "x" : "y";
+    const near = !edge && known?.map((p, i) => [p, known[(i + 1) % 4]]).find((ends) => ends.every((p) => Math.abs(p[axis] - at) <= PRIOR));
+    if (near) return { p: near[0], d: { x: near[1].x - near[0].x, y: near[1].y - near[0].y } };
+    const middle = edge?.at ?? at, half = (edge?.tilt ?? 0) / 2;
+    return vertical ? { p: { x: middle - half, y: 0 }, d: { x: half * 2, y: to } } : { p: { x: 0, y: middle - half }, d: { x: to, y: half * 2 } };
   });
   const corners = [0, 1, 2, 3].map((i) => lineIntersection(lines[(i + 3) % 4], lines[i]));
   if (corners.some((corner) => !corner)) return null;
-  const quad = (corners as Point[]).map(({ x, y }) => place(x / SCALE - ROOM, y / SCALE - ROOM)) as Quad;
-  const seen = sides.filter(({ edge }) => edge).length;
-  return isConvexQuad(quad) ? { quad, window, kind: film.kind, seen, bottom: !!sides[2].edge, strength: sides.reduce((sum, { edge }) => sum + Math.min(20, edge?.strength ?? 0), 0) } : null;
+  const quad = (corners as Point[]).map(({ x, y }) => place(x, y)) as Quad;
+  return isConvexQuad(quad) ? { quad, window, kind: film.kind, seen, photo, shape, paper: sidesOnEdge(source, quad), bottom: !!sides[2].edge, strength: sides.reduce((sum, { edge }) => sum + Math.min(20, edge?.strength ?? 0), 0) } : null;
 }
 
+/** Where the photo of each film that has about the shape of `quad` lies inside it, whichever way up. */
+export function windowsInside(source: RGBAImage, quad: Quad, films = PRINT_PROFILES): Quad[] {
+  return films.flatMap(({ width, height, photo }) => [0, 1, 2, 3].flatMap((turn) => {
+    const card = [0, 1, 2, 3].map((i) => quad[(i + turn) % 4]) as Quad;
+    if (Math.abs(Math.log(quadAspect(card, source) / (width / height))) > SHAPE * 2) return [];
+    const toImage = homography([{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }], card);
+    const x = (width - photo.width) / 2, right = x + photo.width, bottom = TOP_MARGIN_MM + photo.height;
+    return toImage ? [[{ x, y: TOP_MARGIN_MM }, { x: right, y: TOP_MARGIN_MM }, { x: right, y: bottom }, { x, y: bottom }].map((p) => applyHomography(toImage, p)) as Quad] : [];
+  }));
+}
+
+function* photoEdges(source: RGBAImage, guesses: Quad[]) {
+  const seen: Quad[] = [], { image: small, scale } = downscale(source, SEARCH_SIDE);
+  const times = (quad: Quad, by: number) => quad.map(({ x, y }) => ({ x: x * by, y: y * by })) as Quad;
+  for (const bands of WINDOW_BANDS) {
+    for (const guess of guesses) {
+      const near = times(snapQuad(small, times(guess, scale), bands).quad, 1 / scale), size = Math.max(...near.map((p, i) => dist(p, near[(i + 1) % 4])));
+      if (!isConvexQuad(near) || seen.some((other) => other.every((p, i) => dist(p, near[i]) < SAME_WINDOW * size))) continue;
+      seen.push(near);
+      const { quad, sides } = snapQuad(source, near, FINAL_BAND);
+      if (isConvexQuad(quad)) yield { quad, sides: sides.filter(Boolean).length };
+    }
+  }
+}
+
+/** Edges in place, less one for every 5% the photo's shape is off. */
+const proof = ({ seen, photo, paper, shape, strength }: FilmFit) => seen + photo + paper - shape * 20 + strength / 100;
+/** A photo and a frame with all edges in place and this close to the film's shape need no comparison with others. */
+const PROVEN = { shape: 0.03, paper: 3 };
+/** Fewer edges than this prove nothing, so the rest need not be looked at. */
+const HOPELESS = 2;
+
 /**
- * An instax print found by its photo instead of its paper. On a white table the frame can't be seen, but the photo in it
- * can, and film has fixed measurements. `windows` are quads that may be that photo; the first one's top is trusted
- * when no edge tells which way up it is. Sides nobody can see come from `prior`, the corner model's print, if it is close. A frame with all four edges
- * in place settles it. `certain` when the print is known to be a cheki: then a line below the photo is writing, not the end of a thin border.
+ * An instax print found by its photo instead of its paper. On a white table the frame can hardly be seen, but the photo
+ * in it can, and film has fixed measurements. `guesses` are quads that may be about where that photo is; the first one's
+ * top is trusted when no edge tells which way up it is. Sides nobody can see come from `prior`, the corner model's
+ * print, if it is close. A photo and a frame with all their edges in place settle it. `certain` when the print is known
+ * to be a cheki: then a line below the photo is writing, not the end of a thin border.
  */
-export function filmFromWindows(source: RGBAImage, windows: Quad[], prior: Quad | null, certain: boolean, films = PRINT_PROFILES): FilmFit | null {
-  let best: FilmFit | null = null;
-  for (const found of windows) {
-    const window = snapQuad(source, found, WINDOW_BANDS).quad;
+export function filmFromWindows(source: RGBAImage, guesses: Quad[], prior: Quad | null, certain: boolean, films = PRINT_PROFILES): FilmFit | null {
+  let best: FilmFit | null = null, most = 0;
+  for (const { quad: window, sides } of photoEdges(source, guesses)) {
     for (const film of films) {
       for (let turn = 0; turn < 4; turn++) {
         const turned = [0, 1, 2, 3].map((i) => window[(i + turn) % 4]) as Quad;
-        const shape = quadAspect(turned, source) / (film.photo.width / film.photo.height);
-        if (Math.abs(Math.log(shape)) > SHAPE) continue;
-        const fit = fitFilm(source, turned, film, prior, certain && film.kind === "mini");
-        if (fit?.seen === 4) return fit;
-        if (fit && (!best || fit.seen > best.seen || fit.seen === best.seen && fit.strength > best.strength * 1.1)) best = fit;
+        const shape = Math.abs(Math.log(quadAspect(turned, source) / (film.photo.width / film.photo.height)));
+        if (shape > SHAPE) continue;
+        const fit = fitFilm(source, turned, sides, shape, film, prior, certain && film.kind === "mini");
+        if (!fit) continue;
+        const value = proof(fit);
+        if (fit.seen === 4 && fit.photo === 4 && fit.paper >= PROVEN.paper && shape <= PROVEN.shape) return fit;
+        if (value > most) [best, most] = [fit, value];
       }
     }
   }
