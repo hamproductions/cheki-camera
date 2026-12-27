@@ -3,6 +3,9 @@ const STORE = "files";
 
 type Entry = { id: string; key: string; blob: Blob };
 
+/** Changes when the app learns to make better files. The ones made before are dropped then. */
+export const FILTER = "crisp";
+
 /** Which version of each photo has its file ready. The files themselves stay on disk. */
 const ready = new Map<string, string>();
 let database: Promise<IDBDatabase> | undefined;
@@ -68,7 +71,7 @@ export const files = {
         const cursor = request.result;
         if (!cursor) return;
         const { id, key } = cursor.value as Entry;
-        if (wanted.has(id)) ready.set(id, key);
+        if (wanted.has(id) && key.endsWith(`|${FILTER}`)) ready.set(id, key);
         else cursor.delete();
         cursor.continue();
       };

@@ -8,7 +8,7 @@ import { FoilPattern, TEXTURE_SCALE } from "./patterns";
 import { EDGES, FRESNEL_REST, hasFrame } from "./material";
 import { FoilSurface, glossArea } from "./surface";
 
-export type FoilOptions = { base: SafeBase; pattern: FoilPattern; surface?: FoilSurface };
+export type FoilOptions = { base: SafeBase; pattern: FoilPattern; surface?: FoilSurface; /** Keeps what the container shows until this can be drawn. */ over?: boolean };
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string) {
   const node = document.createElement(tag);
@@ -103,7 +103,7 @@ export function mountFoilPreview(container: HTMLElement, options: FoilOptions) {
   const status = element("p", "foil-status");
   status.setAttribute("role", "status");
   status.textContent = "Preparing preview…";
-  container.replaceChildren(status);
+  if (!options.over) container.replaceChildren(status);
 
   let mounted: HTMLElement = status;
   let detach: (() => void) | undefined;
@@ -114,7 +114,8 @@ export function mountFoilPreview(container: HTMLElement, options: FoilOptions) {
       if (disposed) return;
       const stage = buildFoilStage(options, image.naturalWidth / image.naturalHeight);
       if (stage.tabIndex === 0) detach = attachTilt(stage, REST_LIGHT.x, REST_LIGHT.y);
-      mounted.replaceWith(stage);
+      if (options.over) container.replaceChildren(stage);
+      else mounted.replaceWith(stage);
       mounted = stage;
     })
     .catch((error) => {

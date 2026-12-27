@@ -3,7 +3,7 @@ import { extractPrints } from "../extractPrints";
 import { queue } from "../queue";
 import { safeImage } from "../safeBase";
 import { store } from "../store";
-import { censorNeedsReview, censorOf, Photo, photoState, Settings } from "../types";
+import { censorNeedsReview, censorOf, Photo, photoState, sameCrop, Settings } from "../types";
 import { attachCompare } from "./compare";
 import { markCropChecked } from "./cropCheck";
 import { createCropScreen } from "./cropScreen";
@@ -191,7 +191,7 @@ export function createEditor(onClose: (id: string) => void) {
             if (closed || opened?.id !== photo.id) return;
             let before: Photo | undefined;
             const saved = await save(photo.id, (current) => {
-              if (current.output !== photo.output || current.renderedKey !== photo.renderedKey || photoState(current) !== "ready") throw new Error("Crop changed. Reopen Censor.");
+              if (!sameCrop(current, photo) || photoState(current) !== "ready") throw new Error("Crop changed. Reopen Censor.");
               before = current;
               return { censor: edit ? { ...edit, key: photo.renderedKey, geometry: current.geometry, scene: current.censor?.scene } : null, censorReview: false };
             });

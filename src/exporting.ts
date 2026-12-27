@@ -5,10 +5,10 @@ import { PRINT_PROFILES } from "./imaging/profiles";
 import { takenAt } from "./photoFile";
 import { safeSave } from "./safeBase";
 import { handOver } from "./handOver";
-import { files } from "./fileCache";
-import { ensureInk, mayUpscale, whenSpare } from "./queue";
+import { files, FILTER } from "./fileCache";
+import { editing, ensureInk, mayUpscale, whenSpare } from "./queue";
 import { roomLeft, store } from "./store";
-import { analysisKey, censorNeedsReview, censorOf, Photo, photoState, signatureOf } from "./types";
+import { analysisKey, censorNeedsReview, censorOf, Look, Photo, photoState, signatureOf } from "./types";
 import { errorText, notify } from "./ui/dom";
 
 export type ExportKind = "jpeg" | "png" | "original";
@@ -46,10 +46,18 @@ function filmInches({ settings, analyses, size }: Photo) {
   return film ? Math.max(film.width, film.height) / 25.4 : null;
 }
 
-export type SavedPrint = { blob: Blob; name: string; reduced?: boolean };
+export type SavedPrint = { blob: Blob; name: string; reduced?: boolean; rough?: boolean };
+
+/** The stored crop still shows the first quick version, which the cleaner one replaces as soon as it was made. */
+const roughLook = (photo: Photo) => !!photo.size && !!photo.geometry && photo.crisp !== photo.renderedKey && !!JSON.parse(photo.renderedKey).enhance;
+
+/** Swaps the stored crop, and only that: whatever else changed meanwhile stays, and another crop is left alone. */
+const refine = ({ id, renderedKey, geometry }: Photo, look?: Look | null) => store.keep(id, (current) => current.renderedKey === renderedKey && String(current.geometry) === String(geometry) ? { crisp: renderedKey, ...look } : {});
+
+type BuildOptions = { preview?: boolean; background?: boolean; cancellable?: boolean; lookOnly?: boolean; shiny?: boolean };
 
 /** The saved file: rendered again from the original at full size. The PNG has no lossy step on the way. */
-async function build(photo: Photo, kind: ExportKind, { preview = false, background = false, shiny = shine.get() } = {}): Promise<SavedPrint> {
+async function build(photo: Photo, kind: ExportKind, { preview = false, background = false, cancellable = false, lookOnly = false, shiny = shine.get() }: BuildOptions = {}): Promise<SavedPrint> {
   const name = await baseName(photo);
   if (kind === "original") return { blob: photo.original, name: `${name}-original.${extension(photo.original.type)}` };
   if (photoState(photo) !== "ready") throw new Error("Wait for this photo to finish processing.");
@@ -58,7 +66,9 @@ async function build(photo: Photo, kind: ExportKind, { preview = false, backgrou
   const taken = preview ? null : await takenAt(photo.original, photo.createdAt / 1000);
   const surface = shiny ? surfaceOf(photo) : null, inches = filmInches(photo);
   if (background && !mayUpscale()) throw new Error(CANCELLED);
-  const saved = await engine.save({ ...safe, preview, background, type: `image/${kind}`, surface, signature: shiny ? safe.signature : null, taken, inches });
+  const due = !preview && roughLook(photo);
+  const { look, ...saved } = await engine.save({ ...safe, look: due ? photo.size : null, preview, background, cancellable, lookOnly, type: `image/${kind}`, surface, signature: shiny ? safe.signature : null, taken, inches });
+  if (due && !saved.rough && !saved.reduced && !editing()) await refine(photo, look).catch((error) => console.warn("Could not store the cleaner picture", error));
   return { ...saved, name: `${name}.${kind === "png" ? "png" : "jpg"}` };
 }
 
@@ -86,12 +96,12 @@ export function looksKey(photo: Photo, shiny = shine.get()) {
 }
 
 /** Names one file of it. The app can still improve that by itself, by upscaling or by averaging the extra frames. */
-const fileKey = async (photo: Photo, shiny: boolean) => [await looksKey(photo, shiny), photo.renderedKey, photo.size?.width, photo.negative ? "merged" : photo.burst?.length ?? 0].join("|");
+const fileKey = async (photo: Photo, shiny: boolean) => [await looksKey(photo, shiny), photo.renderedKey, photo.size?.width, photo.negative ? "merged" : photo.burst?.length ?? 0, FILTER].join("|");
 
 /** The lossless file, taken from the ones prepared while the app was idle when it still fits. */
-export async function printFile(photo: Photo): Promise<SavedPrint & { looks: string }> {
+export async function printFile(photo: Photo, options: BuildOptions = {}): Promise<SavedPrint & { looks: string }> {
   const shiny = shine.get(), looks = await looksKey(photo, shiny), blob = await files.get(photo.id, await fileKey(photo, shiny));
-  return { ...blob ? { blob, name: `${await baseName(photo)}.png` } : await build(photo, "png", { shiny }), looks };
+  return { ...blob ? { blob, name: `${await baseName(photo)}.png` } : await build(photo, "png", { ...options, shiny }), looks };
 }
 
 export const isSaved = async (photo: Photo) => !!photo.saved && photo.saved === await looksKey(photo);
@@ -101,22 +111,30 @@ export const markSaved = (id: string, looks: string) => store.keep(id, { saved: 
 
 /** Prepared files may fill this much of what the browser allows, well below what extra frames may use. */
 const FILES_SHARE = 0.3;
+/** Versions that could not be made or stored. Trying again would repeat the work for nothing. */
 const unmade = new Set<string>();
+let viewed = "";
 
-/** Makes the lossless file of one finished print that has none yet, so that saving only has to hand it over. True when there may be more to do. */
+/** The photo on screen gets its cleaner picture before all others. */
+export const prepareFirst = (id: string) => { viewed = id; };
+
+/** Makes the lossless file of one finished print that has none yet, so that saving only has to hand it over, and the cleaner picture on screen with it. True when there may be more to do. */
 async function prepareOne() {
-  if (!await roomLeft(FILES_SHARE)) return false;
-  for (const photo of store.all()) {
-    if (unmade.has(photo.id) || photoState(photo) !== "ready" || censorNeedsReview(photo)) continue;
+  const room = await roomLeft(FILES_SHARE);
+  for (const photo of [...store.all()].sort((a, b) => Number(b.id === viewed) - Number(a.id === viewed))) {
+    if (photoState(photo) !== "ready" || censorNeedsReview(photo)) continue;
+    const shiny = shine.get(), key = await fileKey(photo, shiny), version = `${photo.id}|${key}`;
+    if (unmade.has(version)) continue;
     try {
-      const shiny = shine.get(), key = await fileKey(photo, shiny);
-      if (files.keyOf(photo.id) === key || await isSaved(photo)) continue;
-      const { blob, reduced } = await build(photo, "png", { background: true, shiny });
-      if (reduced) unmade.add(photo.id);
-      else if (store.get(photo.id)) await files.put({ id: photo.id, key, blob });
+      const wanted = room && files.keyOf(photo.id) !== key && !await isSaved(photo);
+      if (!wanted && !roughLook(photo)) continue;
+      const { blob, reduced, rough } = await build(photo, "png", { background: true, lookOnly: !wanted, shiny });
+      const now = store.get(photo.id);
+      if (reduced || rough || now && now.renderedKey === photo.renderedKey && roughLook(now) && !editing()) unmade.add(version);
+      if (!reduced && !rough && wanted && now) await files.put({ id: photo.id, key, blob });
     } catch (error) {
       if (error instanceof Error && error.message === CANCELLED) return false;
-      unmade.add(photo.id);
+      unmade.add(version);
       console.warn("Could not prepare a file", error);
     }
     return true;
@@ -132,18 +150,18 @@ async function current(id: string) {
   return store.get(id);
 }
 
-type Prepared = { parts: unknown[]; file: ReturnType<typeof printFile> };
+type Prepared = { parts: unknown[]; file: ReturnType<typeof printFile>; claimed?: boolean };
 let prepared: Prepared | null = null;
 let sheet = 0;
 
 /** The lossless file is started as soon as the save sheet opens, so that it is usually ready when Save is tapped. */
 function losslessOf(photo: Photo) {
-  const parts = [photo.output, signatureOf(photo), censorOf(photo), shine.get()];
+  const parts = [photo.renderedKey, photo.size?.width, photo.negative, signatureOf(photo), censorOf(photo), shine.get()];
   if (!prepared || parts.some((part, i) => part !== prepared!.parts[i])) {
-    const own: Prepared = prepared = { parts, file: printFile(photo) };
+    const own: Prepared = prepared = { parts, file: printFile(photo, { cancellable: true }) };
     own.file.catch(() => { if (prepared === own) prepared = null; });
   }
-  return prepared.file;
+  return prepared;
 }
 
 export async function exportPreview(photo: Photo) {
@@ -155,8 +173,16 @@ export async function exportPreview(photo: Photo) {
 
 export function endPreview() {
   sheet++;
+  if (prepared && !prepared.claimed) engine.cancelBackground();
   prepared = null;
   void engine.releaseSave();
+}
+
+/** From now on somebody waits for this file, so closing the sheet no longer stops it. */
+function claim(photo: Photo) {
+  const own = losslessOf(photo);
+  own.claimed = true;
+  return own.file;
 }
 
 const SLOW_MS = 400;
@@ -166,7 +192,7 @@ export async function exportPhoto(photo: Photo, kind: ExportKind) {
   const slow = setTimeout(() => notify("Saving…"), SLOW_MS);
   try {
     const latest = kind === "original" ? photo : await current(photo.id) ?? photo;
-    const made: SavedPrint & { looks?: string } = await (kind === "png" ? losslessOf(latest) : build(latest, kind));
+    const made: SavedPrint & { looks?: string } = await (kind === "png" ? claim(latest) : build(latest, kind));
     clearTimeout(slow);
     const handed = await handOver([made]);
     if (handed === "closed") return;

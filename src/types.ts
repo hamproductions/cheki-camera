@@ -77,6 +77,8 @@ export type Photo = {
   error: string;
   skipped?: OptionalStep[];
   upscaleDue?: boolean;
+  /** The `renderedKey` whose stored crop is final: made again by the slower, cleaner filter where that applies. */
+  crisp?: string;
 };
 
 export type Stage = "load" | "decode" | "detect" | "crop" | "upscale" | "denoise" | "balance" | "sharpen" | "beauty" | "encode" | "save";
@@ -99,8 +101,14 @@ export type SaveInput = {
   key: string;
   full: FullSizeInput | null;
   output: Blob;
+  /** Size of the stored crop when it should be replaced by a cleaner one made along the way. */
+  look?: Size | null;
   preview: boolean;
   background?: boolean;
+  /** Someone looks at the save sheet but has not tapped Save, so this may be given up. */
+  cancellable?: boolean;
+  /** Only `look` is wanted, no file. */
+  lookOnly?: boolean;
   type: "image/png" | "image/jpeg";
   edit: CensorEdit | null;
   signature: Blob | null;
@@ -109,8 +117,13 @@ export type SaveInput = {
   /** The print's real long side. */
   inches: number | null;
 };
+/** Whether marks made on one still fit the other. The cleaner version of a crop has other pixels in the same places. */
+export const sameCrop = (a: Photo, b: Photo) => a.renderedKey === b.renderedKey && (a.output === b.output || !!a.geometry && a.geometry === b.geometry);
+
 /** `reduced` means the full size could not be rendered on this device and the stored crop was used. */
-export type SavedFile = { blob: Blob; reduced: boolean };
+export type SavedFile = { blob: Blob; reduced: boolean; rough?: boolean; look?: Look | null };
+/** The stored crop and its thumbnail made again from the finished full size, which is cleaner than the first quick version. */
+export type Look = { output: Blob; thumb: Blob };
 export type LiveResult = { quad: Quad | null; prints?: Quad[]; format?: Format; imageSize: Size; ms: number };
 
 export type SignatureLayer = { blob: Blob; width: number; height: number; coverage: number };

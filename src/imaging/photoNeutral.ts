@@ -1,9 +1,7 @@
-import { shoulderScale } from "./highlights";
 import { Rect } from "./innerPhoto";
 import { RGBAImage } from "./raster";
 
 export type NeutralPixel = { x: number; y: number; rgb: number[] };
-type GainAt = (x: number, y: number) => number[];
 
 const SAMPLE_SIDE = 160;
 const MIN_PIXELS = 80;
@@ -11,8 +9,6 @@ const CLIPPED = 250;
 const MAX_CHROMA = 35;
 const SKIN = { from: 20, to: 80, chroma: 15 };
 const NEUTRAL_SHARE = 0.3;
-const MARGIN = 0.5;
-const STEPS = 12;
 
 const linear = (value: number) => {
   const v = value / 255;
@@ -46,57 +42,4 @@ export function photoNeutrals({ width, height, data }: RGBAImage, photo: Rect, i
   const median = pool.map((pixel) => pixel.light).sort((a, b) => a - b)[pool.length >> 1];
   const bright = pool.filter((pixel) => pixel.light >= median).sort((a, b) => a.chroma - b.chroma);
   return bright.slice(0, Math.ceil(bright.length * NEUTRAL_SHARE));
-}
-
-/** Splits a gain into brightness, red-green and blue-yellow parts and scales the two colour parts. */
-export function scaleColor(gain: number[], [redGreen, blueYellow]: number[]) {
-  const [r, g, b] = gain.map(Math.log);
-  const brightness = (r + g + b) / 3;
-  const a = (r - g) / 2 * redGreen, y = (brightness - b) * blueYellow;
-  return [brightness + a + y / 2, brightness - a + y / 2, brightness - y].map(Math.exp);
-}
-
-function meanColor(pixels: NeutralPixel[], gains: number[][]) {
-  let a = 0, b = 0;
-  pixels.forEach(({ rgb }, i) => {
-    const lit = rgb.map((value, c) => value * gains[i][c]);
-    const scale = shoulderScale(Math.max(...lit));
-    const lab = toLab(lit[0] * scale, lit[1] * scale, lit[2] * scale);
-    a += lab[1];
-    b += lab[2];
-  });
-  return [a / pixels.length, b / pixels.length];
-}
-
-/** How much of each colour correction the photo can take before its neutrals cross grey into the opposite hue. */
-export function colorStrength(pixels: NeutralPixel[], gainAt: GainAt) {
-  const strength = [1, 1];
-  if (!pixels.length) return strength;
-  const gains = pixels.map(({ x, y }) => gainAt(x, y));
-  const at = (next: number[]) => meanColor(pixels, gains.map((gain) => scaleColor(gain, next)));
-  const before = meanColor(pixels, pixels.map(() => [1, 1, 1]));
-  const brightened = at([0, 0]);
-  for (let round = 0; round < 2; round++) {
-    for (const axis of [0, 1]) {
-      const sign = before[axis] < 0 ? -1 : 1;
-      const floor = Math.min(MARGIN, before[axis] * sign, brightened[axis] * sign);
-      const ceiling = Math.max(brightened[axis] * sign, floor);
-      const fits = (value: number) => {
-        const after = at(strength.map((s, i) => i === axis ? value : s))[axis] * sign;
-        return after >= floor && after <= ceiling + MARGIN;
-      };
-      if (fits(1)) {
-        strength[axis] = 1;
-        continue;
-      }
-      let low = 0, high = 1;
-      for (let i = 0; i < STEPS; i++) {
-        const middle = (low + high) / 2;
-        if (fits(middle)) low = middle;
-        else high = middle;
-      }
-      strength[axis] = low;
-    }
-  }
-  return strength;
 }

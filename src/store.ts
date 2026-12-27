@@ -60,14 +60,36 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
 }
 
 /** Writes photos. When the storage is full, the files made ahead of time make room first. */
-async function write<T>(run: (store: IDBObjectStore) => IDBRequest<T>) {
+const write = <T>(run: (store: IDBObjectStore) => IDBRequest<T>) => withRoom(() => transact("readwrite", run));
+
+async function withRoom<T>(task: () => Promise<T>) {
   try {
-    return await transact("readwrite", run);
+    return await task();
   } catch (error) {
     const full = error instanceof DOMException && error.name === "QuotaExceededError";
     if (!full || !await files.clear().catch(() => false)) throw error;
-    return transact("readwrite", run);
+    return task();
   }
+}
+
+/** Reads and writes one record in a single step. False when the photo is gone. */
+async function amend(id: string, change: Change) {
+  const put = async () => {
+    const transaction = await begin("readwrite"), records = transaction.objectStore(STORE);
+    let found = false;
+    await new Promise<void>((resolve, reject) => {
+      const request = records.get(id);
+      request.onsuccess = () => {
+        const stored = request.result as Photo | undefined;
+        found = !!stored;
+        if (stored) records.put(changed(stored, change));
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error ?? new Error("Storage write failed"));
+    });
+    return found;
+  };
+  return withRoom(put);
 }
 
 function serialize(task: () => Promise<void> | void) {
@@ -81,6 +103,7 @@ function publish(next: Photo[]) {
   listeners.forEach((listener) => listener());
 }
 
+const changed = (photo: Photo, change: Change) => ({ ...photo, ...(typeof change === "function" ? change(photo) : change) });
 const replaced = (updated: Photo) => photos.map((photo) => photo.id === updated.id ? updated : photo);
 
 export const store = {
@@ -115,18 +138,16 @@ export const store = {
   update: (id: string, change: Change) => serialize(async () => {
     const current = store.get(id);
     if (!current) return;
-    const updated = { ...current, ...(typeof change === "function" ? change(current) : change) };
+    const updated = changed(current, change);
     if (!drafts.has(id)) await write((s) => s.put(updated));
     publish(replaced(updated));
   }),
-  /** Changes a photo for good, even while an editor is open that may still be cancelled. */
-  keep: (id: string, change: Partial<Photo>) => serialize(async () => {
-    const current = store.get(id), committed = store.saved(id);
-    if (!current || !committed) return;
-    const updated = { ...committed, ...change };
-    await write((s) => s.put(updated));
-    if (drafts.has(id)) drafts.set(id, updated);
-    publish(replaced({ ...current, ...change }));
+  /** Changes a photo for good, even while an editor is open that may still be cancelled. It starts from the stored record, so what another window changed meanwhile stays. */
+  keep: (id: string, change: Change) => serialize(async () => {
+    if (!await amend(id, change)) return;
+    const draft = drafts.get(id), current = store.get(id);
+    if (draft) drafts.set(id, changed(draft, change));
+    if (current) publish(replaced(changed(current, change)));
   }),
   draft: (id: string) => serialize(() => {
     const current = store.get(id);

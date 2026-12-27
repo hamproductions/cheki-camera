@@ -5,7 +5,7 @@ import { ModelError, modelError } from "./errors";
 import { hasF16Gpu } from "./gpu";
 import { report, timed } from "./progress";
 
-export type ChekiModelName = "pose" | "bromide" | "ink" | "type" | "upscale";
+export type ChekiModelName = "pose" | "bromide" | "ink" | "type" | "upscale" | "clean";
 export type LiveBackend = "webgpu" | "wasm";
 type Runtime = typeof import("onnxruntime-web");
 
@@ -23,11 +23,15 @@ export const MODEL_FILES: Record<ChekiModelName, string> = {
   bromide: "models/bromide-pose.onnx",
   ink: "models/cheki-ink-seg.onnx",
   type: "models/item-type.onnx",
-  upscale: "models/upscale-lsdir-c3.onnx"
+  upscale: "models/upscale-lsdir-c3.onnx",
+  clean: "models/clean-print.onnx"
 };
 
 /** Their graphs were optimised ahead of time (`assets/models-web`). */
 const PREPARED: ChekiModelName[] = ["pose", "bromide", "ink", "type"];
+
+/** They change pixels but never decide the crop, so they may run on WebGPU, and a background pass can stop between their tiles. */
+const PICTURE_MODELS: ChekiModelName[] = ["upscale", "clean"];
 
 const nativeImport = new Function("u", "return import(u)") as (u: string) => Promise<unknown>;
 
@@ -112,8 +116,10 @@ export async function withLiveBackend<T>(task: () => Promise<T>) {
   }
 }
 
-async function run(ort: Runtime, session: InferenceSession, input: Uint16Array, dims: number[]) {
-  const output = await session.run({ [session.inputNames[0]]: new ort.Tensor("float16", input, dims) });
+type ModelInput = Uint16Array | Float32Array;
+
+async function run(ort: Runtime, session: InferenceSession, input: ModelInput, dims: number[]) {
+  const output = await session.run({ [session.inputNames[0]]: input instanceof Float32Array ? new ort.Tensor("float32", input, dims) : new ort.Tensor("float16", input, dims) });
   return output[session.outputNames[0]].data as ModelOutput;
 }
 
@@ -130,9 +136,9 @@ export async function loadLiveSession(model: ChekiModelName) {
   await loadSession(model);
 }
 
-export async function runChekiModel(model: ChekiModelName, input: Uint16Array, dims: number[]): Promise<ModelOutput> {
-  if (model === "upscale") await checkpoint();
-  if (model === "upscale" || (live && model === "pose")) {
+export async function runChekiModel(model: ChekiModelName, input: ModelInput, dims: number[]): Promise<ModelOutput> {
+  if (PICTURE_MODELS.includes(model)) await checkpoint();
+  if (PICTURE_MODELS.includes(model) || (live && model === "pose")) {
     const gpu = await loadGpuSession(model);
     const output = gpu && await run(gpu.ort, gpu.session, input, dims).catch((error) => dropGpu(model, error));
     if (output) {

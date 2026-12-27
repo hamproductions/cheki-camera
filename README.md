@@ -110,14 +110,14 @@ Save writes a lossless PNG for each print. Nothing on the way from the camera fi
 
 1. `src/engine/fullSize.ts` cuts the print out of the original once more, in one resample, at the resolution the camera delivered (`photo.geometry` says where it was).
 2. `src/engine/burst.ts` averages the extra frames of the shot into it. The camera keeps two preview frames taken with each photo when they are at least 70% of its size. Each is aligned on the flat print and left out when it does not line up, is blurred, or shows something else. While the app is idle, a burst is merged into one PNG (`photo.negative`) and its frames are deleted.
-3. `src/imaging/clarity.ts` smooths flat areas and sharpens edges; how much follows the measured noise.
+3. `src/imaging/cleanPrint.ts` takes the noise out with a small network ([how it was made](assets/models/clean-print.md)), then `src/imaging/crispPrint.ts` undoes the softness of the lens. The order matters: sharpening first would sharpen the noise. If the network can't run, the simple filter in `src/imaging/clarity.ts` takes over; such a file is handed over but never prepared ahead.
 4. `src/engine/saveFile.ts` adds the censor, then the shine, a strip at a time, and `src/engine/png.ts` writes the file.
 
 The PNG carries the capture date, the print's real size as resolution, and Display P3 when the original has it. The location is not copied. JPEG is offered under Other formats for sharing; it is limited to 16.7 megapixels, which is what one canvas may hold in Safari.
 
 A print shown in fewer than 640 px is enlarged by the upscaler when Upscale is on. Its stored output is then the largest version and is what gets saved.
 
-Several prints are saved with one tap, each as its own file (`src/saveMany.ts`, `src/handOver.ts`). iPhone and iPad open the share sheet, whose "Save Images" puts them into Photos; groups hold up to 30 files or 250 MB. All other browsers get a row of downloads, 0.4 s apart. Chrome's share sheet is not used, because it takes 10 files and 50 MB at most and has no entry that saves pictures. While the app is idle it makes each finished print's file ahead of time (`src/fileCache.ts`, a database of its own) as long as storage is at most 30% full; those files are dropped first when a photo no longer fits. `photo.saved` holds the key of the version that was saved; the key covers everything a person can change, so an edited print counts as unsaved again and one the app merely upscaled does not. Right before files are handed over each one is checked against the photo, so a censor added meanwhile is never missed.
+Several prints are saved with one tap, each as its own file (`src/saveMany.ts`, `src/handOver.ts`). iPhone and iPad open the share sheet, whose "Save Images" puts them into Photos; groups hold up to 30 files or 250 MB. All other browsers get a row of downloads, 0.4 s apart. Chrome's share sheet is not used, because it takes 10 files and 50 MB at most and has no entry that saves pictures. A print first appears with the simple filter, because that takes no time. While the app is idle it makes each finished print's file ahead of time and swaps the picture on screen for the cleaner one (`photo.crisp`). The files are kept (`src/fileCache.ts`, a database of its own) as long as storage is at most 30% full; those files are dropped first when a photo no longer fits. `photo.saved` holds the key of the version that was saved; the key covers everything a person can change, so an edited print counts as unsaved again and one the app merely upscaled does not. Right before files are handed over each one is checked against the photo, so a censor added meanwhile is never missed.
 
 File names are `cheki-<day taken>-<time taken>-<number>.png`. The number and its four last characters belong to the photo, so saving again gives the same name.
 
@@ -187,11 +187,11 @@ photo.frame?: { kind: "white" | "coloured"; confidence: number } | null  // src/
 
 The decision looks at the frame without ink, glare and clipped pixels (the signature model runs only when pen strokes could change the answer). A frame is `coloured` when it is dark next to the rest of the print, when its colour is far from any plausible light (daylight warm to cool, cyan, pink) after allowing for the cast seen in the photo itself, or when its colour varies like a printed pattern. One image cannot tell pale pink paper from white paper under pink light, so pale tints count as white. Checked patterns on a white base can also count as white.
 
-Inside the photo window the correction stops before the photo's own greys and whites would turn into the opposite colour. Highlights roll off softly above 90% instead of clipping.
+The same light falls on the frame and on the photo, so the photo gets the full correction of the frame around it, also in the dark (up to 30 times brighter, linear). Skin on 29 prints shot under tinted and dim light ended 2.9 Lab units from the original print on average, 5.6 when the correction was held back inside the photo. Highlights roll off softly above 90% instead of clipping. Prints without a white frame get no colour correction.
 
 ## Performance
 
-Upscaling runs on WebGPU when the adapter has `shader-f16`. Otherwise a photo is saved without it first, and a background pass upscales it on WASM while the queue is idle and the camera and editors are closed. Everything that decides crop geometry stays on WASM, so corners are the same on every device.
+Cleaning and upscaling run on WebGPU when the adapter has `shader-f16`, and cleaning always runs in the background or while a file is made. Without it both run on WASM. A photo is then saved without upscaling first, and a background pass upscales it while the queue is idle and the camera and editors are closed. Everything that decides crop geometry stays on WASM, so corners are the same on every device.
 
 ## Live outline benchmark
 

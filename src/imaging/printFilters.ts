@@ -6,8 +6,8 @@ import { downscale, RGBAImage } from "./raster";
 import { BEAUTY, SkinMask } from "./skinMask";
 import { timedSync } from "../engine/progress";
 
-type Mat = { delete(): void; clone(): Mat; convertTo(dst: Mat, type: number, alpha?: number): void; data: Uint8Array; data32F: Float32Array };
-type Cv = {
+export type Mat = { delete(): void; clone(): Mat; convertTo(dst: Mat, type: number, alpha?: number, beta?: number): void; data: Uint8Array; data32F: Float32Array };
+export type Cv = {
   Mat: { new (): Mat; ones(rows: number, cols: number, type: number): Mat };
   MatVector: new () => { get(index: number): Mat; set(index: number, mat: Mat): void; delete(): void };
   split(src: Mat, planes: unknown): void;
@@ -44,7 +44,7 @@ type Cv = {
   addWeighted(a: Mat, alpha: number, b: Mat, beta: number, gamma: number, dst: Mat): void;
 };
 
-const STRIP = 512;
+export const STRIP = 512;
 /** Further than any filter below reaches. */
 const OVERLAP = 64;
 
@@ -53,13 +53,13 @@ const DITHER = (() => {
   return Float32Array.from({ length: 1 << 14 }, () => (state = (state * 48271) % 2147483647) / 2147483647 - 0.5);
 })();
 
-type Strip = { from: number; to: number; top: number; bottom: number };
+export type Strip = { from: number; to: number; top: number; bottom: number };
 
 /**
  * Multiplies a strip by the gain field and rolls off highlights, rounding once. Brightening spreads 8-bit steps
  * apart, which shows as bands in dark backgrounds, so it is dithered by as much as it brightens.
  */
-function applyGain(rgb: Float32Array, out: Uint8ClampedArray, width: number, height: number, { from, to, top }: Strip, grid: GainGrid) {
+export function applyGain(rgb: Float32Array, out: Uint8ClampedArray, width: number, height: number, { from, to, top }: Strip, grid: GainGrid) {
   const columns = Float32Array.from({ length: width }, (_, x) => Math.max(0, Math.min(grid.cols - 1, (x + 0.5) * grid.cols / width - 0.5)));
   const line = new Float32Array(grid.cols * 3), gain = [1, 1, 1], lit = [0, 0, 0];
   for (let y = from; y < to; y++) {
@@ -99,7 +99,7 @@ export async function enhancePrint(print: RGBAImage, gain: GainGrid | null, skin
   return { width, height, data: out };
 }
 
-const FLAT_GAIN: GainGrid = { cols: 1, rows: 1, data: new Float32Array([1, 1, 1]) };
+export const FLAT_GAIN: GainGrid = { cols: 1, rows: 1, data: new Float32Array([1, 1, 1]) };
 
 function enhanceStrip(cv: Cv, source: Uint8ClampedArray, print: { width: number; height: number }, strip: Strip, settings: Clarity, gain: GainGrid | null, out: Uint8ClampedArray) {
   const { width } = print, height = strip.bottom - strip.top, { noise, scale, radius } = settings;
@@ -194,7 +194,7 @@ function enhanceStrip(cv: Cv, source: Uint8ClampedArray, print: { width: number;
 }
 
 /** Softens skin where the mask says so. The smooth layer comes from a small copy; only strips are held at full size. */
-function smoothSkin(cv: Cv, pixels: Uint8ClampedArray, width: number, height: number, mask: SkinMask) {
+export function smoothSkin(cv: Cv, pixels: Uint8ClampedArray, width: number, height: number, mask: SkinMask) {
   const kept: Mat[] = [];
   const keep = (m: Mat = new cv.Mat()) => { kept.push(m); return m; };
   const k = Math.min(1, BEAUTY.workSide / Math.max(width, height));

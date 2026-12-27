@@ -1,3 +1,4 @@
+import { prepareFirst } from "../exporting";
 import { mayShowOriginal, safeImage } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, Photo, photoState } from "../types";
@@ -49,6 +50,7 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
   const renderHero = (photo: Photo) => {
     const state = photoState(photo);
     shown = photo;
+    prepareFirst(photo.id);
     if (!photo.output) probe(photo.original, onChange);
     const broken = !photo.output && isBroken(photo.original);
     preview.show(photo);

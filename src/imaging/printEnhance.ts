@@ -1,17 +1,15 @@
 import { frameSample, InkAt } from "./frameColor";
 import { Rect } from "./innerPhoto";
-import { colorStrength, photoNeutrals, scaleColor } from "./photoNeutral";
 import { RGBAImage } from "./raster";
 
 export type GainGrid = { cols: number; rows: number; data: Float32Array };
 
 const GRID = 129;
 const PEAK_GRID = 17;
-const FEATHER = 0.04;
 const TARGET = 0.86;
 const MIN_GAIN = 0.8;
-const MAX_FRAME_GAIN = 5;
-const MAX_PHOTO_GAIN = 2.5 ** (1 / 2.2);
+/** Linear. A print shot in a dark room needs about 16 to come out white; the cleaning before it keeps the noise down. */
+const MAX_GAIN = 30;
 const MIN_SAMPLES = 400;
 const CHROMA_TOLERANCE = 0.12;
 
@@ -117,10 +115,10 @@ export function frameGainGrid(print: RGBAImage, photo: Rect | null, isInk?: InkA
   const level = Math.max(TARGET, (peak[0] + peak[1] + peak[2]) / 3);
   const gainsAt = (x: number, y: number) => {
     const gains = fieldAt(x, y).map((f) => level / f);
-    const scale = Math.min(1, MAX_FRAME_GAIN / Math.max(...gains));
+    const scale = Math.min(1, MAX_GAIN / Math.max(...gains));
     return gains.map((gain) => Math.max(MIN_GAIN, gain * scale) ** (1 / 2.2));
   };
-  return { cols: GRID, rows: GRID, data: blendedGains(print, photo, smoothed(gainsAt)) };
+  return { cols: GRID, rows: GRID, data: sampled(smoothed(gainsAt)) };
 }
 
 /** The part of the field that covers `rect` of the print, for a crop that keeps only the photo window. */
@@ -181,29 +179,12 @@ function smoothed(gainsAt: (x: number, y: number) => number[]) {
   };
 }
 
-const exposedWithin = (gain: number[], limit: number) => {
-  const scale = Math.min(1, limit / Math.max(...gain));
-  return gain.map((value) => value * scale);
-};
-
 /**
- * Full correction on the frame, which a dim capture needs to come out white. Inside the photo window it fades to
- * what the photo's own neutrals allow, with less brightening so faces don't wash out.
+ * The same light falls on the frame and on the photo, so the photo gets the full correction of the frame around it.
+ * Holding it back left skin up to 22 Lab units off the original print, and prints from dark rooms far too dark.
  */
-function blendedGains(print: RGBAImage, photo: Rect, frameAt: (x: number, y: number) => number[]) {
-  const { width, height } = print;
-  const feather = Math.max(width, height) * FEATHER;
-  const photoAt = (x: number, y: number) => exposedWithin(frameAt(x, y), MAX_PHOTO_GAIN);
-  const strength = colorStrength(photoNeutrals(print, photo, feather), photoAt);
+function sampled(gainAt: (x: number, y: number) => number[]) {
   const data = new Float32Array(GRID * GRID * 3);
-  for (let gy = 0; gy < GRID; gy++) {
-    for (let gx = 0; gx < GRID; gx++) {
-      const x = (gx + 0.5) / GRID, y = (gy + 0.5) / GRID;
-      const depth = Math.min(x * width - photo.x, photo.x + photo.w - x * width, y * height - photo.y, photo.y + photo.h - y * height);
-      const t = Math.max(0, Math.min(1, depth / feather)), weight = t * t * (3 - 2 * t);
-      const frame = frameAt(x, y), inside = weight ? scaleColor(photoAt(x, y), strength) : frame;
-      frame.forEach((gain, c) => { data[(gy * GRID + gx) * 3 + c] = gain + (inside[c] - gain) * weight; });
-    }
-  }
+  for (let gy = 0; gy < GRID; gy++) for (let gx = 0; gx < GRID; gx++) data.set(gainAt((gx + 0.5) / GRID, (gy + 0.5) / GRID), (gy * GRID + gx) * 3);
   return data;
 }

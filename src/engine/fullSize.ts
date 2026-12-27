@@ -1,13 +1,14 @@
 import { applyHomography, homography, Point, Quad } from "../imaging/geometry";
 import { GEOMETRY_GRID } from "../imaging/origin";
 import { wideGain } from "../imaging/printEnhance";
+import { crispPrint } from "../imaging/crispPrint";
 import { enhancePrint } from "../imaging/printFilters";
 import { downscale, RGBAImage, warpPatch } from "../imaging/raster";
 import { skinMask } from "../imaging/skinMask";
 import type { FullSizeInput, MergeInput, Negative, Size } from "../types";
 import FaceDetector from "./faces";
 import { colourChunks, createPngWriter } from "./png";
-import { checkpoint } from "./background";
+import { CANCELLED, checkpoint } from "./background";
 import { cutFlat, mergeBurst } from "./burst";
 import { encodeJpegDataUrl, readArea, releaseImages } from "./codec";
 
@@ -94,20 +95,29 @@ async function cutFullSize({ original, burst, negative, geometry, size, colorSpa
   }
 }
 
+/** `rough` when only the simple filter could run, so the result should be made again another time. */
+export type FullSize = { image: RGBAImage; rough: boolean };
+
 /** The finished crop at full size, never encoded on the way. Null when the stored crop is larger, as it is after upscaling. */
-export async function renderFullSize(input: FullSizeInput): Promise<RGBAImage | null> {
+export async function renderFullSize(input: FullSizeInput): Promise<FullSize | null> {
   const started = performance.now();
   try {
     const print = await cutFullSize(input), cut = performance.now();
     await checkpoint();
-    if (!print || !input.enhance) return print;
+    if (!print || !input.enhance) return print && { image: print, rough: false };
     const field = input.gain && { ...input.gain, data: new Float32Array(await input.gain.data.arrayBuffer()) };
     const gain = field && input.colorSpace === "display-p3" ? wideGain(field) : field;
     const skin = input.beauty ? await skinOf(print) : null;
     await checkpoint();
-    const finished = await enhancePrint(print, gain, skin, false, true);
+    const crisp = await crispPrint(print, gain, skin).catch((error) => {
+      if (error instanceof Error && error.message === CANCELLED) throw error;
+      console.warn("Could not clean the print, using the simple filter", error);
+      return null;
+    });
     console.info(`[save] ${print.width}×${print.height}: cut ${Math.round(cut - started)} ms, clean ${Math.round(performance.now() - cut)} ms`);
-    return finished;
+    if (crisp) return { image: crisp, rough: false };
+    const again = await cutFullSize(input);
+    return again && { image: await enhancePrint(again, gain, skin, false, true), rough: true };
   } finally {
     releaseImages();
   }

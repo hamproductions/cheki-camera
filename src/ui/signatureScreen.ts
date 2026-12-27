@@ -2,14 +2,14 @@ import { detectSignature } from "../effects/signature";
 import { mountSignatureEditor, SignatureTool } from "../effects/signatureEditor";
 import { safeBase } from "../safeBase";
 import { store } from "../store";
-import { Photo, photoState, signatureOf } from "../types";
+import { Photo, photoState, sameCrop, signatureOf } from "../types";
 import { attachCompare } from "./compare";
 import { $, errorText, notify, urlFor } from "./dom";
 import { nav } from "./nav";
 import { attachZoom } from "./zoom";
 
 type Editor = Awaited<ReturnType<typeof mountSignatureEditor>>;
-type Session = { output: Blob; shown: Blob | null; id: string; key: string; imageUrl: string; editor: Editor | null };
+type Session = { photo: Photo; shown: Blob | null; id: string; key: string; imageUrl: string; editor: Editor | null };
 
 const HINT = "Highlighted strokes get the metallic finish.";
 const TOOL_HINTS = { paint: "Painting. Drag over ink to add it.", erase: "Erasing. Drag to remove marks." };
@@ -68,7 +68,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
   const open = async (photo: Photo) => {
     if (!photo.output || photoState(photo) !== "ready") return;
     const signature = signatureOf(photo);
-    const own: Session = { output: photo.output, shown: null, id: photo.id, key: photo.renderedKey, imageUrl: "", editor: null };
+    const own: Session = { photo, shown: null, id: photo.id, key: photo.renderedKey, imageUrl: "", editor: null };
     session = own;
     finding = false;
     zoom.reset();
@@ -117,7 +117,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
       const signature = url ? { key: own.key, blob: await (await fetch(url)).blob() } : null;
       let previous: Photo | undefined;
       await store.update(own.id, (photo) => {
-        if (photo.output !== own.output || photo.renderedKey !== own.key || photoState(photo) !== "ready") throw new Error("Crop changed. Reopen Signature.");
+        if (!sameCrop(photo, own.photo) || photoState(photo) !== "ready") throw new Error("Crop changed. Reopen Signature.");
         previous = photo;
         return { signature };
       });

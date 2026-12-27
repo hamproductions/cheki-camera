@@ -718,3 +718,12 @@ https://github.com/google/material-design-icons
    See the License for the specific language governing permissions and
    limitations under the License.
 
+========================================================================
+SCUNet (teacher of the denoising weights in models/clean-print.onnx)
+Code: Apache License 2.0, https://github.com/cszn/SCUNet
+Published weights: MIT License, https://github.com/cszn/KAIR
+Copyright (c) 2019 Kai Zhang
+========================================================================
+
+None of its code or weights is included. The small network was trained to
+give similar answers on public-domain photographs (PD12M).

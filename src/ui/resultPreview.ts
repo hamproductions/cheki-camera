@@ -5,7 +5,7 @@ import { CENSOR_REVIEW, censorNeedsReview, censorOf, Photo, signatureOf } from "
 import { errorText, notify, urlFor } from "./dom";
 
 export function createResultPreview(host: HTMLElement) {
-  let shown = "";
+  let shown = "", around = "";
   let generation = 0;
   let cleanup: (() => void) | null = null;
 
@@ -13,7 +13,7 @@ export function createResultPreview(host: HTMLElement) {
     generation++;
     cleanup?.();
     cleanup = null;
-    shown = "";
+    shown = around = "";
     host.replaceChildren();
   };
 
@@ -29,14 +29,19 @@ export function createResultPreview(host: HTMLElement) {
       const signature = signatureOf(photo);
       const censor = censorOf(photo);
       const surface = surfaceOf(photo);
-      const key = `${urlFor(photo.output)}|${signature && urlFor(signature)}|${JSON.stringify(surface)}|${censor ? `${urlFor(censor.mask)}:${censor.style}:${censor.strength}:${censor.emoji ?? ""}` : ""}`;
+      const rest = `${photo.id}|${signature && urlFor(signature)}|${JSON.stringify(surface)}|${censor ? `${urlFor(censor.mask)}:${censor.style}:${censor.strength}:${censor.emoji ?? ""}` : ""}`;
+      const key = `${urlFor(photo.output)}|${rest}`;
       if (key === shown) return;
-      reset();
+      /** Only the pixels got cleaner: the old picture stays until the new one can be drawn. */
+      const over = rest === around;
+      if (!over) reset();
       shown = key;
-      const own = generation;
+      around = rest;
+      const own = ++generation;
       safeBase(photo).then((base) => {
         if (own !== generation || !base) return;
-        cleanup = mountFoilPreview(host, { base, pattern: "metallic", surface });
+        const before = cleanup, dispose = mountFoilPreview(host, { base, pattern: "metallic", surface, over });
+        cleanup = () => { before?.(); dispose(); };
       }).catch((error) => {
         if (own === generation) notify(`Couldn't render this photo: ${errorText(error)}`);
       });

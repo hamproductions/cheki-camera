@@ -107,3 +107,13 @@ Controlled border compositions reproduce both inward snapping and destructive po
 - `faceOrientation.ts` (shared with Oshi Diary): the pose model was trained with landscape prints turned to portrait, so it reports them as portrait. Eye and mouth direction inside the photo window, read at 8 tilts, now turns such a print by 90 degrees; up or down stays with the margins. 209 owner cheki at 4 physical rotations: 13 landscape prints went from 0 of 52 correct to 43 of 52, 196 portrait prints stay upright. The thresholds were chosen on this same set.
 - Bromide crops had no orientation step and came out as sideways as the print lay (188 of 280 correct over 70 owner Bromide at 4 rotations). `photoTurns` reads six crops of the print. Opposing direction votes keep ambiguous group images unchanged; the current same-set result is266/280, with the other279outputs unchanged from the265/280candidate.
 - `autoCropper.ts`, `engine/faces.ts`: `uprightPrint` applies the turn to automatic crops only. `Settings.upright` is false for saved photos that carry a manual turn, so that turn is not applied twice. Mask keys include this geometry behavior. Saved ink is retained across migration when the sampled geometry is unchanged; an old mask is not applied to a newly oriented crop.
+
+2026-12-27, cleaning and sharpening of the full size:
+
+- `cleanPrint.ts`, `crispPrint.ts` (local files): a small network takes the noise out, then the softness of the lens is undone in brightness only. They replace `enhancePrint` wherever nobody waits for the result; `clarity.ts` and `printFilters.ts` stay for the first quick picture and as the fallback.
+- `printFilters.ts`: `applyGain`, `smoothSkin` and their types are exported for `crispPrint.ts`. No change in behaviour.
+
+2026-12-27, skin tones and dark prints:
+
+- `printEnhance.ts`: the photo gets the full correction of the frame, up to 30 times brighter. The earlier limits (`colorStrength`, 5 and 2.5 times) kept half of a cast on skin and left prints from dark rooms dark. Measured in the app against the original prints made neutral: colour of skin off by 5.6 before and 2.9 now over 29 prints, in dark light 11.7 and 3.1, brightness 40.6 and 3.2.
+- `photoNeutral.ts`: `scaleColor` and `colorStrength` removed, nothing uses them any more.
