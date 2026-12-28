@@ -99,11 +99,11 @@ const noTurn = (error: unknown) => {
 /** Nobody holds a camera sideways for a square picture, so a face that lies on its side there is somebody lying down. */
 const isSquare = ({ width, height }: RGBAImage) => matchProfile(Math.max(width, height) / Math.min(width, height)).profile.kind === "square" && height > width;
 
-type TurnRules = Pick<CropOptions, "carefulTurns" | "fourViews">;
+type TurnRules = Pick<CropOptions, "carefulTurns" | "fourViews" | "leaning">;
 
-async function turnsOf({ print, inner }: PreparedPrint, { carefulTurns = false, fourViews }: TurnRules = {}) {
+async function turnsOf({ print, inner }: PreparedPrint, { carefulTurns = false, fourViews, leaning = false }: TurnRules = {}) {
   if (carefulTurns && isSquare(print)) return 0;
-  return fourViews ? faceTurns(print, inner?.rect ?? { x: 0, y: 0, w: print.width, h: print.height }) : cardTurns(print, inner?.rect, readFaces, carefulTurns);
+  return fourViews ? faceTurns(print, inner?.rect ?? { x: 0, y: 0, w: print.width, h: print.height }, leaning) : cardTurns(print, inner?.rect, readFaces, carefulTurns);
 }
 
 const uprightPrint = async (print: RGBAImage, photoOnly: boolean, rules: TurnRules | undefined, kind?: PrintKind, known: KnownWindow = null): Promise<PreparedPrint> => {
@@ -218,7 +218,7 @@ async function secondOpinion(result: PrintAnalysis, frame: ChekiFrame | null, so
 
 /** The chosen print with every side at the end of its paper. */
 function onItsPaper(result: PrintAnalysis, source: RGBAImage): PrintAnalysis {
-  const { quad } = result, placed = quad && !fillsImage(quad, source) ? ontoPaper(source, quad) : quad;
+  const { quad } = result, placed = quad && !fillsImage(quad, source) ? ontoPaper(source, quad, [...result.candidates ?? [], ...result.selectionCandidates ?? []]) : quad;
   if (!quad || !placed || placed === quad) return result;
   const swapped = (quads?: Quad[]) => quads?.map((other) => other === quad ? placed : other);
   return { ...result, quad: placed, candidates: swapped(result.candidates), selectionCandidates: swapped(result.selectionCandidates) };

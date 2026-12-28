@@ -243,10 +243,8 @@ const PHONE_FOCAL = 0.85;
 /** Below this foreshortening on either axis the focal length can't be solved from the corners. */
 const MIN_FORESHORTENING = 0.01;
 
-export function quadAspect(q: Quad, frame?: { width: number; height: number }): number {
-  const sides = quadSides(q);
-  const observed = (sides.top + sides.bottom) / Math.max(1e-9, sides.left + sides.right);
-  if (!frame) return observed;
+/** The rectangle that a quad shows in perspective: its two sides per unit of distance, and the camera's focal length if the quad tells it. */
+function rectangleOf(q: Quad, frame: { width: number; height: number }) {
   const centered = (p: Point) => [p.x - frame.width / 2, p.y - frame.height / 2, 1];
   const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -254,10 +252,25 @@ export function quadAspect(q: Quad, frame?: { width: number; height: number }): 
   const k2 = dot(cross(m1, m4), m3) / dot(cross(m2, m4), m3), k3 = dot(cross(m1, m4), m2) / dot(cross(m3, m4), m2);
   const n2 = m2.map((value, i) => k2 * value - m1[i]), n3 = m3.map((value, i) => k3 * value - m1[i]);
   const planar2 = n2[0] * n2[0] + n2[1] * n2[1], planar3 = n3[0] * n3[0] + n3[1] * n3[1];
-  if (![k2, k3].every(Number.isFinite) || planar2 < 1e-12 || planar3 < 1e-12) return observed;
-  const reach = Math.max(frame.width, frame.height);
-  const solved = -(n2[0] * n3[0] + n2[1] * n3[1]) / (n2[2] * n3[2]);
+  if (![k2, k3].every(Number.isFinite) || planar2 < 1e-12 || planar3 < 1e-12) return null;
+  const reach = Math.max(frame.width, frame.height), solved = -(n2[0] * n3[0] + n2[1] * n3[1]) / (n2[2] * n3[2]);
   const trusted = Math.min(Math.abs(n2[2]), Math.abs(n3[2])) > MIN_FORESHORTENING && solved >= (MIN_FOCAL * reach) ** 2 && solved <= (MAX_FOCAL * reach) ** 2;
-  const focalSquared = trusted ? solved : (PHONE_FOCAL * reach) ** 2;
+  return { n2, n3, planar2, planar3, focalSquared: trusted ? solved : (PHONE_FOCAL * reach) ** 2 };
+}
+
+export function quadAspect(q: Quad, frame?: { width: number; height: number }): number {
+  const sides = quadSides(q);
+  const observed = (sides.top + sides.bottom) / Math.max(1e-9, sides.left + sides.right);
+  const flat = frame && rectangleOf(q, frame);
+  if (!flat) return observed;
+  const { n2, n3, planar2, planar3, focalSquared } = flat;
   return Math.sqrt((planar2 / focalSquared + n2[2] * n2[2]) / (planar3 / focalSquared + n3[2] * n3[2]));
+}
+
+/** How far the corner of the rectangle that a quad shows is from a right angle, as the cosine. A quad with one wrong side can't be a rectangle seen by any likely camera. */
+export function quadSkew(q: Quad, frame: { width: number; height: number }): number {
+  const flat = rectangleOf(q, frame);
+  if (!flat) return 1;
+  const { n2, n3, planar2, planar3, focalSquared } = flat;
+  return Math.abs((n2[0] * n3[0] + n2[1] * n3[1]) / focalSquared + n2[2] * n3[2]) / Math.sqrt((planar2 / focalSquared + n2[2] * n2[2]) * (planar3 / focalSquared + n3[2] * n3[2]));
 }

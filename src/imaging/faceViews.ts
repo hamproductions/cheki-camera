@@ -142,9 +142,10 @@ function liesOnSide(finds: Find[], turn: number) {
 /**
  * Quarter turns to the right that bring the picture upright, or 0 when its faces don't clearly say so. A face is found
  * in several of the four views, but most surely in the one where it stands upright. That flips at 45 degrees, so before a
- * print is turned the views in between tell how far the faces really point to the side.
+ * print is turned the views in between tell how far the faces really point to the side. `leaning` is false for prints
+ * stored before that was looked at.
  */
-export async function faceTurns(print: RGBAImage, window: Rect) {
+export async function faceTurns(print: RGBAImage, window: Rect, leaning: boolean) {
   const small = shrink(print, window), finds: Find[] = [];
   const look = async (view: number) => {
     await checkpoint();
@@ -152,7 +153,7 @@ export async function faceTurns(print: RGBAImage, window: Rect) {
   };
   for (let view = 0; view < VIEWS; view += QUARTER) await look(view);
   const turn = wantedTurn(finds);
-  if (!turn) return 0;
+  if (!turn || !leaning) return turn;
   for (let view = 0; view < VIEWS; view++) if (view % QUARTER) await look(view);
   return liesOnSide(finds, turn) ? turn : 0;
 }

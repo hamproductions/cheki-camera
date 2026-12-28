@@ -51,9 +51,11 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
 
   const typePage: Page = { sheet: sheet("type-sheet") };
   $("crop-type").addEventListener("click", () => nav.open(typePage));
+  $("type-sheet").addEventListener("click", ({ target }) => { if ((target as Element).closest(".segmented button")) nav.back(); });
   for (const format of FORMATS) $(`format-${format}`).addEventListener("click", () => {
     if (current()?.settings.format !== format) change({ format, quad: null }, true);
   });
+  $("crop-whole").addEventListener("click", () => change({ format: "free", quad: null }, true));
   for (const button of sizes) button.addEventListener("click", () => {
     const chekiType = button.dataset.size as ChekiTypeSetting;
     if (current()?.settings.chekiType !== chekiType) change({ chekiType, quad: null }, true);
@@ -109,17 +111,18 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
       photoOnly.classList.toggle("invisible", settings.format !== "cheki");
       photoOnly.setAttribute("aria-pressed", String(settings.photoOnly));
       $("auto-corners").classList.toggle("invisible", !settings.quad || !!found && JSON.stringify(found.quad) === JSON.stringify(found.detected));
-      $("other-print").classList.toggle("invisible", !found || !!multiple.length || !nextCandidate(found));
+      $("other-print").classList.toggle("invisible", !found || !nextCandidate(found) || !!multiple.length && found.candidates.every((candidate) => multiple.some((print) => JSON.stringify(print) === JSON.stringify(candidate))));
 
       const rotated = settings.turns ? `Result turned ${settings.turns * 90}°.` : "";
 
       $("crop-status").textContent = {
         error: explain(photo.error),
         pending: "",
-        corners: "No print found. Drag the corners onto it, or switch to Free.",
+        corners: "No print found. Drag the corners onto it, or use the whole photo.",
         ready: multiple.length ? "Tap prints to select them." : rotated
       }[state];
       $("crop-retry").hidden = state !== "error";
+      $("crop-whole").hidden = state !== "corners";
       renderStage($("crop-progress"), photo);
       $("extract-row").hidden = !multiple.length;
       const use = $<HTMLButtonElement>("use-selected");

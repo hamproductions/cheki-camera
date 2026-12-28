@@ -101,10 +101,8 @@ export async function detectPrints(source: RGBAImage): Promise<FoundPrints> {
   const { bromides, films } = decodePrints(output, { ...box, scale: 1 }, content);
   const inSource = (quad: Quad) => atModelSize ? quad : quad.map(({ x, y }) => ({ x: x * source.width / content.width, y: y * source.height / content.height })) as Quad;
   const refined = refineBromides(content, bromides.map(({ quad }) => quad));
-  return {
-    bromides: bromides.map(({ confidence }, i) => ({ quad: ontoPaper(source, inSource(refined[i])), confidence })),
-    films: films.map(({ quad, confidence }) => ({ quad: inSource(quad), confidence }))
-  };
+  const laid = refined.map(inSource), instax = films.map(({ quad, confidence }) => ({ quad: inSource(quad), confidence })), all = [...laid, ...instax.map(({ quad }) => quad)];
+  return { bromides: bromides.map(({ confidence }, i) => ({ quad: ontoPaper(source, laid[i], all), confidence })), films: instax };
 }
 
 export const detectBromides = async (source: RGBAImage) => (await detectPrints(source)).bromides;

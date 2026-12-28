@@ -15,14 +15,14 @@ export function bindCameraControls(camera: ReturnType<typeof createCameraView>) 
     flip.hidden = !switching && (!on || !canSwitch);
     flip.disabled = switching;
     live.setAttribute("aria-checked", String(detecting));
-    use.setAttribute("aria-checked", String(camera.wanted()));
+    use.setAttribute("aria-checked", String(camera.used()));
   };
   const report = (error: unknown) => notify(errorText(error));
 
   flash.addEventListener("click", () => camera.setTorch(!camera.getState().torch).catch(report));
   live.addEventListener("click", () => camera.setLive(!camera.getState().live));
   use.addEventListener("click", () => {
-    camera.use(!camera.wanted());
+    camera.use(!camera.used());
     render(camera.getState());
   });
   flip.addEventListener("click", () => camera.switchCamera().catch(report));

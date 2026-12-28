@@ -66,6 +66,8 @@ export function createEditor(onClose: (id: string) => void) {
   const crop = createCropScreen(current, change, (picked) => extract(picked));
   const enhance = createEnhanceScreen(current, change);
   const signature = createSignatureScreen(remember);
+  const useWhole = () => opened && save(opened.id, (photo) => ({ settings: { ...photo.settings, format: "free", quad: null }, formatChosen: true }));
+  $("use-whole").addEventListener("click", useWhole);
   const saveSheet = createSaveSheet(current, {
     censor: () => openCensor(true),
     corners: async () => {
@@ -74,8 +76,7 @@ export function createEditor(onClose: (id: string) => void) {
     },
     free: async () => {
       await nav.back();
-      const id = opened?.id;
-      if (id) save(id, (photo) => ({ settings: { ...photo.settings, format: "free", quad: null }, formatChosen: true }));
+      useWhole();
     }
   });
   const filmstrip = createPhotoList($("strip"), (id) => select(id) && render(), (button, id) => button.setAttribute("aria-current", String(opened?.id === id)));

@@ -40,6 +40,8 @@ export type Analysis = {
   carefulTurns?: boolean;
   /** Missing in photos analysed before 0.8, for the same reason. */
   fourViews?: boolean;
+  /** Missing in photos analysed before 0.9, for the same reason. */
+  leaning?: boolean;
 };
 
 export type Photo = {

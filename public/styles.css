@@ -158,8 +158,10 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 @media (orientation: portrait) {
   .viewfinder { inset: calc(var(--camera-top, 0px) - var(--space-3)) 0 var(--camera-bottom, 0px); }
 }
-.camera-bar { position: relative; z-index: 1; display: flex; flex-shrink: 0; justify-content: space-between; gap: var(--space-2); padding: calc(var(--space-2) + var(--safe-top)) calc(var(--space-4) + var(--safe-right)) var(--space-5) calc(var(--space-4) + var(--safe-left)); background: linear-gradient(var(--color-scrim), transparent); }
-#camera-settings { margin-left: auto; }
+.camera-bar { position: relative; z-index: 1; display: grid; grid-template: "flash . switch settings" var(--touch) / var(--touch) 1fr var(--touch) var(--touch); flex-shrink: 0; gap: var(--space-2); padding: calc(var(--space-2) + var(--safe-top)) calc(var(--space-4) + var(--safe-right)) var(--space-5) calc(var(--space-4) + var(--safe-left)); background: linear-gradient(var(--color-scrim), transparent); }
+#flash { grid-area: flash; }
+#camera-switch { grid-area: switch; }
+#camera-settings { grid-area: settings; }
 .camera-bar .btn-icon:not([aria-pressed="true"]) { background: var(--color-scrim); }
 .camera-hud { position: relative; flex: 1; min-width: 0; min-height: 0; pointer-events: none; }
 #gallery-body { touch-action: pan-y; }
@@ -316,14 +318,13 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 
 @media (orientation: landscape) and (min-width: 560px) {
   .camera { flex-direction: row; }
-  .camera-bar { flex-direction: column; justify-content: center; padding: calc(var(--space-2) + var(--safe-top)) var(--space-5) calc(var(--space-2) + var(--safe-bottom)) calc(var(--space-2) + var(--safe-left)); background: linear-gradient(to right, var(--color-scrim), transparent); }
+  .camera-bar { grid-template: "flash" var(--touch) "switch" var(--touch) "settings" var(--touch) / var(--touch); align-content: center; padding: calc(var(--space-2) + var(--safe-top)) var(--space-5) calc(var(--space-2) + var(--safe-bottom)) calc(var(--space-2) + var(--safe-left)); background: linear-gradient(to right, var(--color-scrim), transparent); }
   .viewfinder { inset: 0 var(--camera-right, 0px) 0 calc(var(--camera-left, 0px) - var(--space-3)); }
   .camera-hud .progress { top: var(--space-2); }
   .pill { bottom: calc(var(--space-5) + var(--safe-bottom)); }
   .pill-zoom { bottom: calc(var(--space-6) + var(--space-5)); }
   .camera-controls { flex-direction: row; align-items: center; padding: var(--safe-top) calc(var(--space-2) + var(--safe-right)) var(--safe-bottom) var(--space-3); background: linear-gradient(to right, transparent, var(--color-scrim) 32px); }
   .camera-controls .choice { width: 104px; padding-inline: var(--space-3) var(--space-2); font-size: var(--text-xs); white-space: normal; }
-  #camera-settings { margin: 0; }
   .shutter-row { display: flex; flex-direction: column-reverse; align-items: center; gap: var(--space-5); }
 }
 

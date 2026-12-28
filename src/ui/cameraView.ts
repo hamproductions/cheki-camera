@@ -39,12 +39,12 @@ export function createCameraView() {
   let stream: MediaStream | null = null;
   let session = 0;
   let liveRun = 0;
-  let wanted = true;
   let torchQueue: Promise<unknown> = Promise.resolve();
   let flight: Promise<unknown> = Promise.resolve();
   let seen: { quad: Quad; frame: Size } | null = null;
   const zoom = createCameraZoom();
   const preferences = loadCameraPreferences();
+  let wanted = preferences.use;
   const state = createCameraState(preferences.live);
   const cameraView = $("camera-view");
   const chrome = (selector: string, block: string, inline: string) => new ResizeObserver(([entry]) => {
@@ -297,7 +297,10 @@ export function createCameraView() {
   const picker = createLivePicker(snap);
 
   shutter.addEventListener("click", () => snap());
-  startButton.addEventListener("click", () => start());
+  startButton.addEventListener("click", () => {
+    remember({ use: true });
+    start();
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) release();
     else if (wanted && !$("camera-view").hidden) start();
@@ -310,9 +313,12 @@ export function createCameraView() {
     format: () => format,
     pause: release,
     resume: () => { if (wanted) start(); },
-    wanted: () => wanted,
+    used: () => preferences.use,
     /** Turned off in Settings it stays off until it is turned on there or on the camera page. */
-    use: (on: boolean) => { wanted = on; },
+    use: (on: boolean) => {
+      wanted = on;
+      remember({ use: on });
+    },
     setLive,
     setTorch,
     switchCamera,

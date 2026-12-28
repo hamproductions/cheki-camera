@@ -1,5 +1,7 @@
-import { dist, isConvexQuad, lineIntersection, Point, Quad } from "./geometry";
-import { snapQuad } from "./outerSnap";
+import { dist, isConvexQuad, lineIntersection, Point, Quad, quadAspect, quadSkew } from "./geometry";
+import { edgeSides, snapQuad } from "./outerSnap";
+import { matchProfile } from "./profiles";
+import { quadOverlap } from "./quadOverlap";
 import type { RGBAImage } from "./raster";
 
 /** Where paper is looked for just inside a side, and the table just outside, as shares of the print's size. */
@@ -15,6 +17,12 @@ const PROOF = 2;
 const SEARCH = { reach: 0.28, run: 0.01, agree: 0.6, tolerance: 0.004, trials: 300 };
 /** A side this close to where the paper ends is left to the finer search. */
 const MOVED = 0.008;
+/** How much nearer to a film's shape a move has to bring the outline, and how much when the side already lies on some edge: prints that touch or lie on each other have one there. */
+const SHAPE = { gain: 0.01, onEdge: 0.03, most: 0.07 };
+/** The table beside a print, a little further out than its shadow, and how alike it has to be beside two sides. */
+const TABLE = { outside: [0.02, 0.035, 0.05], mixture: 0.08, ratio: 2.5 };
+/** Outlines that overlap more than this show the same print. */
+const SAME = 0.5;
 /** The finer search afterwards. */
 const FINE = [0.02, 0.01];
 
@@ -105,33 +113,65 @@ function whereItEnds(source: RGBAImage, side: Side, size: number, paper: number[
   return { from: mt - slope * ms, to: mt + slope * (1 - ms) };
 }
 
+function within({ x, y }: Point, quad: Quad) {
+  const turns = quad.map((a, i) => { const b = quad[(i + 1) % 4]; return Math.sign((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)); });
+  return Math.abs(turns.reduce((sum, turn) => sum + turn, 0)) === 4;
+}
+
+/** How far an outline is from any film seen by any likely camera. */
+function shapeError(quad: Quad, source: RGBAImage) {
+  const aspect = quadAspect(quad, source);
+  return matchProfile(Math.max(aspect, 1 / aspect)).error + quadSkew(quad, source);
+}
+
+function tableBeside(source: RGBAImage, side: Side, size: number) {
+  const seen = Array.from({ length: SAMPLES }, (_, i) => TABLE.outside.map((share) => colourAt(source, side, along(i), share * size))).flat().filter((colour) => !!colour);
+  return seen.length < SAMPLES ? null : [0, 1, 2].map((c) => median(seen.map((colour) => colour![c])));
+}
+
+function sameTable(one: number[] | null, other: number[] | null) {
+  if (!one || !other) return false;
+  const a = total(one), b = total(other);
+  return Math.max(a, b) / Math.min(a, b) <= TABLE.ratio && one.every((value, c) => Math.abs(value / a - other[c] / b) <= TABLE.mixture);
+}
+
 /**
  * Moves the sides that don't run along the end of the paper. Just inside a true side is paper and just outside is not,
- * which holds for no other line on or around a print: not for the edge of the photo, a sleeve or a shadow. Null when
- * nothing had to move. The sides are only about right afterwards.
+ * which holds for no other line of a print that lies alone. Where prints touch or lie on white, paper goes on beyond a
+ * true side, so the move also has to bring the outline nearer to a film's shape, end at the same table as the sides
+ * beside it, and stay out of the `others`. Null when nothing had to move. The sides are only about right afterwards.
  */
-function towardsPaper(source: RGBAImage, quad: Quad): Quad | null {
+function towardsPaper(source: RGBAImage, quad: Quad, others: Quad[]): Quad | null {
   const size = sizeOf(quad), sides = sidesOf(quad), paper = size < 60 ? null : paperOf(source, sides, size);
   if (!paper) return null;
   const plain = sides.map((side) => isPlain(source, side, size, paper));
   if (plain.every(Boolean) || plain.filter(Boolean).length < PROOF) return null;
-  let moved = false;
+  const moved = sides.map(() => false);
   const lines = sides.map((side, i) => {
     const end = plain[i] ? null : whereItEnds(source, side, size, paper);
     const [from, to] = end && Math.max(Math.abs(end.from), Math.abs(end.to)) > MOVED * size ? [end.from, end.to] : [0, 0];
-    moved ||= from !== 0 || to !== 0;
+    moved[i] = from !== 0 || to !== 0;
     const p = { x: side.a.x + side.nx * from, y: side.a.y + side.ny * from }, q = { x: side.b.x + side.nx * to, y: side.b.y + side.ny * to };
     return { p, d: { x: q.x - p.x, y: q.y - p.y } };
   });
-  const corners = moved ? lines.map((line, i) => lineIntersection(lines[(i + 3) % 4], line)) : [];
-  if (!moved || !corners.every(Boolean) || !isConvexQuad(corners as Quad)) return null;
+  const corners = moved.some(Boolean) ? lines.map((line, i) => lineIntersection(lines[(i + 3) % 4], line)) : [];
+  if (!moved.some(Boolean) || !corners.every(Boolean) || !isConvexQuad(corners as Quad)) return null;
   /** The moved sides have to pass the test they failed, and the others must still pass it. */
-  const better = sidesOf(corners as Quad).map((side) => isPlain(source, side, size, paper));
-  return plain.every((was, i) => !was || better[i]) && better.filter(Boolean).length > plain.filter(Boolean).length ? corners as Quad : null;
+  const next = sidesOf(corners as Quad), better = next.map((side) => isPlain(source, side, size, paper));
+  if (!plain.every((was, i) => !was || better[i]) || better.filter(Boolean).length <= plain.filter(Boolean).length) return null;
+  const onEdge = edgeSides(source, quad), gain = moved.some((is, i) => is && onEdge[i]) ? SHAPE.onEdge : SHAPE.gain, shape = shapeError(corners as Quad, source);
+  if (shape > SHAPE.most || shape > shapeError(quad, source) - gain) return null;
+  const tables = next.map((side) => tableBeside(source, side, size));
+  if (moved.some((is, i) => is && ![(i + 1) % 4, (i + 3) % 4].some((beside) => !moved[beside] && sameTable(tables[i], tables[beside])))) return null;
+  const reaches = moved.some((is, i) => is && [0.2, 0.5, 0.8].some((s) => {
+    const { a, b, nx, ny } = next[i], point = { x: a.x + (b.x - a.x) * s - nx * size * 0.01, y: a.y + (b.y - a.y) * s - ny * size * 0.01 };
+    return others.some((other) => within(point, other));
+  }));
+  return reaches ? null : corners as Quad;
 }
 
 /** The quad with every side at the end of its paper, or the quad itself where that already holds or can't be told. */
-export function ontoPaper(source: RGBAImage, quad: Quad) {
-  const moved = towardsPaper(source, quad);
+export function ontoPaper(source: RGBAImage, quad: Quad, prints: Quad[]) {
+  const moved = towardsPaper(source, quad, prints.filter((other) => other !== quad && quadOverlap(other, quad) < SAME));
   return moved ? snapQuad(source, moved, FINE, false).quad : quad;
 }

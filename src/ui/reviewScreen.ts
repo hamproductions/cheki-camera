@@ -66,13 +66,14 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     const message = broken ? "" : {
       error: explain(photo.error),
       pending: "",
-      corners: "No print found. Set the corners by hand, or switch to Free.",
+      corners: "No print found. Set the corners by hand, or use the whole photo.",
       ready: ""
     }[state];
     $("hero-broken").hidden = !broken;
     $("hero-card").hidden = !message;
     $("hero-message").textContent = message;
     $("retry").hidden = state !== "error";
+    $("use-whole").hidden = state !== "corners";
     if (broken) $("hero-progress").hidden = true;
     else renderStage($("hero-progress"), photo, SAVE_BLOCKED);
 
