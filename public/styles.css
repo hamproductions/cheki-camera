@@ -61,6 +61,7 @@ input { cursor: pointer; }
 .tool span { max-width: 100%; height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool[aria-pressed="true"] { background: var(--color-text); color: var(--color-bg); font-weight: 700; }
 
+.choice { align-self: center; padding-inline: var(--space-4) var(--space-3); border-radius: var(--radius-full); background: var(--color-surface-2); }
 .segmented { display: flex; padding: var(--space-1); border-radius: var(--radius-md); background: var(--color-surface-2); }
 .segmented button { position: relative; display: flex; flex: 1 1 0; align-items: center; justify-content: center; min-width: 0; padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--color-text-muted); font-weight: 500; white-space: nowrap; }
 .segmented button:not([aria-pressed="true"]) + button:not([aria-pressed="true"])::before { content: ""; position: absolute; left: 0; top: var(--space-3); bottom: var(--space-3); width: 1px; background: var(--color-outline); }
@@ -158,6 +159,7 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
   .viewfinder { inset: calc(var(--camera-top, 0px) - var(--space-3)) 0 var(--camera-bottom, 0px); }
 }
 .camera-bar { position: relative; z-index: 1; display: flex; flex-shrink: 0; justify-content: space-between; gap: var(--space-2); padding: calc(var(--space-2) + var(--safe-top)) calc(var(--space-4) + var(--safe-right)) var(--space-5) calc(var(--space-4) + var(--safe-left)); background: linear-gradient(var(--color-scrim), transparent); }
+#camera-settings { margin-left: auto; }
 .camera-bar .btn-icon:not([aria-pressed="true"]) { background: var(--color-scrim); }
 .camera-hud { position: relative; flex: 1; min-width: 0; min-height: 0; pointer-events: none; }
 #gallery-body { touch-action: pan-y; }
@@ -186,10 +188,8 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .pill { position: absolute; bottom: var(--space-2); left: var(--space-4); max-width: calc(100% - 96px); padding: var(--space-1) var(--space-3); border-radius: var(--radius-full); background: var(--color-scrim); font-size: var(--text-xs); pointer-events: none; }
 .pill:empty { display: none; }
 .pill-zoom { bottom: var(--space-6); left: 50%; max-width: none; margin-bottom: var(--space-3); translate: -50% 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#camera-stop { position: absolute; right: var(--space-4); bottom: 0; background: var(--color-scrim); pointer-events: auto; }
 .camera-controls { position: relative; z-index: 1; display: flex; flex-direction: column; flex-shrink: 0; gap: var(--space-3); padding: var(--space-3) calc(var(--space-4) + var(--safe-right)) calc(var(--space-3) + var(--safe-bottom)) calc(var(--space-4) + var(--safe-left)); background: linear-gradient(transparent, var(--color-scrim) 32px); }
-.camera-controls .segmented { width: 100%; max-width: 420px; margin-inline: auto; background: var(--color-scrim); }
-.camera-controls .segmented button:not([aria-pressed="true"]) { color: var(--color-text); }
+.camera-controls .choice { background: var(--color-scrim); }
 .camera-controls .import, .camera-controls .last-shot { background: var(--color-scrim); }
 .shutter-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; }
 .shutter { display: grid; place-items: center; width: 72px; height: 72px; margin: var(--space-1); border: 4px solid var(--color-bg); border-radius: var(--radius-full); outline: 4px solid var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); }
@@ -319,13 +319,11 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
   .camera-bar { flex-direction: column; justify-content: center; padding: calc(var(--space-2) + var(--safe-top)) var(--space-5) calc(var(--space-2) + var(--safe-bottom)) calc(var(--space-2) + var(--safe-left)); background: linear-gradient(to right, var(--color-scrim), transparent); }
   .viewfinder { inset: 0 var(--camera-right, 0px) 0 calc(var(--camera-left, 0px) - var(--space-3)); }
   .camera-hud .progress { top: var(--space-2); }
-  #camera-stop { bottom: calc(var(--space-4) + var(--safe-bottom)); }
   .pill { bottom: calc(var(--space-5) + var(--safe-bottom)); }
   .pill-zoom { bottom: calc(var(--space-6) + var(--space-5)); }
   .camera-controls { flex-direction: row; align-items: center; padding: var(--safe-top) calc(var(--space-2) + var(--safe-right)) var(--safe-bottom) var(--space-3); background: linear-gradient(to right, transparent, var(--color-scrim) 32px); }
-  .camera-controls .segmented { flex-direction: column; width: 88px; font-size: var(--text-xs); }
-  .camera-controls .segmented button { flex: none; }
-  .camera-controls .segmented button:not([aria-pressed="true"]) + button:not([aria-pressed="true"])::before { inset: 0 var(--space-3) auto; width: auto; height: 1px; }
+  .camera-controls .choice { width: 104px; padding-inline: var(--space-3) var(--space-2); font-size: var(--text-xs); white-space: normal; }
+  #camera-settings { margin: 0; }
   .shutter-row { display: flex; flex-direction: column-reverse; align-items: center; gap: var(--space-5); }
 }
 
@@ -335,6 +333,10 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
   .filmstrip-row { justify-content: space-between; padding-block: 0; }
   .filmstrip { visibility: hidden; height: 0; padding-block: 0; }
   .viewer .tool { flex-direction: row; min-height: var(--touch); }
+}
+
+@media (pointer: coarse) and (min-height: 501px) {
+  .filmstrip-row > .btn-icon { display: none; }
 }
 
 @media (max-width: 359px) {

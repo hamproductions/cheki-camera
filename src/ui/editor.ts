@@ -13,6 +13,7 @@ import type { Quad } from "../imaging/geometry";
 import { nav, Page } from "./nav";
 import { createReviewScreen } from "./reviewScreen";
 import { confirmDelete, createSaveSheet } from "./sheets";
+import { sheet } from "./sheet";
 import { createSignatureScreen } from "./signatureScreen";
 import { createPhotoList } from "./strip";
 import { attachZoom } from "./zoom";
@@ -254,8 +255,14 @@ export function createEditor(onClose: (id: string) => void) {
   $("next").addEventListener("click", () => step(1));
   $("mode-crop").addEventListener("click", () => nav.open(cropPage, "crop-done"));
   for (const id of ["set-corners", "check-crop"]) $(id).addEventListener("click", () => nav.open(cropPage, "crop-done"));
-  $("mode-enhance").addEventListener("click", () => nav.open(enhancePage, "enhance-done"));
-  $("mode-ink").addEventListener("click", openSignature);
+  const morePage: Page = { sheet: sheet("more-sheet") };
+  $("mode-more").addEventListener("click", () => nav.open(morePage));
+  const fromMore = (id: string, run: () => void) => $(id).addEventListener("click", async () => {
+    await nav.back();
+    run();
+  });
+  fromMore("mode-enhance", () => nav.open(enhancePage, "enhance-done"));
+  fromMore("mode-ink", openSignature);
   $("mode-censor").addEventListener("click", () => openCensor());
   $("mode-save").addEventListener("click", saveSheet.open);
   for (const id of ["crop-done", "enhance-done"]) $(id).addEventListener("click", () => {
@@ -272,18 +279,20 @@ export function createEditor(onClose: (id: string) => void) {
     render();
     keepFocus();
   });
-  $("cancel").addEventListener("click", async () => {
+  const revert = async () => {
     const target = opened;
     if (!target || !await save(target.id, () => target.initial)) return;
     target.history = [];
     render();
     keepFocus();
-  });
+  };
+  for (const id of ["cancel", "history-revert"]) fromMore(id, revert);
+  fromMore("history-undo", () => $("undo").click());
   for (const id of ["retry", "crop-retry", "enhance-retry"]) $(id).addEventListener("click", () => opened && save(opened.id, () => ({})));
   $("skipped-retry").addEventListener("click", () => opened && save(opened.id, () => ({ renderedKey: "", analyses: {}, skipped: [] })));
   $("skipped-dismiss").addEventListener("click", () => opened && save(opened.id, () => ({ skipped: [] })));
   $("review-censor").addEventListener("click", () => openCensor());
-  $("delete").addEventListener("click", () => {
+  const remove = () => {
     const id = opened?.id;
     if (!id) return;
     confirmDelete("Delete this photo?", async () => {
@@ -299,7 +308,9 @@ export function createEditor(onClose: (id: string) => void) {
       if (next && select(next.id)) render();
       else nav.back();
     });
-  });
+  };
+  fromMore("delete", remove);
+  $("broken-delete").addEventListener("click", remove);
 
   store.subscribe(render);
   queue.subscribe(render);

@@ -10,6 +10,8 @@ import { createCameraFocus } from "./cameraFocus";
 import { createCameraZoom } from "./cameraZoom";
 import { $, errorText } from "./dom";
 import { queue } from "../queue";
+import { nav, Page } from "./nav";
+import { sheet } from "./sheet";
 import { createLivePicker, Picked } from "./livePicker";
 import { captures, createShots } from "./shots";
 
@@ -34,7 +36,6 @@ export function createCameraView() {
   const overlay = $<SVGSVGElement>("live-overlay");
   const shutter = $<HTMLButtonElement>("shutter");
   const startButton = $<HTMLButtonElement>("camera-start");
-  const stopButton = $<HTMLButtonElement>("camera-stop");
   let stream: MediaStream | null = null;
   let session = 0;
   let liveRun = 0;
@@ -60,17 +61,24 @@ export function createCameraView() {
   captures.subscribe(() => shutter.classList.toggle("busy", captures.get().count > 0));
   let closed: Promise<unknown> = Promise.resolve();
   let format: Format | undefined;
+  const typePage: Page = { sheet: sheet("capture-sheet") };
   const choices = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-capture]"));
+  const choose = (chosen: string) => {
+    format = chosen === "auto" ? undefined : chosen as Format;
+    choices.forEach((choice) => choice.setAttribute("aria-pressed", String(choice.dataset.capture === chosen)));
+    $("capture-type").firstElementChild!.textContent = `Print type: ${chosen[0].toUpperCase()}${chosen.slice(1)}`;
+  };
+  $("capture-type").addEventListener("click", () => nav.open(typePage));
   for (const choice of choices) choice.addEventListener("click", () => {
-    format = choice.dataset.capture === "auto" ? undefined : choice.dataset.capture as Format;
-    choices.forEach((other) => other.setAttribute("aria-pressed", String(other === choice)));
+    choose(choice.dataset.capture!);
     picker.clear();
+    nav.back();
   });
+  choose("auto");
 
   const showShutter = (live: boolean) => {
     shutter.disabled = !live;
     startButton.hidden = live;
-    stopButton.hidden = !live;
   };
 
   const clearOutline = () => {
@@ -290,10 +298,6 @@ export function createCameraView() {
 
   shutter.addEventListener("click", () => snap());
   startButton.addEventListener("click", () => start());
-  stopButton.addEventListener("click", () => {
-    wanted = false;
-    release();
-  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) release();
     else if (wanted && !$("camera-view").hidden) start();
@@ -306,6 +310,9 @@ export function createCameraView() {
     format: () => format,
     pause: release,
     resume: () => { if (wanted) start(); },
+    wanted: () => wanted,
+    /** Turned off in Settings it stays off until it is turned on there or on the camera page. */
+    use: (on: boolean) => { wanted = on; },
     setLive,
     setTorch,
     switchCamera,

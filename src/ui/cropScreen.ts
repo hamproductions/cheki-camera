@@ -5,7 +5,9 @@ import { quadOverlap } from "../imaging/quadOverlap";
 import { analysisKey, Format, Photo, photoState, Settings, Size } from "../types";
 import { $, urlFor } from "./dom";
 import { explain } from "./errors";
+import { nav, Page } from "./nav";
 import { createQuadEditor } from "./quadEditor";
+import { sheet } from "./sheet";
 import { renderStage } from "./stages";
 import { attachZoom } from "./zoom";
 
@@ -13,6 +15,8 @@ type Change = (patch: Partial<Settings> | ((settings: Settings) => Partial<Setti
 
 const FORMATS: Format[] = ["cheki", "bromide", "free"];
 const INSET = 0.1;
+
+const typeName = ({ format, chekiType }: Settings) => format === "bromide" ? "Print type: Bromide" : format === "free" ? "Print type: Free" : chekiType === "auto" ? "Print type: Cheki" : `Print type: Cheki ${chekiType[0].toUpperCase()}${chekiType.slice(1)}`;
 
 const insetQuad = ({ width, height }: Size): Quad => [
   { x: width * INSET, y: height * INSET }, { x: width * (1 - INSET), y: height * INSET },
@@ -45,6 +49,8 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
   const zoom = attachZoom($("crop-stage"), { editing: true });
   const sizes = Array.from($("cheki-options").querySelectorAll<HTMLButtonElement>("[data-size]"));
 
+  const typePage: Page = { sheet: sheet("type-sheet") };
+  $("crop-type").addEventListener("click", () => nav.open(typePage));
   for (const format of FORMATS) $(`format-${format}`).addEventListener("click", () => {
     if (current()?.settings.format !== format) change({ format, quad: null }, true);
   });
@@ -93,13 +99,14 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
 
       for (const format of FORMATS) $(`format-${format}`).setAttribute("aria-pressed", String(settings.format === format));
       for (const button of sizes) button.setAttribute("aria-pressed", String(settings.chekiType === button.dataset.size));
+      $("crop-type").firstElementChild!.textContent = typeName(settings);
       $("cheki-options").classList.toggle("invisible", settings.format !== "cheki");
       for (const part of document.querySelectorAll("#crop-view .stage, #crop-view .panel")) part.setAttribute("aria-busy", String(state === "pending"));
       const photoOnly = $<HTMLButtonElement>("photoOnly");
-      photoOnly.disabled = settings.format !== "cheki";
+      photoOnly.classList.toggle("invisible", settings.format !== "cheki");
       photoOnly.setAttribute("aria-pressed", String(settings.photoOnly));
-      $<HTMLButtonElement>("auto-corners").disabled = !settings.quad || !!found && JSON.stringify(found.quad) === JSON.stringify(found.detected);
-      $("other-print").classList.toggle("invisible", !found || !nextCandidate(found));
+      $("auto-corners").classList.toggle("invisible", !settings.quad || !!found && JSON.stringify(found.quad) === JSON.stringify(found.detected));
+      $("other-print").classList.toggle("invisible", !found || !!multiple.length || !nextCandidate(found));
 
       const rotated = settings.turns ? `Result turned ${settings.turns * 90}°.` : "";
 

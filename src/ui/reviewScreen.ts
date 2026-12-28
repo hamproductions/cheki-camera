@@ -31,7 +31,6 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     return photo?.plain ? safeImage(photo, "plain") : null;
   }, { longPress: true, frame: () => $("result-preview").querySelector(".foil-card") });
   pending.addEventListener("error", () => { pending.hidden = true; });
-  $("broken-delete").addEventListener("click", () => $("delete").click());
   let swipe: { x: number; y: number; at: number } | null = null;
 
   hero.addEventListener("pointerdown", (event) => {
@@ -91,6 +90,7 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
       const photos = store.all();
       const index = photos.findIndex((p) => p.id === photo.id);
       $("counter").textContent = `${index + 1} / ${photos.length}`;
+      $("filmstrip-row").hidden = photos.length < 2;
       $<HTMLButtonElement>("previous").disabled = index <= 0;
       $<HTMLButtonElement>("next").disabled = index + 1 >= photos.length;
       const broken = renderHero(photo);

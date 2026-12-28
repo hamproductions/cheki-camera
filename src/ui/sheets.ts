@@ -6,19 +6,8 @@ import { $, urlFor } from "./dom";
 import { explain } from "./errors";
 import { nav, Page } from "./nav";
 import { saveAll } from "./saveManySheet";
+import { sheet } from "./sheet";
 import { attachZoom } from "./zoom";
-
-function sheet(id: string) {
-  const element = $<HTMLDialogElement>(id);
-  element.addEventListener("click", (event) => {
-    if (event.target === element || (event.target as Element).closest("[data-close]")) nav.back();
-  });
-  element.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    nav.back();
-  });
-  return element;
-}
 
 let confirmed: (() => void) | null = null;
 const confirmPage: Page = { sheet: sheet("confirm-sheet") };
@@ -37,10 +26,6 @@ export function confirmDelete(title: string, run: () => void) {
 
 const historyPage: Page = { sheet: sheet("history-sheet") };
 $("history-menu").addEventListener("click", () => nav.open(historyPage));
-for (const [row, control] of [["history-undo", "undo"], ["history-revert", "cancel"]]) $(row).addEventListener("click", async () => {
-  await nav.back();
-  $(control).click();
-});
 
 type Actions = { censor: () => void; corners: () => void; free: () => void };
 
