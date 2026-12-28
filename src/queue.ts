@@ -94,8 +94,14 @@ async function upscaleWhenIdle() {
     if (!mayContinue()) engine.cancelBackground();
     return;
   }
-  if (inking || !mayUpscale()) return;
-  if (store.all().some(inkDue)) return inkBacklog();
+  if (!mayUpscale()) return;
+  /** With cores to spare the signatures are looked for beside the cleaning, otherwise before it. */
+  const beside = navigator.hardwareConcurrency >= SPARE_CORES;
+  if (inking && !beside) return;
+  if (store.all().some(inkDue)) {
+    if (!beside) return inkBacklog();
+    void inkBacklog();
+  }
   const photo = store.all().find((candidate) => candidate.upscaleDue && photoState(candidate) === "ready");
   /** Averaging frames can't be interrupted, so a new shot would have to wait for it. */
   if (!photo) return !cameraOpen() && await mergeOne() || spare?.();
@@ -160,6 +166,7 @@ document.addEventListener("loadstart", () => {
 async function processOne({ id, original, settings, formatChosen, analyses }: Photo, report: (progress: StageProgress) => void, background = false) {
   const stale = (photo: Photo) => renderKey(photo.settings) !== renderKey(settings);
   let result: ProcessResult;
+  if (!background) engine.warmWriter();
   try {
     result = await engine.process({ id, original, settings, formatChosen, analyses, background }, report);
   } catch (error) {
@@ -205,7 +212,8 @@ const searches = new Map<string, Promise<void>>();
 /** Photos whose result could not be stored. Trying again would repeat the search for nothing. */
 const unstored = new Set<string>();
 
-const inkDue = (photo: Photo | undefined): photo is Photo & { output: Blob } => needsInk(photo) && !unstored.has(photo.id);
+/** Whether the signature of this photo still has to be looked for. */
+export const inkDue = (photo: Photo | undefined): photo is Photo & { output: Blob } => needsInk(photo) && !unstored.has(photo.id);
 
 /** Signatures wait until every print of a stack is done, then follow one after the other. */
 async function inkBacklog() {

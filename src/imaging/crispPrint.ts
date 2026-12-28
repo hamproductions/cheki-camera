@@ -56,9 +56,9 @@ function crispStrip(cv: Cv, rgb: Float32Array, { width, height }: RGBAImage, str
 
 /**
  * Cleaned, sharpened and white balanced, written over the pixels of `print`. Only a band of it is held as floats: a row
- * of tiles is cleaned, and what no later tile still has to read is finished. After an error the print is unusable.
+ * of tiles is cleaned, and what no later tile still has to read is finished, which `onRows` hears. After an error the print is unusable.
  */
-export async function crispPrint(print: RGBAImage, gain: GainGrid | null, skin: SkinMask | null = null): Promise<RGBAImage> {
+export async function crispPrint(print: RGBAImage, gain: GainGrid | null, skin: SkinMask | null = null, onRows: (ready: number) => void = () => {}): Promise<RGBAImage> {
   const cv = await loadOpenCv() as Cv, { width, height } = print, line = width * 3;
   const scale = Math.min(CRISP.scale.max, Math.max(CRISP.scale.min, Math.max(width, height) / CRISP.side));
   const { size: high, starts: tops } = tilesOver(height);
@@ -72,6 +72,7 @@ export async function crispPrint(print: RGBAImage, gain: GainGrid | null, skin: 
     const last = top + high >= height, cleaned = last ? height : top + high - MARGIN, to = last ? height : cleaned - REACH;
     crispStrip(cv, band.subarray(0, (cleaned - first) * line), print, { from: done, to, top: first, bottom: cleaned }, scale, gain, print.data);
     done = to;
+    if (!skin) onRows(done);
   }
   if (skin) timedSync("beauty", () => smoothSkin(cv, print.data, width, height, skin));
   return print;

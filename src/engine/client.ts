@@ -1,4 +1,4 @@
-import type { EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, ProcessInput, ProcessResult, SavedFile, SaveInput, SignatureLayer, StageProgress } from "../types";
+import type { EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, ProcessInput, ProcessResult, SavedFile, SaveInput, SignatureLayer, StageProgress, Look, WrittenPng } from "../types";
 import type { Quad } from "../imaging/geometry";
 import type { Rect } from "../imaging/innerPhoto";
 import { ModelError } from "./errors";
@@ -8,11 +8,17 @@ type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => vo
 type Body = EngineRequest extends infer R ? R extends EngineRequest ? Omit<R, "id"> : never : never;
 
 
-function createLane(options?: WorkerOptions, onLost?: () => void) {
+/** `restMs`: how long it may sit idle before its memory is given back. */
+function createLane(options?: WorkerOptions, onLost?: () => void, restMs?: number) {
   let worker: Worker | null = null;
   let stale = false;
-  let next = 0;
+  let next = 0, rest = 0;
   const pending = new Map<number, Pending>();
+
+  const retire = () => {
+    worker?.terminate();
+    worker = null;
+  };
 
   const start = () => {
     const created = new Worker("worker.js", options);
@@ -21,6 +27,7 @@ function createLane(options?: WorkerOptions, onLost?: () => void) {
       if (!request) return;
       if ("progress" in data) return request.onProgress?.(data.progress);
       pending.delete(data.id);
+      if (restMs && !pending.size) rest = window.setTimeout(retire, restMs);
       if (!("error" in data)) return request.resolve(data.result);
       if (data.fault) {
         stale = true;
@@ -46,6 +53,7 @@ function createLane(options?: WorkerOptions, onLost?: () => void) {
       worker = null;
       stale = false;
     }
+    clearTimeout(rest);
     worker ??= start();
     const id = ++next;
     const result = new Promise<T>((resolve, reject) => pending.set(id, { resolve: resolve as (value: unknown) => void, reject, onProgress }));
@@ -58,6 +66,9 @@ function createLane(options?: WorkerOptions, onLost?: () => void) {
 
 const still = createLane();
 const frames = createLane();
+const WRITER_REST_MS = 15_000;
+/** Works beside `still`: looks for signatures, and writes a file while its picture is still being cleaned. */
+const writer = createLane({ name: "role=write" }, undefined, WRITER_REST_MS);
 const warmed = new Map<string, Promise<null>>();
 const live = createLane({ name: "role=live" }, () => warmed.clear());
 let outlined = () => {};
@@ -91,8 +102,38 @@ export const engine = {
   png: (frame: ImageBitmap) => frames.call<Blob>({ type: "png", frame }, [frame]),
   merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
   releaseSave: () => still.call<null>({ type: "release" }),
-  signature: (image: Blob, window?: Rect | null) => still.call<SignatureLayer | null>({ type: "signature", image, window }),
+  /**
+   * The lossless file, composed and packed while its picture is still being cleaned. `signature` may take its time. If
+   * the second worker fails, the first one writes the file alone.
+   */
+  savePrint: async (input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"]): Promise<WrittenPng & { look: Promise<Look | null> }> => {
+    const { port1, port2 } = new MessageChannel(), { surface, taken, inches } = input;
+    let lost: Error | null = null;
+    const picture = still.call<SavedFile>({ type: "save", input, port: port1 }, [port1], onProgress), look = picture.then((made) => made.look ?? null);
+    const failed = new Promise<never>((_, reject) => picture.catch((error) => {
+      lost = error;
+      writer.post({ type: "cancel", id: 0 });
+      reject(error);
+    }));
+    const written = signature.then((ink) => {
+      if (lost) throw lost;
+      return writer.call<WrittenPng>({ type: "write", input: { surface, taken, inches, signature: ink }, port: port2 }, [port2]);
+    });
+    look.catch(() => undefined);
+    try {
+      return { ...await Promise.race([written, failed]), look };
+    } catch (error) {
+      written.catch(() => undefined);
+      await picture;
+      console.warn("Could not write beside the cleaning, writing afterwards", error);
+      const { blob, reduced, rough } = await still.call<SavedFile>({ type: "save", input: { ...input, signature: await signature, look: null } }, [], onProgress);
+      return { blob: blob!, reduced, rough, look };
+    }
+  },
+  signature: (image: Blob, window?: Rect | null) => writer.call<SignatureLayer | null>({ type: "signature", image, window }),
   warm: (onProgress?: Pending["onProgress"], mode?: Format) => firstOutline.then(() => still.call<null>({ type: "warm", mode }, [], onProgress)),
+  /** Gets the second worker ready while the first print is still being processed. */
+  warmWriter: () => void writer.call<null>({ type: "warm", mode: "ink" }).catch((error) => console.warn("Could not prepare the signature search", error)),
   warmLive,
   cancelBackground: () => still.post({ type: "cancel", id: 0 })
 };

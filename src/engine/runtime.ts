@@ -12,8 +12,10 @@ type Runtime = typeof import("onnxruntime-web");
 const ASSET_BASE = "onnxruntime";
 const PARAMS = new URLSearchParams(self.name);
 export const LIVE_WORKER = PARAMS.get("role") === "live";
+/** Runs beside the worker that cleans prints, so it takes fewer cores. */
+const WRITE_WORKER = PARAMS.get("role") === "write";
 const MAX_THREADS = /Android|Mobi/.test(navigator.userAgent) ? 3 : 4;
-const THREADS = LIVE_WORKER
+const THREADS = LIVE_WORKER || WRITE_WORKER
   ? Math.min(2, Math.floor(navigator.hardwareConcurrency / 4) || 1)
   : Math.min(MAX_THREADS, Math.ceil(navigator.hardwareConcurrency / 2) || 1);
 const GPU_ALLOWED = PARAMS.get("live") !== "wasm";
@@ -137,6 +139,12 @@ export function loadSession(model: ChekiModelName) {
 /** Gets a model ready for the live outline without running it, so that the first real frame is the first to be looked at. */
 export async function loadLiveSession(model: ChekiModelName) {
   if (model === "pose" && await loadGpuSession(model)) return;
+  await loadSession(model);
+}
+
+/** Loads a model to where it will run, so that the first save doesn't wait for it. */
+export async function prepareSession(model: ChekiModelName) {
+  if (GPU_MODELS.includes(model) && await loadGpuSession(model)) return;
   await loadSession(model);
 }
 

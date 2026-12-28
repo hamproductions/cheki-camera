@@ -7,7 +7,8 @@ import type { Look, SavedFile, SaveInput, Size } from "../types";
 import { CANCELLED, checkpoint } from "./background";
 import { readPixels, toJpeg, toThumbnail } from "./codec";
 import { renderFullSize } from "./fullSize";
-import { colourChunks, createPngWriter } from "./png";
+import { createPngWriter } from "./png";
+import { context2d, pngExtras, stripSender } from "./strips";
 import { report } from "./progress";
 
 const ROWS = 256;
@@ -27,9 +28,11 @@ export async function releaseSave() {
 
 const stored = async (blob: Blob, side?: number): Promise<Picture> => ({ image: await readPixels(blob, side), colorSpace: "srgb" });
 
-async function finished({ full, output }: SaveInput): Promise<Picture> {
+type OnRows = (image: RGBAImage, ready: number) => void;
+
+async function finished({ full, output }: SaveInput, onRows?: OnRows): Promise<Picture> {
   let reduced = false;
-  const made = full && await renderFullSize(full).catch((error) => {
+  const made = full && await renderFullSize(full, onRows).catch((error) => {
     if (error instanceof Error && error.message === CANCELLED) throw error;
     console.warn("Could not render the full size, saving the stored crop", error);
     reduced = true;
@@ -38,19 +41,13 @@ async function finished({ full, output }: SaveInput): Promise<Picture> {
   return made ? { ...made, colorSpace: full!.colorSpace, full: true } : { ...await stored(output), reduced };
 }
 
-function pictureFor(input: SaveInput) {
+function pictureFor(input: SaveInput, onRows?: OnRows) {
   if (input.preview) return stored(input.output, PREVIEW_SIDE);
-  if (input.background) return finished(input);
-  if (held?.key !== input.key) held = { key: input.key, picture: finished(input) };
+  if (input.background) return finished(input, onRows);
+  if (held?.key !== input.key) held = { key: input.key, picture: finished(input, onRows) };
   const own = held;
   own.picture.catch(() => { if (held === own) held = null; });
   return own.picture;
-}
-
-function context2d(width: number, height: number, colorSpace: PredefinedColorSpace) {
-  const context = new OffscreenCanvas(width, height).getContext("2d", { colorSpace, willReadFrequently: true });
-  if (!context) throw new Error("Canvas unavailable");
-  return context;
 }
 
 /** The stored crop made again from the full size, at its old size so that everything placed on it still fits. */
@@ -66,19 +63,34 @@ async function lookOf({ image: made, colorSpace, full, rough }: Picture, size?: 
   return { output, thumb };
 }
 
+const cleanerLook = (picture: Picture, size: SaveInput["look"]) => lookOf(picture, size).catch((error) => {
+  console.warn("Could not make the cleaner picture for the screen", error);
+  return null;
+});
+
+/** Makes the picture and hands its rows on as they get ready, for another worker to write the file meanwhile. */
+export async function sendPicture(input: SaveInput, port: MessagePort): Promise<SavedFile> {
+  const sender = stripSender(port);
+  try {
+    const colorSpace = input.full?.colorSpace ?? "srgb", picture = await pictureFor(input, (image, ready) => sender.rows(image, ready, colorSpace));
+    sender.rows(picture.image, picture.image.height, picture.colorSpace);
+    const how = { reduced: !!picture.reduced, rough: !!picture.rough };
+    sender.done(how);
+    return { blob: null, ...how, look: await cleanerLook(picture, input.look) };
+  } catch (error) {
+    sender.failed(error);
+    throw error;
+  }
+}
+
 /** The finished file: the picture's own pixels with the censor and the shine on top, a strip at a time. */
 export async function saveFile(input: SaveInput): Promise<SavedFile> {
   const picture = await pictureFor(input), { image, colorSpace, reduced = false, rough = false } = picture;
-  const look = await lookOf(picture, input.look).catch((error) => {
-    console.warn("Could not make the cleaner picture for the screen", error);
-    return null;
-  });
+  const look = await cleanerLook(picture, input.look);
   if (input.lookOnly) return { blob: input.output, reduced, rough, look };
   const { width, height, data } = image;
   const started = performance.now();
   const { type, edit, signature, surface, taken, inches } = input;
-  const density = inches && Math.max(width, height) / inches;
-  const exif = taken && exifOf(taken, density);
   const cover = edit && await censorLayer(image, edit, colorSpace);
   const foil = surface && await createFoil(width, height, surface, signature, colorSpace);
   const strip = cover || foil ? context2d(width, ROWS, colorSpace) : null;
@@ -94,16 +106,7 @@ export async function saveFile(input: SaveInput): Promise<SavedFile> {
   };
 
   if (type === "image/png") {
-    const extras = await colourChunks(colorSpace);
-    if (density) {
-      const bytes = new Uint8Array(9), view = new DataView(bytes.buffer), perMetre = Math.round(density / 0.0254);
-      view.setUint32(0, perMetre);
-      view.setUint32(4, perMetre);
-      bytes[8] = 1;
-      extras.push({ type: "pHYs", data: bytes });
-    }
-    if (exif) extras.push({ type: "eXIf", data: exif });
-    const png = createPngWriter(width, height, extras);
+    const png = createPngWriter(width, height, await pngExtras(input, image, colorSpace));
     for (let top = 0; top < height; top += ROWS) {
       await checkpoint();
       await png.write(pixels(top, Math.min(ROWS, height - top)));
@@ -132,5 +135,6 @@ export async function saveFile(input: SaveInput): Promise<SavedFile> {
   }
   foil?.close();
   const jpeg = await whole.canvas.convertToBlob({ type, quality: JPEG_QUALITY });
+  const exif = taken && exifOf(taken, inches && Math.max(width, height) / inches);
   return { blob: exif ? await withExif(jpeg, exif) : jpeg, reduced, rough, look };
 }

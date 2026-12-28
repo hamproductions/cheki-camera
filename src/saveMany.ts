@@ -1,7 +1,7 @@
 import { engine } from "./engine/client";
-import { isSaved, looksKey, markSaved, printFile, SavedPrint, shine } from "./exporting";
+import { isSaved, looksKey, markSaved, printFile, SavedPrint } from "./exporting";
 import { handOver, sharesToPhotos } from "./handOver";
-import { ensureInk, holdSpare, queue } from "./queue";
+import { holdSpare, queue } from "./queue";
 import { store } from "./store";
 import { censorNeedsReview, Photo, photoState } from "./types";
 
@@ -76,7 +76,6 @@ const presentable = (photo: Photo) => photoState(photo) === "ready" && !censorNe
 /** The photo as it was last confirmed, once it has finished processing. Changes in an open editor don't count. */
 async function confirmed(id: string) {
   while (store.saved(id) && photoState(store.saved(id)!) === "pending" && queue.busy()) await pause(PENDING_MS);
-  if (shine.get()) await ensureInk(id);
   return store.saved(id);
 }
 

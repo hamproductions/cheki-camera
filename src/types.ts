@@ -119,11 +119,15 @@ export type SaveInput = {
   /** The print's real long side. */
   inches: number | null;
 };
+/** What the PNG needs besides the pixels of the finished picture. */
+export type PngInput = Pick<SaveInput, "surface" | "signature" | "taken" | "inches">;
+/** The file from the worker that writes, and the cleaner look from the one that cleans, which may follow later. */
+export type WrittenPng = Omit<SavedFile, "blob" | "look"> & { blob: Blob };
 /** Whether marks made on one still fit the other. The cleaner version of a crop has other pixels in the same places. */
 export const sameCrop = (a: Photo, b: Photo) => a.renderedKey === b.renderedKey && (a.output === b.output || !!a.geometry && a.geometry === b.geometry);
 
 /** `reduced` means the full size could not be rendered on this device and the stored crop was used. */
-export type SavedFile = { blob: Blob; reduced: boolean; rough?: boolean; look?: Look | null };
+export type SavedFile = { blob: Blob | null; reduced: boolean; rough?: boolean; look?: Look | null };
 /** The stored crop and its thumbnail made again from the finished full size, which is cleaner than the first quick version. */
 export type Look = { output: Blob; thumb: Blob };
 export type LiveResult = { quad: Quad | null; prints?: Quad[]; format?: Format; imageSize: Size; ms: number };
@@ -133,13 +137,15 @@ export type SignatureLayer = { blob: Blob; width: number; height: number; covera
 export type EngineRequest =
   | { id: number; type: "signature"; image: Blob; window?: Rect | null }
   | { id: number; type: "process"; input: ProcessInput }
-  | { id: number; type: "save"; input: SaveInput }
+  /** With a `port` the finished rows go there while the rest is being made, and no file comes back. */
+  | { id: number; type: "save"; input: SaveInput; port?: MessagePort }
+  | { id: number; type: "write"; input: PngInput; port: MessagePort }
   | { id: number; type: "release" }
   | { id: number; type: "merge"; input: MergeInput }
   | { id: number; type: "png"; frame: ImageBitmap }
   | { id: number; type: "live"; frame: ImageBitmap; mode?: Format; calm?: boolean }
   | { id: number; type: "quick"; frame: ImageBitmap; quad: Quad }
-  | { id: number; type: "warm"; mode?: Format }
+  | { id: number; type: "warm"; mode?: Format | "ink" }
   | { id: number; type: "cancel" };
 
 export type EngineResponse =

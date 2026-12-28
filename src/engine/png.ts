@@ -23,14 +23,37 @@ function chunk({ type, data }: PngChunk) {
   return out;
 }
 
-const signed = (value: number) => value < 128 ? value : 256 - value;
-
-function predict(filter: number, left: number, above: number, corner: number) {
-  if (filter === 1) return left;
-  if (filter === 2) return above;
-  if (filter === 3) return (left + above) >> 1;
+/** Paeth's choice of the neighbour closest to the slope of all three. */
+function paeth(left: number, above: number, corner: number) {
   const p = left + above - corner, a = Math.abs(p - left), b = Math.abs(p - above), c = Math.abs(p - corner);
   return a <= b && a <= c ? left : b <= c ? above : corner;
+}
+
+/** How far a filtered byte is from zero, counted both ways round. */
+const size = (value: number) => (value &= 255) < 128 ? value : 256 - value;
+
+/** The filter that leaves the smallest numbers: 1 left, 2 above, 3 their mean, 4 Paeth. */
+function bestFilter(row: Uint8Array, over: Uint8Array) {
+  let left = 0, above = 0, mean = 0, slope = 0;
+  for (let i = CHANNELS; i < row.length; i += PROBE) {
+    const value = row[i], a = row[i - CHANNELS], b = over[i], c = over[i - CHANNELS];
+    left += size(value - a);
+    above += size(value - b);
+    mean += size(value - ((a + b) >> 1));
+    slope += size(value - paeth(a, b, c));
+  }
+  const least = Math.min(left, above, mean, slope);
+  return least === left ? 1 : least === above ? 2 : least === mean ? 3 : 4;
+}
+
+/** Each filter has its own loop, since this runs over every byte of the picture. */
+function filterRow(filter: number, row: Uint8Array, over: Uint8Array, out: Uint8Array, o: number) {
+  const n = row.length;
+  for (let i = 0; i < CHANNELS; i++) out[o + i] = row[i] - (filter === 1 ? 0 : filter === 3 ? over[i] >> 1 : over[i]);
+  if (filter === 1) for (let i = CHANNELS; i < n; i++) out[o + i] = row[i] - row[i - CHANNELS];
+  else if (filter === 2) for (let i = CHANNELS; i < n; i++) out[o + i] = row[i] - over[i];
+  else if (filter === 3) for (let i = CHANNELS; i < n; i++) out[o + i] = row[i] - ((row[i - CHANNELS] + over[i]) >> 1);
+  else for (let i = CHANNELS; i < n; i++) out[o + i] = row[i] - paeth(row[i - CHANNELS], over[i], over[i - CHANNELS]);
 }
 
 /** Writes an opaque 8-bit PNG row by row, so a picture of any size needs only a strip of memory. */
@@ -63,12 +86,6 @@ export function createPngWriter(width: number, height: number, extras: PngChunk[
     if (size) flush();
   })();
 
-  const cost = (filter: number) => {
-    let sum = 0;
-    for (let i = CHANNELS; i < line; i += PROBE) sum += signed((current[i] - predict(filter, current[i - CHANNELS], above[i], above[i - CHANNELS])) & 255);
-    return sum;
-  };
-
   return {
     /** Rows of RGBA pixels, top to bottom. */
     write: async (rgba: Uint8ClampedArray) => {
@@ -80,16 +97,10 @@ export function createPngWriter(width: number, height: number, extras: PngChunk[
           current[i + 1] = rgba[s + 1];
           current[i + 2] = rgba[s + 2];
         }
-        let filter = 1, best = cost(1);
-        for (let other = 2; other <= 4; other++) {
-          const sum = cost(other);
-          if (sum < best) [filter, best] = [other, sum];
-        }
+        const filter = bestFilter(current, above);
         out[o++] = filter;
-        for (let i = 0; i < line; i++) {
-          const left = i < CHANNELS ? 0 : current[i - CHANNELS], corner = i < CHANNELS ? 0 : above[i - CHANNELS];
-          out[o++] = current[i] - predict(filter, left, above[i], corner);
-        }
+        filterRow(filter, current, above, out, o);
+        o += line;
         [above, current] = [current, above];
       }
       await input.write(out);
