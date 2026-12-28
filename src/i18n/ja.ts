@@ -32,7 +32,7 @@ export const MESSAGES: Record<string, string> = {
   "Camera is off.": "カメラはオフです。",
   "Turn on camera": "カメラをオンにする",
   "More": "その他",
-  "Kind": "種類",
+  "Kind": "プリント",
   "Tells cheki and Bromide apart": "チェキとブロマイドを見分けます",
   "Only looks for cheki": "チェキだけを探します",
   "Only looks for Bromides": "ブロマイドだけを探します",
