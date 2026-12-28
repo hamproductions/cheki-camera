@@ -69,17 +69,20 @@ const cleanerLook = (picture: Picture, size: SaveInput["look"]) => lookOf(pictur
 });
 
 /** Makes the picture and hands its rows on as they get ready, for another worker to write the file meanwhile. */
-export async function sendPicture(input: SaveInput, port: MessagePort): Promise<SavedFile> {
-  const sender = stripSender(port);
+export async function sendPicture(input: SaveInput, port: MessagePort, job: number): Promise<SavedFile> {
+  const sender = stripSender(port, job);
   try {
     const colorSpace = input.full?.colorSpace ?? "srgb", picture = await pictureFor(input, (image, ready) => sender.rows(image, ready, colorSpace));
     sender.rows(picture.image, picture.image.height, picture.colorSpace);
+    await sender.drained();
     const how = { reduced: !!picture.reduced, rough: !!picture.rough };
     sender.done(how);
     return { blob: null, ...how, look: await cleanerLook(picture, input.look) };
   } catch (error) {
     sender.failed(error);
     throw error;
+  } finally {
+    sender.close();
   }
 }
 

@@ -93,6 +93,8 @@ function warmLive(mode?: Format) {
   return warm;
 }
 
+let jobs = 0;
+
 export const engine = {
   process: (input: ProcessInput, onProgress: (progress: StageProgress) => void) => still.call<ProcessResult>({ type: "process", input }, [], onProgress),
   live: (frame: ImageBitmap, mode?: Format, calm = false) => live.call<LiveResult>({ type: "live", frame, mode, calm }, [frame]).finally(outlined),
@@ -108,22 +110,24 @@ export const engine = {
    */
   savePrint: async (input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"]): Promise<WrittenPng & { look: Promise<Look | null> }> => {
     const { port1, port2 } = new MessageChannel(), { surface, taken, inches } = input;
+    const job = ++jobs;
     let lost: Error | null = null;
-    const picture = still.call<SavedFile>({ type: "save", input, port: port1 }, [port1], onProgress), look = picture.then((made) => made.look ?? null);
+    const picture = still.call<SavedFile>({ type: "save", input, port: port1, job }, [port1], onProgress), look = picture.then((made) => made.look ?? null);
     const failed = new Promise<never>((_, reject) => picture.catch((error) => {
       lost = error;
-      writer.post({ type: "cancel", id: 0 });
+      writer.post({ type: "unwrite", id: 0, job });
       reject(error);
     }));
     const written = signature.then((ink) => {
       if (lost) throw lost;
-      return writer.call<WrittenPng>({ type: "write", input: { surface, taken, inches, signature: ink }, port: port2 }, [port2]);
+      return writer.call<WrittenPng>({ type: "write", input: { surface, taken, inches, signature: ink }, port: port2, job }, [port2]);
     });
     look.catch(() => undefined);
     try {
       return { ...await Promise.race([written, failed]), look };
     } catch (error) {
       written.catch(() => undefined);
+      still.post({ type: "unwrite", id: 0, job });
       await picture;
       console.warn("Could not write beside the cleaning, writing afterwards", error);
       const { blob, reduced, rough } = await still.call<SavedFile>({ type: "save", input: { ...input, signature: await signature, look: null } }, [], onProgress);

@@ -34,10 +34,10 @@ const INK = 40;
 const THIN = { from: 3.2, to: 12, step: 1.6, reach: 1 };
 /** Paper: at least this light, and at most this colourful. */
 /** What is looked at just inside the photo (mm), how unlike paper it must be, and how much of it. */
-const INSIDE = { from: 0.5, depth: 2.5, along: 40, across: 4, differs: 24, share: 0.3 };
+const INSIDE = { from: 0.5, depth: 2.5, along: 40, across: 4, differs: 24, dim: 0.2, share: 0.3 };
 /** Sides of the photo that must be clear. One less will do when all four edges of the paper were seen. */
 const NEEDED = 4;
-const PAPER = { light: 45, chroma: 30, bands: 3, samples: 12 };
+const PAPER = { light: 45, chroma: 30, bands: 3, samples: 12, uneven: 2.2, mixture: 0.06, lit: 60, brightest: 0.8, above: 0.92 };
 
 export type FilmFit = { quad: Quad; window: Quad; kind: PrintProfile["kind"]; /** Sides whose faint edge was really seen, and whether the one below the thick margin is among them. */ seen: number; bottom: boolean; strength: number; /** Sides of the photo, and of the paper, that lie on a clear line. */ photo: number; paper: number; /** How far the photo's shape is from the film's, as a share. */ shape: number };
 
@@ -106,24 +106,39 @@ function faintEdge({ width, height, data }: RGBAImage, paper: number[], vertical
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 
-/** The colour of the paper between window and edge, or null when too few of the four margins look like one pale sheet. */
-function paperOf({ width, height, data }: RGBAImage, place: (x: number, y: number) => Point, margins: number[][]) {
-  const colours: number[][] = [];
-  for (const [x0, y0, x1, y1] of margins) {
-    const light: number[] = [], chroma: number[] = [], seen: number[][] = [];
+const middle = (colours: number[][]) => [0, 1, 2].map((c) => median(colours.map((colour) => colour[c])));
+/** Two colours that one sheet may have in uneven light: the same mixture, and not too far apart in brightness. */
+function sameSheet(one: number[], other: number[]) {
+  const a = one[0] + one[1] + one[2] + 1, b = other[0] + other[1] + other[2] + 1;
+  return Math.max(a, b) / Math.min(a, b) <= PAPER.uneven && one.every((value, c) => Math.abs(value / a - other[c] / b) <= PAPER.mixture);
+}
+
+/**
+ * The colour of the paper between window and edge, or null when too few of the four margins look like it. In plain light
+ * paper is pale. In a coloured or dim room it is not, but the margins still match, and nothing in the photo is brighter
+ * in any colour.
+ */
+function paperOf({ width, height, data }: RGBAImage, place: (x: number, y: number) => Point, margins: number[][], photo: number[]) {
+  const seenIn = ([x0, y0, x1, y1]: number[]) => {
+    const seen: number[][] = [];
     for (let i = 0; i < PAPER.samples; i++) {
       for (let j = 0; j < PAPER.samples; j++) {
         const { x, y } = place(x0 + (x1 - x0) * (i + 0.5) / PAPER.samples, y0 + (y1 - y0) * (j + 0.5) / PAPER.samples), column = Math.floor(x), row = Math.floor(y);
-        if (column < 0 || row < 0 || column >= width || row >= height) continue;
-        const o = (row * width + column) * 4, [l, a, b] = toLab(data[o], data[o + 1], data[o + 2]);
-        light.push(l);
-        chroma.push(Math.hypot(a, b));
-        seen.push([data[o], data[o + 1], data[o + 2]]);
+        if (column >= 0 && row >= 0 && column < width && row < height) seen.push(Array.from(data.subarray((row * width + column) * 4, (row * width + column) * 4 + 3)));
       }
     }
-    if (light.length && median(light) >= PAPER.light && median(chroma) <= PAPER.chroma) colours.push([0, 1, 2].map((c) => median(seen.map((colour) => colour[c]))));
-  }
-  return colours.length < PAPER.bands ? null : [0, 1, 2].map((c) => median(colours.map((colour) => colour[c])));
+    return seen;
+  };
+  const sheets = margins.map(seenIn).filter((seen) => seen.length), colours = sheets.map(middle);
+  const pale = colours.filter((_, i) => {
+    const labs = sheets[i].map(([r, g, b]) => toLab(r, g, b));
+    return median(labs.map(([l]) => l)) >= PAPER.light && median(labs.map(([, a, b]) => Math.hypot(a, b))) <= PAPER.chroma;
+  });
+  if (pale.length >= PAPER.bands) return middle(pale);
+  const alike = colours.map((one) => colours.filter((other) => sameSheet(one, other))).reduce((best, next) => next.length > best.length ? next : best, []);
+  if (alike.length < PAPER.bands) return null;
+  const paper = middle(alike), inside = seenIn(photo), bright = [0, 1, 2].map((c) => inside.map((colour) => colour[c]).sort((a, b) => a - b)[Math.floor(inside.length * PAPER.brightest)] ?? 0);
+  return Math.max(...paper) >= PAPER.lit && paper.every((value, c) => value >= bright[c] * PAPER.above) ? paper : null;
 }
 
 /**
@@ -142,7 +157,7 @@ function sidesOfPhoto({ width, height, data }: RGBAImage, place: (x: number, y: 
         if (column < 0 || row < 0 || column >= width || row >= height) continue;
         const o = (row * width + column) * 4;
         count++;
-        if (Math.hypot(data[o] - paper[0], data[o + 1] - paper[1], data[o + 2] - paper[2]) > INSIDE.differs) picture++;
+        if (Math.hypot(data[o] - paper[0], data[o + 1] - paper[1], data[o + 2] - paper[2]) > Math.min(INSIDE.differs, INSIDE.dim * Math.max(...paper))) picture++;
       }
     }
     return picture >= INSIDE.share * count;
@@ -157,7 +172,7 @@ function fitFilm(source: RGBAImage, window: Quad, clear: boolean[], shape: numbe
   if (!toImage) return null;
   const place = (x: number, y: number) => applyHomography(toImage, { x, y });
   if (!isConvexQuad([place(-ROOM, -ROOM), place(film.width + ROOM, -ROOM), place(film.width + ROOM, film.height + ROOM), place(-ROOM, film.height + ROOM)])) return null;
-  const paper = paperOf(source, place, [[side, gap, right, TOP_MARGIN_MM - gap], [right + gap, TOP_MARGIN_MM, film.width - gap, bottom], [side, bottom + gap, right, film.height - gap], [gap, TOP_MARGIN_MM, side - gap, bottom]]);
+  const paper = paperOf(source, place, [[side, gap, right, TOP_MARGIN_MM - gap], [right + gap, TOP_MARGIN_MM, film.width - gap, bottom], [side, bottom + gap, right, film.height - gap], [gap, TOP_MARGIN_MM, side - gap, bottom]], [side, TOP_MARGIN_MM, right, bottom]);
   if (!paper) return null;
   const deep = INSIDE.from + INSIDE.depth;
   const photo = sidesOfPhoto(source, place, paper, clear, [

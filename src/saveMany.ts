@@ -1,5 +1,5 @@
 import { engine } from "./engine/client";
-import { isSaved, looksKey, markSaved, printFile, SavedPrint } from "./exporting";
+import { isSaved, looksKey, markSaved, PhotoChanged, printFile, SavedPrint } from "./exporting";
 import { handOver, sharesToPhotos } from "./handOver";
 import { holdSpare, queue } from "./queue";
 import { store } from "./store";
@@ -88,6 +88,7 @@ async function prepare(own: Job, id: string): Promise<Item | Reason | "before" |
     if ((!own.repeated.has(id) || own.handled.has(id)) && await isSaved(photo)) return "before";
     return { id, ...await printFile(photo) };
   } catch (error) {
+    if (error instanceof PhotoChanged) return prepare(own, id);
     console.warn("Could not make the file", error);
     return "failed";
   }

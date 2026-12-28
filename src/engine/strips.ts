@@ -2,6 +2,7 @@ import type { PngInput, WrittenPng } from "../types";
 import { createFoil } from "../effects/render";
 import type { RGBAImage } from "../imaging/raster";
 import { exifOf } from "../photoFile";
+import { CANCELLED, checkpoint } from "./background";
 import { colourChunks, createPngWriter, PngChunk } from "./png";
 
 const ROWS = 256;
@@ -19,32 +20,65 @@ export function context2d(width: number, height: number, colorSpace: PredefinedC
   return context;
 }
 
-/** Sends finished rows of a picture on, while the rest of it is still being made. */
-export function stripSender(port: MessagePort) {
-  let sending: RGBAImage | null = null, sent = 0;
+const dropped = new Set<number>();
+const senders = new Map<number, () => void>();
+
+/** Strips on their way at once. The rest waits in the picture itself, so that it never lies in memory twice. */
+const AHEAD = 6, DRAIN_CHECK_MS = 60;
+
+/** Sends finished rows of a picture on, while the rest of it is still being made. The writer answers each strip it is done with. */
+export function stripSender(port: MessagePort, job: number) {
+  let sending: RGBAImage | null = null, sent = 0, finished = 0, open = 0, dead = dropped.has(job), wake = () => {};
   const post = (message: Message, transfer: Transferable[] = []) => port.postMessage(message, transfer);
+  const push = () => {
+    if (!sending || dead) return;
+    const { width, data } = sending;
+    for (; sent < finished && open < AHEAD; sent = Math.min(finished, sent + ROWS), open++) {
+      const rows = data.slice(sent * width * 4, Math.min(finished, sent + ROWS) * width * 4) as Uint8ClampedArray<ArrayBuffer>;
+      post({ rows }, [rows.buffer]);
+    }
+  };
+  port.onmessage = () => {
+    open--;
+    push();
+    wake();
+  };
+  const quit = () => {
+    dead = true;
+    wake();
+  };
+  senders.set(job, quit);
   return {
     rows: (image: RGBAImage, ready: number, colorSpace: PredefinedColorSpace) => {
-      const { width, height, data } = image;
       if (image !== sending) {
         sending = image;
         sent = 0;
-        post({ size: { width, height }, colorSpace });
+        post({ size: { width: image.width, height: image.height }, colorSpace });
       }
-      for (; sent < ready; sent = Math.min(ready, sent + ROWS)) {
-        const rows = data.slice(sent * width * 4, Math.min(ready, sent + ROWS) * width * 4) as Uint8ClampedArray<ArrayBuffer>;
-        post({ rows }, [rows.buffer]);
+      finished = ready;
+      push();
+    },
+    /** Waits until every row was sent. A cancel or the end of the writer ends the wait. */
+    drained: async () => {
+      while (sent < finished && !dead) {
+        await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, DRAIN_CHECK_MS); });
+        await checkpoint();
       }
     },
+    close: () => { senders.delete(job); },
     done: (how: Omit<WrittenPng, "blob">) => post({ done: how }),
     failed: (error: unknown) => post({ failed: error instanceof Error ? error.message : String(error) })
   };
 }
 
-let stop: ((error: Error) => void) | null = null;
+let active: { job: number; stop: (error: Error) => void } | null = null;
 
-/** Gives up the file being written, for when nobody sends its rows any more. */
-export const stopWriting = (reason: string) => stop?.(new Error(reason));
+/** Gives up one file: in the worker that writes it, even before its turn, and in the one that sends its rows. */
+export function stopWriting(job: number) {
+  dropped.add(job);
+  senders.get(job)?.();
+  if (active?.job === job) active.stop(new Error(CANCELLED));
+}
 
 /** Date, colours and real size of the print, as they go into the file. */
 export async function pngExtras({ taken, inches }: Pick<PngInput, "taken" | "inches">, { width, height }: { width: number; height: number }, colorSpace: PredefinedColorSpace) {
@@ -88,10 +122,14 @@ async function openFile(input: PngInput, size: { width: number; height: number }
 }
 
 /** Composes and packs the PNG from rows that arrive one after the other. */
-export async function writePng(input: PngInput, port: MessagePort): Promise<WrittenPng> {
+export async function writePng(input: PngInput, port: MessagePort, job: number): Promise<WrittenPng> {
+  if (dropped.has(job)) {
+    port.close();
+    throw new Error(CANCELLED);
+  }
   const waiting: Message[] = [], started = performance.now();
   let wake = () => {}, broken: Error | null = null, file: Awaited<ReturnType<typeof openFile>> | null = null;
-  stop = (error) => { broken = error; wake(); };
+  active = { job, stop: (error) => { broken = error; wake(); } };
   port.onmessage = ({ data }: MessageEvent<Message>) => { waiting.push(data); wake(); };
   try {
     for (;;) {
@@ -103,15 +141,17 @@ export async function writePng(input: PngInput, port: MessagePort): Promise<Writ
       if ("size" in message) {
         file?.close();
         file = await openFile(input, message.size, message.colorSpace);
-      } else if ("rows" in message) await file!.write(message.rows);
-      else {
+      } else if ("rows" in message) {
+        await file!.write(message.rows);
+        port.postMessage(null);
+      } else {
         const blob = await file!.finish();
         console.info(`[save] written beside the cleaning, open for ${Math.round(performance.now() - started)} ms`);
         return { blob, ...message.done };
       }
     }
   } finally {
-    stop = null;
+    active = null;
     file?.close();
     port.close();
   }

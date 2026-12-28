@@ -46,7 +46,11 @@ function filmInches({ settings, analyses, size }: Photo) {
   return film ? Math.max(film.width, film.height) / 25.4 : null;
 }
 
-export type SavedPrint = { blob: Blob; name: string; reduced?: boolean; rough?: boolean };
+/** `unrefined`: the file is done, but the cleaner picture for the screen was given up. */
+export type SavedPrint = { blob: Blob; name: string; reduced?: boolean; rough?: boolean; unrefined?: boolean };
+
+/** The photo is not the one any more that the file was started for. */
+export class PhotoChanged extends Error {}
 
 /** The stored crop still shows the first quick version, which the cleaner one replaces as soon as it was made. */
 const roughLook = (photo: Photo) => !!photo.size && !!photo.geometry && photo.crisp !== photo.renderedKey && !!JSON.parse(photo.renderedKey).enhance;
@@ -74,9 +78,13 @@ async function build(photo: Photo, kind: ExportKind, { preview = false, backgrou
   const { look, blob, ...saved } = await (beside ? engine.savePrint(input, signature, share) : engine.save(input, share));
   if (!blob) throw new Error("No file was made.");
   /** Somebody who waits for the file gets it first. */
-  const refined = due && !saved.rough && !saved.reduced && Promise.resolve(look).then((cleaner) => editing() ? undefined : refine(photo, cleaner)).catch((error) => console.warn("Could not store the cleaner picture", error));
-  if (background) await refined;
-  return { ...saved, blob, name: `${name}.${kind === "png" ? "png" : "jpg"}` };
+  const refined = due && !saved.rough && !saved.reduced && Promise.resolve(look).then((cleaner) => editing() ? undefined : refine(photo, cleaner)).then(() => false, (error) => {
+    if (error instanceof Error && error.message === CANCELLED) return true;
+    console.warn("Could not store the cleaner picture", error);
+    return false;
+  });
+  const unrefined = background && !!await refined;
+  return { ...saved, blob, unrefined, name: `${name}.${kind === "png" ? "png" : "jpg"}` };
 }
 
 const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes, 0, 12), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -145,8 +153,8 @@ async function takeOver({ id }: Photo, key: Promise<string>, { onShare }: BuildO
 /** The photo once its signature was looked for. An edit in between makes it another picture, so the work is given up. */
 async function settle(photo: Photo) {
   await ensureInk(photo.id);
-  const now = store.get(photo.id);
-  if (!now || now.renderedKey !== photo.renderedKey || censorOf(now) !== censorOf(photo)) throw new Error(CANCELLED);
+  const now = store.saved(photo.id);
+  if (!now || now.renderedKey !== photo.renderedKey || now.size?.width !== photo.size?.width || String(now.geometry) !== String(photo.geometry) || censorOf(now) !== censorOf(photo)) throw new PhotoChanged("The photo changed. Save it again.");
   return now;
 }
 
@@ -190,11 +198,13 @@ async function prepareOne() {
       key.catch(() => undefined);
       const file = build(photo, "png", { background: true, lookOnly: !wanted, shiny, onShare, settled });
       preparing = wanted ? { id: photo.id, key, file, share: 0 } : null;
-      const { blob, reduced, rough } = await file;
+      const { blob, reduced, rough, unrefined } = await file;
       const now = store.get(photo.id);
-      if (reduced || rough || now && now.renderedKey === photo.renderedKey && roughLook(now) && !editing()) unmade.add(version);
+      if (reduced || rough) unmade.add(`${photo.id}|${await key}`);
+      if (reduced || rough || !unrefined && now && now.renderedKey === photo.renderedKey && roughLook(now) && !editing()) unmade.add(version);
       if (!reduced && !rough && wanted && now) await files.put({ id: photo.id, key: await key, blob });
     } catch (error) {
+      if (error instanceof PhotoChanged) return true;
       if (error instanceof Error && error.message === CANCELLED) return false;
       unmade.add(version);
       console.warn("Could not prepare a file", error);
@@ -257,6 +267,17 @@ export function endPreview() {
   void engine.releaseSave();
 }
 
+const PENDING_MS = 200;
+
+/** The file of the photo as it is by now, once it has finished processing. */
+async function printNow(id: string, options: BuildOptions) {
+  const pending = () => { const photo = store.saved(id); return photo && photoState(photo) === "pending"; };
+  while (pending()) await new Promise((resolve) => setTimeout(resolve, PENDING_MS));
+  const photo = store.saved(id);
+  if (!photo) throw new Error("This photo is no longer available.");
+  return printFile(photo, options);
+}
+
 /** From now on somebody waits for this file, so closing the sheet no longer stops it. A stop meant for idle work can still hit it, and then it is made once more. */
 function claim(photo: Photo, watch?: (share: number) => void) {
   const own = losslessOf(photo);
@@ -264,6 +285,7 @@ function claim(photo: Photo, watch?: (share: number) => void) {
   own.watch = watch;
   watch?.(own.share);
   return own.file.catch((error) => {
+    if (error instanceof PhotoChanged) return printNow(photo.id, { onShare: watch });
     if (error instanceof Error && error.message === CANCELLED) return printFile(photo, { onShare: watch });
     throw error;
   });

@@ -5,7 +5,7 @@ import { ModelError, modelError } from "./errors";
 import { hasF16Gpu } from "./gpu";
 import { report, timed } from "./progress";
 
-export type ChekiModelName = "pose" | "bromide" | "ink" | "type" | "upscale" | "clean";
+export type ChekiModelName = "turn" | "pose" | "bromide" | "ink" | "type" | "upscale" | "clean";
 export type LiveBackend = "webgpu" | "wasm";
 type Runtime = typeof import("onnxruntime-web");
 
@@ -25,6 +25,7 @@ export const MODEL_FILES: Record<ChekiModelName, string> = {
   bromide: "models/bromide-pose.onnx",
   ink: "models/cheki-ink-seg.onnx",
   type: "models/item-type.onnx",
+  turn: "models/which-way-up.onnx",
   upscale: "models/upscale-lsdir-c3.onnx",
   clean: "models/clean-print.onnx"
 };
@@ -71,7 +72,7 @@ async function createGpuRuntime() {
   return importRuntime("ort.webgpu.min.mjs");
 }
 
-async function fetchModel(url: string) {
+async function fetchModel(url: string, quiet: boolean) {
   const response = await fetch(url);
   if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
   const total = Number(response.headers.get("Content-Length")) || null;
@@ -82,14 +83,14 @@ async function fetchModel(url: string) {
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
     chunks.push(chunk.value);
     loaded += chunk.value.length;
-    report("load", 0, { file, loaded, total });
+    if (!quiet) report("load", 0, { file, loaded, total });
   }
   return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 
-async function createSession(ort: Runtime, model: ChekiModelName, provider: LiveBackend) {
+async function createSession(ort: Runtime, model: ChekiModelName, provider: LiveBackend, quiet = false) {
   const original = provider === "webgpu" && GPU_ORIGINAL.includes(model), prepared = PREPARED.includes(model) && !original, file = original ? MODEL_FILES[model].replace("models/", "models/gpu/") : MODEL_FILES[model];
-  const bytes = await fetchModel(file).catch((error) => { throw modelError("unavailable", file, error); });
+  const bytes = await fetchModel(file, quiet).catch((error) => { throw modelError("unavailable", file, error); });
   const started = performance.now();
   const session = await ort.InferenceSession.create(bytes, { executionProviders: [provider], ...(prepared && { graphOptimizationLevel: "disabled" as const }) }).catch((error) => { throw modelError("load", file, error); });
   console.info(`[model] ${model} loaded on ${provider} in ${Math.round(performance.now() - started)} ms, threads ${ort.env.wasm.numThreads}, crossOriginIsolated ${self.crossOriginIsolated}`);
@@ -102,11 +103,13 @@ function dropGpu(model: ChekiModelName, error: unknown) {
   return null;
 }
 
-function loadGpuSession(model: ChekiModelName) {
-  return gpuSessions[model] ??= timed("load", async () => {
+/** `quiet` when it happens beside other work, whose progress is the one to show. */
+function loadGpuSession(model: ChekiModelName, quiet = false) {
+  const load = async () => {
     const ort = await (gpuRuntime ??= createGpuRuntime());
-    return ort && { ort, session: await createSession(ort, model, "webgpu") };
-  }).catch((error) => {
+    return ort && { ort, session: await createSession(ort, model, "webgpu", quiet) };
+  };
+  return gpuSessions[model] ??= (quiet ? load() : timed("load", load)).catch((error) => {
     if (!(error instanceof ModelError) || error.fault.reason !== "unavailable") return dropGpu(model, error);
     delete gpuSessions[model];
     throw error;
@@ -144,7 +147,7 @@ export async function loadLiveSession(model: ChekiModelName) {
 
 /** Loads a model to where it will run, so that the first save doesn't wait for it. */
 export async function prepareSession(model: ChekiModelName) {
-  if (GPU_MODELS.includes(model) && await loadGpuSession(model)) return;
+  if (GPU_MODELS.includes(model) && await loadGpuSession(model, true)) return;
   await loadSession(model);
 }
 
