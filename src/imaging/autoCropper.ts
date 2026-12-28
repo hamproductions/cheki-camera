@@ -22,6 +22,7 @@ import { FrameCall, judgeFrame } from "./frameDecision";
 import { pictureGain } from "./pictureGain";
 import { cropGain, frameGainGrid, GainGrid } from "./printEnhance";
 import { cardTurns, photoTurns } from "./faceOrientation";
+import { faceTurns } from "./faceViews";
 import { warpCard } from "./chekiVision";
 import { sleeveQuad, trimEdges } from "./edgeTrim";
 import { classifyItemType, DetectedItemType } from "./itemType";
@@ -97,9 +98,16 @@ const noTurn = (error: unknown) => {
 /** Nobody holds a camera sideways for a square picture, so a face that lies on its side there is somebody lying down. */
 const isSquare = ({ width, height }: RGBAImage) => matchProfile(Math.max(width, height) / Math.min(width, height)).profile.kind === "square" && height > width;
 
-const uprightPrint = async (print: RGBAImage, photoOnly: boolean, careful: boolean, kind?: PrintKind, known: KnownWindow = null): Promise<PreparedPrint> => {
+type TurnRules = Pick<CropOptions, "carefulTurns" | "fourViews">;
+
+async function turnsOf({ print, inner }: PreparedPrint, { carefulTurns = false, fourViews }: TurnRules = {}) {
+  if (carefulTurns && isSquare(print)) return 0;
+  return fourViews ? faceTurns(print, inner?.rect ?? { x: 0, y: 0, w: print.width, h: print.height }) : cardTurns(print, inner?.rect, readFaces, carefulTurns);
+}
+
+const uprightPrint = async (print: RGBAImage, photoOnly: boolean, rules: TurnRules | undefined, kind?: PrintKind, known: KnownWindow = null): Promise<PreparedPrint> => {
   const prepared = await chekiPrint(print, photoOnly, kind, known);
-  const turns = careful && isSquare(prepared.print) ? 0 : await cardTurns(prepared.print, prepared.inner?.rect, readFaces, careful).catch(noTurn);
+  const turns = await turnsOf(prepared, rules).catch(noTurn);
   return turns ? chekiPrint(rotateQuarterTurns(print, turns), photoOnly, kind, known) : prepared;
 };
 
@@ -123,12 +131,12 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
   const boundsTurn = imageBoundsTurn(quad, source);
   if (boundsTurn !== null) {
     const whole = rotateQuarterTurns(source, opts?.oriented ? (4 - boundsTurn) % 4 : 0);
-    return opts?.oriented && opts.upright !== false ? uprightPrint(whole, !!opts.photoOnly, !!opts.carefulTurns, kind) : chekiPrint(whole, !!opts?.photoOnly, kind);
+    return opts?.oriented && opts.upright !== false ? uprightPrint(whole, !!opts.photoOnly, opts, kind) : chekiPrint(whole, !!opts?.photoOnly, kind);
   }
   const r = rectifyOpenCvQuad(source, quad, kind, opts?.oriented);
   if (!r.print) return null;
   const print = opts?.oriented ? r.print : await uprightByFaces(r.print), known = opts?.inner ? { quad: opts.inner, photo: source } : null;
-  return opts?.upright === false ? chekiPrint(print, !!opts.photoOnly, undefined, known) : uprightPrint(print, !!opts?.photoOnly, !!opts?.carefulTurns, undefined, known);
+  return opts?.upright === false ? chekiPrint(print, !!opts.photoOnly, undefined, known) : uprightPrint(print, !!opts?.photoOnly, opts, undefined, known);
 }
 
 /** The window that belongs to the chosen quad; a quad from elsewhere has none. */

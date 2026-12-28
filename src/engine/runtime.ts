@@ -5,7 +5,7 @@ import { ModelError, modelError } from "./errors";
 import { hasF16Gpu } from "./gpu";
 import { report, timed } from "./progress";
 
-export type ChekiModelName = "turn" | "pose" | "bromide" | "ink" | "type" | "upscale" | "clean";
+export type ChekiModelName = "face" | "pose" | "bromide" | "ink" | "type" | "upscale" | "clean";
 export type LiveBackend = "webgpu" | "wasm";
 type Runtime = typeof import("onnxruntime-web");
 
@@ -25,7 +25,7 @@ export const MODEL_FILES: Record<ChekiModelName, string> = {
   bromide: "models/bromide-pose.onnx",
   ink: "models/cheki-ink-seg.onnx",
   type: "models/item-type.onnx",
-  turn: "models/which-way-up.onnx",
+  face: "models/face-yunet.onnx",
   upscale: "models/upscale-lsdir-c3.onnx",
   clean: "models/clean-print.onnx"
 };

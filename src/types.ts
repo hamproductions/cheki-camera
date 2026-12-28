@@ -38,6 +38,8 @@ export type Analysis = {
   imageSize: Size;
   /** Missing in photos analysed before 0.7, when faces turned a print by other rules. They keep those, so that a stored print never turns by itself. */
   carefulTurns?: boolean;
+  /** Missing in photos analysed before 0.8, for the same reason. */
+  fourViews?: boolean;
 };
 
 export type Photo = {
