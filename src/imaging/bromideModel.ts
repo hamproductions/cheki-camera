@@ -3,6 +3,7 @@ import { fromHalf, fullImageQuad, Letterbox, letterbox, MIN_CONFIDENCE, ModelOut
 import { runChekiModel } from "./chekiRuntime";
 import { resizeCard } from "./chekiVision";
 import { dist, isConvexQuad, polygonArea, Quad } from "./geometry";
+import { ontoPaper } from "./paperSides";
 import { quadContains, quadOverlap } from "./quadOverlap";
 import { RGBAImage } from "./raster";
 
@@ -101,7 +102,7 @@ export async function detectPrints(source: RGBAImage): Promise<FoundPrints> {
   const inSource = (quad: Quad) => atModelSize ? quad : quad.map(({ x, y }) => ({ x: x * source.width / content.width, y: y * source.height / content.height })) as Quad;
   const refined = refineBromides(content, bromides.map(({ quad }) => quad));
   return {
-    bromides: bromides.map(({ confidence }, i) => ({ quad: inSource(refined[i]), confidence })),
+    bromides: bromides.map(({ confidence }, i) => ({ quad: ontoPaper(source, inSource(refined[i])), confidence })),
     films: films.map(({ quad, confidence }) => ({ quad: inSource(quad), confidence }))
   };
 }

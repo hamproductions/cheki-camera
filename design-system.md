@@ -40,13 +40,15 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 |---|---|---|
 | Top app bar | `.appbar`, `.appbar-start`, `.appbar-title`, `.appbar-end` | Back chevron or Cancel left, centred title, at most two actions right (Gallery: Select and the Settings gear). |
 | Camera state | `#camera-off.empty` | The camera starts when the page is shown. When it is off or blocked, say why and offer "Turn on camera". The shutter only takes photos and is disabled until the preview is live. |
-| Camera overlay | `.camera-bar`, `.camera-hud`, `.camera-controls` | The viewfinder fills the viewport behind the safe areas and keeps the whole frame (`object-fit: contain`). Top: flash, live detection, switch camera, Settings gear. Bottom: modes, then last shot, shutter, Import. In landscape both become side rails. Every control has its own scrim backing. |
+| Camera overlay | `.camera-bar`, `.camera-hud`, `.camera-controls` | The viewfinder fills the viewport behind the safe areas and keeps the whole frame (`object-fit: contain`). Top: flash and switch camera, each only when the camera has it, and the Settings gear. Bottom: the print type, then last shot, shutter, Import. The outline while aiming and turning the camera off are switches in Settings. In landscape both become side rails. Every control has its own scrim backing. |
 | Bottom tab bar | `.tabbar`, `.tab` | Camera and Gallery, icon plus label. Shown on Gallery only; Camera is full screen and reaches Gallery through the last-shot thumbnail. Current tab: filled pill behind the icon only, label in text colour, `aria-current="page"`. |
 | Filled button | `.btn.btn-primary` | One per screen, the commit action. Add `.btn-danger` for the destructive confirm. |
 | Tonal button | `.btn.btn-tonal` | Secondary actions. |
 | Text button | `.btn.btn-text` | Cancel, Close, Select, Undo. Never underlined. |
 | Icon button | `.btn.btn-icon` | 44px, needs `aria-label`. `.btn-toggle` adds an `aria-pressed` fill and an on/off icon pair. |
-| Toolbar | `.toolbar`, `.tool` | Editor tools only: icon over a one-line label, equal columns. Labels must fit at 320px in English and Japanese. Hide a tool that cannot apply; disable one that has nothing to do right now (55% opacity). |
+| Choice button | `.btn.choice` | A choice that is rarely changed: one pill that names it ("Print type: Auto") and opens a sheet with the options. Camera and Crop. |
+| What a page shows | | Only what is needed there at that moment. The rest is one named tap away: More on the photo page holds Enhance, Signature, Revert changes and Delete. The arrows beside the filmstrip are for mouse and low windows, touch swipes. One photo has no filmstrip. Auto fit appears once the corners were moved, Next print only where prints can't be tapped. |
+| Toolbar | `.toolbar`, `.tool` | Editor tools only: icon over a one-line label, equal columns. Labels must fit at 320px in English and Japanese. Hide a tool that cannot apply or has nothing to do right now; it keeps its place. |
 | Segmented control | `.segmented` | 4px inset track, no gap, equal segments with 8px side padding, 1px divider between unselected neighbours, selected pill radius = track radius minus inset. `aria-pressed` marks the choice. `fitSegments()` measures labels: `.segmented-tight` drops to 13px, then `.segmented-loose` sizes segments to their text. |
 | Secondary segmented | `.segmented.segmented-secondary` | A dependent choice (Size under Print type, Effect under Tool): darker track, ringed selection. |
 | Field | `.field`, `.field-label` | 64px muted label plus a control. Use whenever two segmented controls share a panel. Under 360px the label sits above (hidden visually in Censor to save height). |
@@ -59,7 +61,7 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 | Skipped step | `#skipped` | An optional model was unavailable: the photo is saved and a notice names the skipped step, with Retry and Dismiss. The viewer keeps a strip below the print for it and for Undo, so neither covers the print. |
 | Private window | `#private-banner` | Shown over the gallery while a browser keeps photos only until it is closed: one sentence and "Save all". The same sentence appears once as a toast after the first photo. |
 | Crop check | `#crop-check`, `.photo-notice` | The crop reached outside the photo and its edges were filled. Viewer: a notice in the strip below the print with "Check crop". Gallery tile: the same action in a 44px strip under the print, inside the tile. Crop → Done clears it for that crop. A skipped-step notice shows first. |
-| History while a notice shows | `#history-menu`, `#history-sheet` | The notice takes the strip, so Undo and Revert move to an Undo button beside Back that opens a two-row sheet. Without a notice they stay in the strip. |
+| History while a notice shows | `#history-menu`, `#history-sheet` | The notice takes the strip, so Undo moves to an Undo button beside Back that opens a sheet with Undo and Revert. Without a notice Undo stays in the strip and Revert is in More. |
 | Censor review | `#hero-review`, `.photo[data-review]` | The crop changed under a censor: placeholder with "Review censor" in the viewer, icon and badge on thumbnails. The uncensored picture is never shown there. |
 | Compare | `attachCompare()` | Before/after of the same crop. Icon toggle in the viewer, Enhance, Signature and Censor bars: hold shows Before, tap toggles, hold `\\` on a keyboard, long-press the image where nothing is being edited. A "Before" / "After" tag names the state. Before is mounted in the same frame as After, so size, tilt, zoom and pan match. Before means the un-enhanced crop in the viewer and Enhance, and the same crop without that edit in Signature and Censor. The uncropped photo is only in Crop and the Original download. |
 | Pickable prints | `.print` via `createPrintOutlines()` | When several prints are detected, each is a tappable outline in Crop and on the live camera. Picked: accent outline, tint, check badge. Actions: "Use selected (N)" and "Extract all (N)". In Bromide mode, and in Auto when the item type is Bromide, the live outlines come from the Bromide model. |
@@ -70,7 +72,7 @@ Selection is a `--color-text` fill or ring, never a surface step alone. The one 
 | Save many | `#many-sheet`, `#saving-banner`, `.photo-saved` | One tap on Save photos starts at once; the sheet shows "12 of 20 saved" with a bar and what was left out. iPhone and iPad get the share sheet in groups of up to 30, everything else a row of downloads. Closed or cut off, it leaves a banner in the gallery with Continue. Saved, unchanged prints carry a small check at the top left and are passed over next time. |
 | Empty state | `.empty` | Icon, why it is empty, the one action that fills it. |
 | Text page | `.license-text` | Licenses, reached from Settings → About. |
-| Bottom sheet | `dialog.sheet` | Save, Other formats, delete confirmation. Closes with Close, backdrop, Escape or browser Back. The delete confirmation opens with Cancel focused. |
+| Bottom sheet | `dialog.sheet` | Save, Other formats, Print type, More, delete confirmation. Closes with Close, backdrop, Escape or browser Back. The delete confirmation opens with Cancel focused. |
 | Zoom surface | `.zoom` via `attachZoom()` | Every inspectable image. No zoom buttons. |
 | Zoom readout | `.pill.pill-zoom` | Camera only. Shows the factor and which zoom is active: "camera zoom" or "digital zoom". |
 | Photo | `.photo` in `.photo-grid` or `.filmstrip` | Whole print, `object-fit: contain`. |
@@ -107,9 +109,9 @@ Paths are inlined as `<symbol>` elements in `public/index.html`, drawn at 24px i
 | next | chevron_right | censor | blur_on |
 | check | check | trash | delete |
 | flash-on / flash-off | flash_on / flash_off | save | download |
-| detect-on / detect-off | center_focus_strong / center_focus_weak | undo | undo |
+| more | more_horiz | undo | undo |
 | switch | cameraswitch | rotate | rotate_90_degrees_cw |
-| stop | videocam_off | corners | crop_free |
+| down | keyboard_arrow_down | corners | crop_free |
 | camera | photo_camera | other | filter_none |
 | prints | photo_library | photo | image |
 | settings | settings | find | search |

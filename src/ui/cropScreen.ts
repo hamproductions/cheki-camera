@@ -65,7 +65,10 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
   });
   $("extract-all").addEventListener("click", () => extract());
   $("rotate").addEventListener("click", () => change(({ turns }) => ({ turns: (turns + 1) % 4 })));
-  $("auto-corners").addEventListener("click", () => change({ quad: null }));
+  $("auto-corners").addEventListener("click", () => {
+    change({ quad: null });
+    $("rotate").focus({ preventScroll: true });
+  });
   $("photoOnly").addEventListener("click", () => change(({ photoOnly }) => ({ photoOnly: !photoOnly })));
   $("other-print").addEventListener("click", () => {
     const photo = current();

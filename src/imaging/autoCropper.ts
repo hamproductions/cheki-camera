@@ -16,6 +16,7 @@ import { fillsImage, fullImageQuad, imageBoundsTurn } from "./chekiModel";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { FilmFit, filmFromWindows, SHAPE, windowsInside } from "./filmFit";
 import { filmShape } from "./filmShape";
+import { ontoPaper } from "./paperSides";
 import { photosOnPaper } from "./paperWindow";
 import { knownInnerPhoto, modelInnerPhoto } from "./innerModel";
 import { FrameCall, judgeFrame } from "./frameDecision";
@@ -215,6 +216,14 @@ async function secondOpinion(result: PrintAnalysis, frame: ChekiFrame | null, so
   return imageBoundsTurn(other, source) !== null && clear < FILM.seen || sidesOnEdge(source, other) >= clear ? "bromide" : null;
 }
 
+/** The chosen print with every side at the end of its paper. */
+function onItsPaper(result: PrintAnalysis, source: RGBAImage): PrintAnalysis {
+  const { quad } = result, placed = quad && !fillsImage(quad, source) ? ontoPaper(source, quad) : quad;
+  if (!quad || !placed || placed === quad) return result;
+  const swapped = (quads?: Quad[]) => quads?.map((other) => other === quad ? placed : other);
+  return { ...result, quad: placed, candidates: swapped(result.candidates), selectionCandidates: swapped(result.selectionCandidates) };
+}
+
 const middleOf = (quad: Quad) => ({ x: quad.reduce((sum, p) => sum + p.x, 0) / 4, y: quad.reduce((sum, p) => sum + p.y, 0) / 4 });
 const covers = (quad: Quad, point: { x: number; y: number }) => quadContains(quad, [point, point, point, point]);
 
@@ -310,20 +319,20 @@ export const AutoCropper = {
       const detected = await AutoCropper.detectPrint(source, opts, detection);
       if (!detected || opts?.mode === "free") return detected;
       const chekiMode = (opts?.mode ?? "cheki") === "cheki";
-      let result = opts?.mode === "bromide" && detected.status === "ok" ? detected : (detected.oriented ? settleDetected : snapDetected)(source, detected);
+      let result = opts?.mode === "bromide" && detected.status === "ok" ? detected : onItsPaper((detected.oriented ? settleDetected : snapDetected)(source, detected), source);
       const film = chekiMode ? await fromItsPhoto(result, source, detection, opts?.chekiType).catch((error) => {
         rethrowModelError(error);
         console.warn("Could not look for the frame around the photo", error);
         return null;
       }) : null;
-      if (film) result = film;
-      let frame = film ? { kind: film.kind as ChekiFrame["kind"], quad: film.quad!, wholeImage: false } : chekiMode ? findChekiFrame(source, result.quad) : null;
+      if (film) result = onItsPaper(film, source);
+      let frame = film ? { kind: film.kind as ChekiFrame["kind"], quad: result.quad!, wholeImage: false } : chekiMode ? findChekiFrame(source, result.quad) : null;
       if (chekiMode && !film) {
         const other = await secondOpinion(result, frame, source, detection);
         if (other === "bromide") return { ...result, oriented: false, itemType: { type: "bromide", confidence: DOUBT.confidence } };
         if (other) {
-          result = other;
-          frame = findChekiFrame(source, other.quad);
+          result = onItsPaper(other, source);
+          frame = findChekiFrame(source, result.quad);
         }
       }
       if (frame) {
