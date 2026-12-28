@@ -46,6 +46,15 @@ let runtime: Promise<Runtime> | undefined;
 let gpuRuntime: Promise<Runtime | null> | undefined;
 let live = false;
 export let liveBackend: LiveBackend = "wasm";
+/** One graphics runtime does one thing at a time. */
+let gpuTurn: Promise<unknown> = Promise.resolve();
+
+function onGpu<T>(task: () => Promise<T>) {
+  const result = gpuTurn.then(task);
+  gpuTurn = result.catch(() => undefined);
+  return result;
+}
+
 const sessions: Partial<Record<ChekiModelName, Promise<InferenceSession>>> = {};
 const gpuSessions: Partial<Record<ChekiModelName, Promise<{ ort: Runtime; session: InferenceSession } | null>>> = {};
 
@@ -92,7 +101,8 @@ async function createSession(ort: Runtime, model: ChekiModelName, provider: Live
   const original = provider === "webgpu" && GPU_ORIGINAL.includes(model), prepared = PREPARED.includes(model) && !original, file = original ? MODEL_FILES[model].replace("models/", "models/gpu/") : MODEL_FILES[model];
   const bytes = await fetchModel(file, quiet).catch((error) => { throw modelError("unavailable", file, error); });
   const started = performance.now();
-  const session = await ort.InferenceSession.create(bytes, { executionProviders: [provider], ...(prepared && { graphOptimizationLevel: "disabled" as const }) }).catch((error) => { throw modelError("load", file, error); });
+  const create = () => ort.InferenceSession.create(bytes, { executionProviders: [provider], ...(prepared && { graphOptimizationLevel: "disabled" as const }) });
+  const session = await (provider === "webgpu" ? onGpu(create) : create()).catch((error) => { throw modelError("load", file, error); });
   console.info(`[model] ${model} loaded on ${provider} in ${Math.round(performance.now() - started)} ms, threads ${ort.env.wasm.numThreads}, crossOriginIsolated ${self.crossOriginIsolated}`);
   return session;
 }
@@ -155,7 +165,7 @@ export async function runChekiModel(model: ChekiModelName, input: ModelInput, di
   if (PICTURE_MODELS.includes(model)) await checkpoint();
   if (GPU_MODELS.includes(model) || (live && model === "pose")) {
     const gpu = await loadGpuSession(model);
-    const output = gpu && await run(gpu.ort, gpu.session, input, dims).catch((error) => dropGpu(model, error));
+    const output = gpu && await onGpu(() => run(gpu.ort, gpu.session, input, dims)).catch((error) => dropGpu(model, error));
     if (output) {
       if (live) liveBackend = "webgpu";
       return output;

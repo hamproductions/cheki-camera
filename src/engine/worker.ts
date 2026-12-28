@@ -13,7 +13,7 @@ import { endTrace, SAVE_SPAN, startTrace } from "./progress";
 import { quickCrop } from "./quick";
 import { LIVE_WORKER, loadLiveSession, loadSession, prepareSession } from "./runtime";
 import { releaseSave, saveFile, sendPicture } from "./saveFile";
-import { stopWriting, writePng } from "./strips";
+import { bringInk, stopWriting, writePng } from "./strips";
 import { findSignature } from "./signature";
 
 const send = (response: EngineResponse) => self.postMessage(response);
@@ -56,7 +56,7 @@ async function warm(id: number, mode?: Format | "ink") {
   return null;
 }
 
-function handle(request: Exclude<EngineRequest, { type: "cancel" | "unwrite" | "write" }>, ticket: number) {
+function handle(request: Exclude<EngineRequest, { type: "cancel" | "unwrite" | "write" | "ink" }>, ticket: number) {
   if (request.type === "process") {
     const process = () => processPhoto(request.input, (progress) => send({ id: request.id, progress }));
     if (!request.input.background) prepareCleaning();
@@ -78,7 +78,7 @@ function handle(request: Exclude<EngineRequest, { type: "cancel" | "unwrite" | "
 
 let writing: Promise<unknown> = Promise.resolve();
 
-/** Files are written one after the other, but beside everything else, since a file mostly waits for its rows. */
+/** Files are written one after the other, in the order their pictures are made, but beside everything else, since a file mostly waits for its rows. */
 function write({ input, port, job }: Extract<EngineRequest, { type: "write" }>) {
   const written = writing.then(() => writePng(input, port, job));
   writing = written.catch(() => undefined);
@@ -88,6 +88,7 @@ function write({ input, port, job }: Extract<EngineRequest, { type: "write" }>) 
 self.addEventListener("message", async ({ data }: MessageEvent<EngineRequest>) => {
   if (data.type === "cancel") return cancelBackground();
   if (data.type === "unwrite") return stopWriting(data.job);
+  if (data.type === "ink") return bringInk(data.job, data.signature);
   const ticket = backgroundTicket();
   try {
     send({ id: data.id, result: await (data.type === "write" ? write(data) : enqueue<unknown>(() => handle(data, ticket))) });

@@ -154,7 +154,7 @@ async function takeOver({ id }: Photo, key: Promise<string>, { onShare }: BuildO
 async function settle(photo: Photo) {
   await ensureInk(photo.id);
   const now = store.saved(photo.id);
-  if (!now || now.renderedKey !== photo.renderedKey || now.size?.width !== photo.size?.width || String(now.geometry) !== String(photo.geometry) || censorOf(now) !== censorOf(photo)) throw new PhotoChanged("The photo changed. Save it again.");
+  if (!now || photoState(now) !== "ready" || JSON.stringify(now.settings) !== JSON.stringify(photo.settings) || now.renderedKey !== photo.renderedKey || now.size?.width !== photo.size?.width || String(now.geometry) !== String(photo.geometry) || censorOf(now) !== censorOf(photo)) throw new PhotoChanged("The photo changed. Save it again.");
   return now;
 }
 
@@ -231,12 +231,15 @@ type Prepared = { id: string; parts: unknown[]; file: ReturnType<typeof printFil
 let prepared: Prepared | null = null;
 let sheet = 0;
 
+const partsOf = (photo: Photo) => [photo.renderedKey, photo.size?.width, photo.negative, censorOf(photo), shine.get(), inkDue(photo) ? DUE : signatureOf(photo)];
+
+/** Whether the file being made for the sheet is still the right one. If it was started while the signature was being looked for, it has it by now. */
+const stillFits = (photo: Photo) => prepared?.id === photo.id && partsOf(photo).every((part, i) => part === prepared!.parts[i] || prepared!.parts[i] === DUE);
+
 /** The lossless file is started as soon as the save sheet opens, so that it is usually ready when Save is tapped. */
 function losslessOf(photo: Photo) {
-  const parts = [photo.renderedKey, photo.size?.width, photo.negative, censorOf(photo), shine.get(), inkDue(photo) ? DUE : signatureOf(photo)];
-  /** A file that was started while the signature was being looked for has it by now. */
-  const same = (part: unknown, i: number) => part === prepared!.parts[i] || prepared!.parts[i] === DUE;
-  if (!prepared || prepared.id !== photo.id || !parts.every(same)) {
+  const parts = partsOf(photo);
+  if (!prepared || !stillFits(photo)) {
     const own = { id: photo.id, parts, share: 0 } as Prepared;
     const onShare = (share: number) => { own.share = share; own.watch?.(share); };
     own.file = printFile(photo, { cancellable: true, dropped: () => !!own.dropped, onShare });
@@ -249,7 +252,7 @@ function losslessOf(photo: Photo) {
 export async function exportPreview(photo: Photo) {
   const own = sheet;
   if (preparing?.id === photo.id) keepSpare(true);
-  else engine.cancelBackground();
+  else if (!stillFits(photo)) engine.cancelBackground();
   const { blob } = await build(photo, "jpeg", { preview: true });
   const latest = store.get(photo.id);
   if (latest && own === sheet) losslessOf(latest);

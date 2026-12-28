@@ -71,11 +71,20 @@ export function stripSender(port: MessagePort, job: number) {
   };
 }
 
-let active: { job: number; stop: (error: Error) => void } | null = null;
+let active: { job: number; stop: (error: Error) => void; wake: () => void } | null = null;
+/** The signature of each file, which may be found only after its turn has come. */
+const inks = new Map<number, Blob | null>();
+
+export function bringInk(job: number, signature: Blob | null) {
+  if (dropped.has(job)) return;
+  inks.set(job, signature);
+  if (active?.job === job) active.wake();
+}
 
 /** Gives up one file: in the worker that writes it, even before its turn, and in the one that sends its rows. */
 export function stopWriting(job: number) {
   dropped.add(job);
+  inks.delete(job);
   senders.get(job)?.();
   if (active?.job === job) active.stop(new Error(CANCELLED));
 }
@@ -129,18 +138,19 @@ export async function writePng(input: PngInput, port: MessagePort, job: number):
   }
   const waiting: Message[] = [], started = performance.now();
   let wake = () => {}, broken: Error | null = null, file: Awaited<ReturnType<typeof openFile>> | null = null;
-  active = { job, stop: (error) => { broken = error; wake(); } };
+  active = { job, stop: (error) => { broken = error; wake(); }, wake: () => wake() };
   port.onmessage = ({ data }: MessageEvent<Message>) => { waiting.push(data); wake(); };
   try {
     for (;;) {
-      if (!waiting.length && !broken) await new Promise<void>((resolve) => { wake = resolve; });
+      if ((!waiting.length || !inks.has(job)) && !broken) await new Promise<void>((resolve) => { wake = resolve; });
       if (broken) throw broken;
+      if (!inks.has(job)) continue;
       const message = waiting.shift();
       if (!message) continue;
       if ("failed" in message) throw new Error(message.failed);
       if ("size" in message) {
         file?.close();
-        file = await openFile(input, message.size, message.colorSpace);
+        file = await openFile({ ...input, signature: inks.get(job) ?? null }, message.size, message.colorSpace);
       } else if ("rows" in message) {
         await file!.write(message.rows);
         port.postMessage(null);
@@ -152,6 +162,7 @@ export async function writePng(input: PngInput, port: MessagePort, job: number):
     }
   } finally {
     active = null;
+    inks.delete(job);
     file?.close();
     port.close();
   }

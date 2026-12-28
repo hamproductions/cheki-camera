@@ -61,7 +61,10 @@ function createLane(options?: WorkerOptions, onLost?: () => void, restMs?: numbe
     return result;
   };
 
-  return { call, post: (message: EngineRequest) => worker?.postMessage(message) };
+  /** Without an answer, and in line with the calls. */
+  const post = (message: EngineRequest) => void pageReady.then(() => worker?.postMessage(message));
+
+  return { call, post };
 }
 
 const still = createLane();
@@ -105,23 +108,20 @@ export const engine = {
   merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
   releaseSave: () => still.call<null>({ type: "release" }),
   /**
-   * The lossless file, composed and packed while its picture is still being cleaned. `signature` may take its time. If
-   * the second worker fails, the first one writes the file alone.
+   * The lossless file, composed and packed while its picture is still being cleaned. `signature` may take its time, but
+   * both workers hear of the file at once: they have to take several files in the same order, or each waits for the
+   * other. If the second worker fails, the first one writes the file alone.
    */
   savePrint: async (input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"]): Promise<WrittenPng & { look: Promise<Look | null> }> => {
     const { port1, port2 } = new MessageChannel(), { surface, taken, inches } = input;
     const job = ++jobs;
-    let lost: Error | null = null;
     const picture = still.call<SavedFile>({ type: "save", input, port: port1, job }, [port1], onProgress), look = picture.then((made) => made.look ?? null);
     const failed = new Promise<never>((_, reject) => picture.catch((error) => {
-      lost = error;
       writer.post({ type: "unwrite", id: 0, job });
       reject(error);
     }));
-    const written = signature.then((ink) => {
-      if (lost) throw lost;
-      return writer.call<WrittenPng>({ type: "write", input: { surface, taken, inches, signature: ink }, port: port2, job }, [port2]);
-    });
+    const written = writer.call<WrittenPng>({ type: "write", input: { surface, taken, inches, signature: null }, port: port2, job }, [port2]);
+    signature.then((ink) => writer.post({ type: "ink", id: 0, job, signature: ink }), () => writer.post({ type: "unwrite", id: 0, job }));
     look.catch(() => undefined);
     try {
       return { ...await Promise.race([written, failed]), look };

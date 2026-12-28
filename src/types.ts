@@ -141,8 +141,9 @@ export type EngineRequest =
   | { id: number; type: "process"; input: ProcessInput }
   /** With a `port` the finished rows go there while the rest is being made, and no file comes back. */
   | { id: number; type: "save"; input: SaveInput; port?: MessagePort; job?: number }
-  /** `job` names it for `unwrite`, which gives it up even before its turn has come. */
+  /** `job` names it for `ink`, which brings its signature, and for `unwrite`, which gives it up even before its turn has come. */
   | { id: number; type: "write"; input: PngInput; port: MessagePort; job: number }
+  | { id: number; type: "ink"; job: number; signature: Blob | null }
   | { id: number; type: "unwrite"; job: number }
   | { id: number; type: "release" }
   | { id: number; type: "merge"; input: MergeInput }
