@@ -1,5 +1,5 @@
 import { dist, isConvexQuad, lineIntersection, Point, Quad, quadAspect, quadSkew } from "./geometry";
-import { edgeSides, snapQuad } from "./outerSnap";
+import { snapQuad } from "./outerSnap";
 import { matchProfile } from "./profiles";
 import { quadOverlap } from "./quadOverlap";
 import type { RGBAImage } from "./raster";
@@ -10,15 +10,15 @@ const SAMPLES = 48, CORNER = 0.05;
 /** Two colours of one sheet in uneven light: about the same mixture, and this much brighter or darker at most. */
 const SHEET = { mixture: 0.05, darker: 0.5, lighter: 1.8, least: 40 };
 /** Share of a side with paper inside and no paper outside. */
-const PLAIN = 0.7;
+const PLAIN = 0.6;
 /** Sides that have to show the paper before another one is moved. */
 const PROOF = 2;
 /** How far (share of the print's size) a side is looked for around its place, how long paper and table have to go on there, and how many places have to agree on one line. */
 const SEARCH = { reach: 0.28, run: 0.01, agree: 0.6, tolerance: 0.004, trials: 300 };
 /** A side this close to where the paper ends is left to the finer search. */
 const MOVED = 0.008;
-/** How much nearer to a film's shape a move has to bring the outline, and how much when the side already lies on some edge: prints that touch or lie on each other have one there. */
-const SHAPE = { gain: 0.01, onEdge: 0.03, most: 0.07 };
+/** How far an outline may be from a film's shape after a move, which must not take it further away. */
+const SHAPE = 0.07;
 /** The table beside a print, a little further out than its shadow, and how alike it has to be beside two sides. */
 const TABLE = { outside: [0.02, 0.035, 0.05], mixture: 0.08, ratio: 2.5 };
 /** Outlines that overlap more than this show the same print. */
@@ -159,8 +159,8 @@ function towardsPaper(source: RGBAImage, quad: Quad, others: Quad[]): Quad | nul
   /** The moved sides have to pass the test they failed, and the others must still pass it. */
   const next = sidesOf(corners as Quad), better = next.map((side) => isPlain(source, side, size, paper));
   if (!plain.every((was, i) => !was || better[i]) || better.filter(Boolean).length <= plain.filter(Boolean).length) return null;
-  const onEdge = edgeSides(source, quad), gain = moved.some((is, i) => is && onEdge[i]) ? SHAPE.onEdge : SHAPE.gain, shape = shapeError(corners as Quad, source);
-  if (shape > SHAPE.most || shape > shapeError(quad, source) - gain) return null;
+  const shape = shapeError(corners as Quad, source);
+  if (shape > SHAPE || shape >= shapeError(quad, source)) return null;
   const tables = next.map((side) => tableBeside(source, side, size));
   if (moved.some((is, i) => is && ![(i + 1) % 4, (i + 3) % 4].some((beside) => !moved[beside] && sameTable(tables[i], tables[beside])))) return null;
   const reaches = moved.some((is, i) => is && [0.2, 0.5, 0.8].some((s) => {

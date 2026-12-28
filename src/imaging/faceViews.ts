@@ -17,7 +17,7 @@ const SCORE_POWER = 3;
 const SOFTNESS = 0.06;
 const TURN = { weight: 0.3, lead: 2.5, opposing: 1.3, least: 0.02 };
 /** Views in a full turn, and in a quarter of it. */
-const VIEWS = 12, QUARTER = 3;
+const VIEWS = 24, QUARTER = 6;
 /** A face that points less far to the side than this (degrees) belongs to somebody who leans their head. */
 const LEANING = 56;
 /** Nearer than this (degrees) to standing on its head, a face doesn't ask for a quarter turn. */
@@ -26,7 +26,7 @@ const LEAST_DOWN = 40;
 const DIRECTION_POWER = 16;
 
 type Small = { width: number; height: number; planes: Float32Array[] };
-/** `view`: twelfths of a turn to the right by which the picture was turned when the face was found. */
+/** `view`: how many steps to the right the picture was turned when the face was found. */
 type Find = { view: number; score: number; size: number; x: number; y: number };
 
 /** The window at the size the model reads, as blue, green and red planes. */
@@ -122,7 +122,7 @@ function wantedTurn(finds: Find[]) {
   return votes[side] >= TURN.weight && votes[side] >= TURN.lead * Math.max(TURN.least, votes[0]) && votes[side] >= TURN.opposing * votes[(side + 2) % 4] ? side : 0;
 }
 
-/** Degrees to the right by which a face has to be turned to stand upright, from all twelve views. */
+/** Degrees to the right by which a face has to be turned to stand upright, from all views. */
 function direction(scores: number[]) {
   const sum = (part: (angle: number) => number) => scores.reduce((total, score, view) => total + score ** DIRECTION_POWER * part(view * 2 * Math.PI / VIEWS), 0);
   return Math.atan2(sum(Math.sin), sum(Math.cos)) * 180 / Math.PI;
