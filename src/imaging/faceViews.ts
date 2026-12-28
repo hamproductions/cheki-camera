@@ -128,10 +128,12 @@ function direction(scores: number[]) {
   return Math.atan2(sum(Math.sin), sum(Math.cos)) * 180 / Math.PI;
 }
 
-/** Tells a picture that lies on its side from an upright one of somebody who leans their head far over. */
+/** Tells a picture that lies on its side from an upright one of somebody who leans their head far over. Only the faces that wanted the turn are asked: the others were already counted against it. */
 function liesOnSide(finds: Find[], turn: number) {
   let lying = 0, other = 0;
   for (const face of facesOf(finds)) {
+    const upright = [0, 1, 2, 3].map((quarter) => face.scores[quarter * QUARTER]);
+    if (upright.some((score) => score > upright[turn])) continue;
     const towards = direction(face.scores) * (turn === 1 ? 1 : -1);
     if (towards >= LEANING && towards <= 180 - LEAST_DOWN) lying += weightOf(face);
     else other += weightOf(face);
