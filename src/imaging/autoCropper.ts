@@ -203,12 +203,17 @@ async function secondOpinion(result: PrintAnalysis, frame: ChekiFrame | null, so
   if (!result.oriented || !cheki || (frame ? frame.kind === "mini" || frame.wholeImage : !doubtful(result, source))) return null;
   const around = (quad: Quad) => covers(quad, middleOf(cheki)), same = (quad: Quad) => quadOverlap(quad, cheki) >= DOUBT.same;
   const bromide = async () => (await bromidesFor(source, detection)).find(({ quad }) => around(quad) && !same(quad))?.quad;
+  /** Only to see whether it is film after all: a Bromide has no shape that could tell a wrong side from its picture. */
+  const asFilm = async () => {
+    const { bromides, films } = await printsFor(source, detection), found = await bromide();
+    return found && ontoPaper(source, found, [...bromides, ...films].map(({ quad }) => quad));
+  };
   const plainEdges = async () => detectPhotoQuad(await loadOpenCv(), source, "bromide");
   const instax = async () => {
     const found = (await printsFor(source, detection)).films.find(({ quad }) => around(quad));
     return found && snapQuad(source, found.quad).quad;
   };
-  const film = await plainestFilm(source, [() => frame && cheki, bromide, plainEdges, instax], (quad, kind) => around(quad) && (kind !== "mini" || !same(quad)));
+  const film = await plainestFilm(source, [() => frame && cheki, asFilm, plainEdges, instax], (quad, kind) => around(quad) && (kind !== "mini" || !same(quad)));
   if (film) return { ...result, quad: film.quad, ...withOthers(film.quad, result), innerCandidates: undefined, kind: film.kind };
   const other = !frame && await bromide();
   if (!other) return null;

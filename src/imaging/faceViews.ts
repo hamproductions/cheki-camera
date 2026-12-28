@@ -17,9 +17,9 @@ const SCORE_POWER = 3;
 const SOFTNESS = 0.06;
 const TURN = { weight: 0.3, lead: 2.5, opposing: 1.3, least: 0.02 };
 /** Views in a full turn, and in a quarter of it. */
-const VIEWS = 24, QUARTER = 6;
+const VIEWS = 12, QUARTER = 3;
 /** A face that points less far to the side than this (degrees) belongs to somebody who leans their head. */
-const LEANING = 56;
+const LEANING = 54;
 /** Nearer than this (degrees) to standing on its head, a face doesn't ask for a quarter turn. */
 const LEAST_DOWN = 40;
 /** How much the surest views count more than the others when a face's direction is measured. */

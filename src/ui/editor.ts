@@ -66,7 +66,12 @@ export function createEditor(onClose: (id: string) => void) {
   const crop = createCropScreen(current, change, (picked) => extract(picked));
   const enhance = createEnhanceScreen(current, change);
   const signature = createSignatureScreen(remember);
-  const useWhole = () => opened && save(opened.id, (photo) => ({ settings: { ...photo.settings, format: "free", quad: null }, formatChosen: true }));
+  const useWhole = () => {
+    const photo = current();
+    if (!photo) return;
+    remember(photo);
+    save(photo.id, ({ settings }) => ({ settings: { ...settings, format: "free", quad: null }, formatChosen: true }));
+  };
   $("use-whole").addEventListener("click", useWhole);
   const saveSheet = createSaveSheet(current, {
     censor: () => openCensor(true),

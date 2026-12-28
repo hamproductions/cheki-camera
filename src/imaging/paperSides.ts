@@ -22,7 +22,7 @@ const SHAPE = 0.07;
 /** The table beside a print, a little further out than its shadow, and how alike it has to be beside two sides. */
 const TABLE = { outside: [0.02, 0.035, 0.05], mixture: 0.08, ratio: 2.5 };
 /** Outlines that overlap more than this show the same print. */
-const SAME = 0.5;
+const SAME = 0.85;
 /** The finer search afterwards. */
 const FINE = [0.02, 0.01];
 
@@ -136,7 +136,7 @@ function sameTable(one: number[] | null, other: number[] | null) {
 }
 
 /**
- * Moves the sides that don't run along the end of the paper. Just inside a true side is paper and just outside is not,
+ * Moves the one side that doesn't run along the end of the paper. Just inside a true side is paper and just outside is not,
  * which holds for no other line of a print that lies alone. Where prints touch or lie on white, paper goes on beyond a
  * true side, so the move also has to bring the outline nearer to a film's shape, end at the same table as the sides
  * beside it, and stay out of the `others`. Null when nothing had to move. The sides are only about right afterwards.
@@ -155,7 +155,8 @@ function towardsPaper(source: RGBAImage, quad: Quad, others: Quad[]): Quad | nul
     return { p, d: { x: q.x - p.x, y: q.y - p.y } };
   });
   const corners = moved.some(Boolean) ? lines.map((line, i) => lineIntersection(lines[(i + 3) % 4], line)) : [];
-  if (!moved.some(Boolean) || !corners.every(Boolean) || !isConvexQuad(corners as Quad)) return null;
+  /** Two sides at once would also fit the outline around a pile of two prints. */
+  if (moved.filter(Boolean).length !== 1 || !corners.every(Boolean) || !isConvexQuad(corners as Quad)) return null;
   /** The moved sides have to pass the test they failed, and the others must still pass it. */
   const next = sidesOf(corners as Quad), better = next.map((side) => isPlain(source, side, size, paper));
   if (!plain.every((was, i) => !was || better[i]) || better.filter(Boolean).length <= plain.filter(Boolean).length) return null;
