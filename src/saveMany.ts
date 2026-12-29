@@ -24,6 +24,8 @@ export type Saving = {
   reduced: number;
   /** Saved although the grain could not be removed, so they are not marked as saved. */
   rough: number;
+  /** Too large for this device, and with grain on top. */
+  coarse: number;
   prepared: number;
   group: number;
   /** Whether the share sheet is used, and how many files went which way. */
@@ -114,7 +116,7 @@ async function current(own: Job, items: Item[]) {
 async function finish(own: Job, items: Item[], way: "shared" | "downloaded") {
   for (const { id } of items) own.handled.add(id);
   for (const item of items) if (!withGrain(item)) await markSaved(item.id, item.looks).catch((error) => console.warn("Could not mark the photo as saved", error));
-  change(own, { [way]: own.state[way] + items.length, saved: own.state.saved + items.length, reduced: own.state.reduced + items.filter((item) => item.reduced).length, rough: own.state.rough + items.filter(withGrain).length });
+  change(own, { [way]: own.state[way] + items.length, saved: own.state.saved + items.length, reduced: own.state.reduced + items.filter((item) => item.reduced && !item.rough).length, coarse: own.state.coarse + items.filter((item) => item.reduced && item.rough).length, rough: own.state.rough + items.filter(withGrain).length });
 }
 
 /** Opens the share sheet for the files that are ready. Without a fresh tap it stays closed and the button asks for one. */
@@ -180,7 +182,7 @@ async function run(own: Job) {
 }
 
 function begin({ ids, again }: Run) {
-  const own: Job = job = { ids, again, left: ids.slice(), group: [], handled: new Set(), repeated: new Set(again ? ids : []), stopped: false, state: { phase: "preparing", total: ids.length, saved: 0, before: 0, check: 0, failed: 0, reduced: 0, rough: 0, prepared: 0, group: 0, sharing: sharesToPhotos(), shared: 0, downloaded: 0 } };
+  const own: Job = job = { ids, again, left: ids.slice(), group: [], handled: new Set(), repeated: new Set(again ? ids : []), stopped: false, state: { phase: "preparing", total: ids.length, saved: 0, before: 0, check: 0, failed: 0, reduced: 0, rough: 0, coarse: 0, prepared: 0, group: 0, sharing: sharesToPhotos(), shared: 0, downloaded: 0 } };
   remember();
   emit();
   void run(own);

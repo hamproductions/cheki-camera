@@ -196,7 +196,10 @@ export const onCleaning = (listener: () => void) => { cleaningHeard.add(listener
 function markCleaning(photo: Photo, failed: boolean) {
   if (uncleaned.has(cleaningOf(photo)) === failed) return;
   if (failed) uncleaned.add(cleaningOf(photo));
-  else uncleaned.delete(cleaningOf(photo));
+  else {
+    uncleaned.delete(cleaningOf(photo));
+    for (const version of unmade) if (version.startsWith(`${photo.id}|`)) unmade.delete(version);
+  }
   cleaningHeard.forEach((listener) => listener());
 }
 
@@ -351,6 +354,11 @@ export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share
     const handed = await handOver([made]);
     if (handed === "closed") return;
     if (handed === "tap") return notify("The file is ready. Tap Save again.");
+    /** The next tap makes it anew instead of handing over the same grain. */
+    if (made.rough) {
+      prepared = null;
+      void engine.releaseSave();
+    }
     if (made.looks && !withGrain(made)) await markSaved(latest.id, made.looks).catch((error) => console.warn("Could not mark the photo as saved", error));
     notify(made.reduced ? made.rough ? REDUCED_ROUGH : REDUCED : made.rough ? ROUGH : "Saved.");
   } catch (error) {

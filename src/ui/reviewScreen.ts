@@ -16,7 +16,7 @@ import { attachZoom } from "./zoom";
 const SWIPE = 60;
 const SWIPE_MS = 500;
 const SAVE_BLOCKED = "You can save when processing finishes.";
-const SKIPPED = { upscale: "Upscale skipped: model unavailable.", type: "Item type check skipped: model unavailable.", both: "Upscale and item type check skipped: model unavailable." };
+const SKIPPED = { upscale: "Upscale skipped: model unavailable.", type: "Item type check skipped: model unavailable.", both: "Upscale and item type check skipped: model unavailable.", grain: "Not enlarged, and the grain couldn't be removed." };
 
 export function createReviewScreen(onStep: (offset: number) => void, onChange: () => void) {
   const preview = createResultPreview($("result-preview"));
@@ -82,12 +82,12 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     $("skipped").hidden = !skipped.length;
     const checkCrop = !skipped.length && needsCropCheck(photo);
     $("crop-check").hidden = !checkCrop;
-    const cleaning = skipped.length || checkCrop ? null : cleaningState(photo);
+    const grain = cleaningState(photo), cleaning = skipped.length || checkCrop && grain === "due" ? null : grain;
     $("cleaning").hidden = !cleaning || cleaning === "due" && !$("undo").hidden;
     $("clean-again").hidden = cleaning !== "failed";
     $("review-view").toggleAttribute("data-notice", !!skipped.length || checkCrop || cleaning === "failed");
     if (cleaning) $("cleaning-message").textContent = cleaning === "failed" ? "The grain couldn't be removed." : "Removing grain…";
-    if (skipped.length) $("skipped-message").textContent = SKIPPED[skipped.length > 1 ? "both" : skipped[0]];
+    if (skipped.length) $("skipped-message").textContent = SKIPPED[skipped.includes("upscale") && grain === "failed" ? "grain" : skipped.length > 1 ? "both" : skipped[0]];
     return broken;
   };
 

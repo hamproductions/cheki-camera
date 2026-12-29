@@ -208,11 +208,20 @@ const needsInk = (photo: Photo | undefined): photo is Photo & { output: Blob } =
 
 let inking = false;
 const searches = new Map<string, Promise<void>>();
-/** Photos whose result could not be stored. Trying again would repeat the search for nothing. */
+/** Photos whose search broke down or could not be stored. It is tried again when the person comes back or is online again. */
 const unstored = new Set<string>();
 
 /** Whether the signature of this photo still has to be looked for. */
 export const inkDue = (photo: Photo | undefined): photo is Photo & { output: Blob } => needsInk(photo) && !unstored.has(photo.id);
+
+function searchAgain() {
+  if (document.hidden || !unstored.size) return;
+  unstored.clear();
+  void upscaleWhenIdle();
+}
+
+addEventListener("online", searchAgain);
+document.addEventListener("visibilitychange", searchAgain);
 
 /** Signatures wait until every print of a stack is done, then follow one after the other. */
 async function inkBacklog() {
@@ -235,7 +244,7 @@ export async function ensureInk(id: string) {
 function findInk(id: string) {
   const running = searches.get(id) ?? searchInk(id).catch((error) => {
     unstored.add(id);
-    console.warn("Could not store the signature", error);
+    console.warn("Could not find or store the signature", error);
   }).finally(() => searches.delete(id));
   searches.set(id, running);
   return running;
@@ -244,10 +253,7 @@ function findInk(id: string) {
 async function searchInk(id: string) {
   const photo = store.get(id);
   if (!needsInk(photo)) return;
-  const found = await engine.signature(photo.output, photo.settings.photoOnly ? null : photo.photoWindow).catch((error) => {
-    console.warn("Ink detection failed", error);
-    return null;
-  });
+  const found = await engine.signature(photo.output, photo.settings.photoOnly ? null : photo.photoWindow);
   await store.keep(id, (current) => current.renderedKey !== photo.renderedKey || !needsInk(current)
     ? {}
     : { inkChecked: signatureKey(current.settings), ...(found && { signature: { key: current.renderedKey, blob: found.blob } }) });

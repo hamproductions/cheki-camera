@@ -52,8 +52,6 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
   host.addEventListener("zoomtakeover", () => {
     undoing = true;
     queueMicrotask(() => { undoing = false; });
-    if (removed) say(HINT);
-    removed = false;
   }, true);
 
   const setTool = (tool: SignatureTool) => {
@@ -83,7 +81,12 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
       const { image, shield } = (await safeBase(photo))!;
       own.shown = image;
       own.imageUrl = urlFor(image);
-      const editor = await mountSignatureEditor(host, { imageUrl: own.imageUrl, signatureUrl: signature ? urlFor(signature) : null, shieldUrl: shield && urlFor(shield), onChange: (mask) => { if (session === own) track(mask); }, onRemoved: () => { if (session !== own) return; removed = true; say(REMOVED); } });
+      const editor = await mountSignatureEditor(host, { imageUrl: own.imageUrl, signatureUrl: signature ? urlFor(signature) : null, shieldUrl: shield && urlFor(shield), onChange: (mask) => {
+        if (session !== own) return;
+        track(mask);
+        if (removed) say(HINT);
+        removed = false;
+      }, onRemoved: () => { if (session !== own) return; removed = true; say(REMOVED); } });
       if (session !== own) return editor.destroy();
       own.editor = editor;
       masks = [editor.getSignatureUrl()];
