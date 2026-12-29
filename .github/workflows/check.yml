@@ -1,0 +1,39 @@
+name: Check a branch
+
+on:
+  push:
+    branches: [fix/model-size]
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: '1'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: tests }
+          - { name: page now, place: 'https://hamproductions.github.io/cheki-camera/' }
+          - { name: page new, place: dist }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.4
+      - run: bun install --frozen-lockfile
+      - if: matrix.name == 'tests'
+        run: bunx tsc && for f in tools/*.test.ts; do bun test $f || bad=1; done; exit ${bad:-0}
+      - if: matrix.place == 'dist'
+        run: node scripts/build.mjs && ! grep -l __MODEL_SIZES__ dist/*.js
+      - if: matrix.place
+        run: |
+          pip install --break-system-packages -q playwright
+          curl -fsSL --retry 3 -A "Mozilla/5.0 (compatible; test)" -o /tmp/a.jpg "https://upload.wikimedia.org/wikipedia/commons/1/1b/Al_Quie_1977_congressional_photo.jpg"
+          python .github/check/size.py ${{ matrix.place }} /tmp/a.jpg
