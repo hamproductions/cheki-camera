@@ -246,6 +246,7 @@ export const store = {
     if (!entry.draft) entry.stored = changed(entry.stored, change);
     show(changed(now, change));
   },
+  drafting: (id: string) => !!entries.get(id)?.draft,
   draft: (id: string) => {
     const entry = entries.get(id), now = store.get(id);
     if (entry && now) entry.draft ??= now;
@@ -257,6 +258,7 @@ export const store = {
     const edited = edits(entry.draft, now);
     entry.draft = null;
     if (Object.keys(edited).length) await settle(id, entry, besides(edited));
+    else await inLine(id, () => catchUp(id));
   },
   discard: async (id: string) => {
     const entry = entries.get(id);

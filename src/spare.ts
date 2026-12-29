@@ -16,7 +16,7 @@ const ENOUGH_CORES = 6;
 const EDITORS = ["crop-view", "enhance-view", "signature-view", "censor-view"];
 
 /** What is being done while nobody waits for anything. */
-let own: { id: string; stop: AbortController } | null = null;
+let own: { id: string; stop: AbortController; done: Promise<unknown> } | null = null;
 let held = false;
 /** Somebody now waits for what is being prepared, so it runs on although they are doing something. */
 let kept = false;
@@ -26,6 +26,8 @@ export const editing = () => EDITORS.includes(nav.screen());
 
 const free = () => !held && !document.hidden && !cameraUse.open() && !queue.busy() && !queue.waiting() && !editing() && !document.querySelector("dialog[open]");
 export const mayContinue = () => kept || free() && (!own || own.id === attention.viewed());
+/** Ends with what is being done for this photo right now, if anything is. */
+export const spareOn = (id: string) => own?.id === id ? own.done : null;
 /** Gives up what is being done in spare time, as soon as somebody wants something else. */
 export const stopSpare = () => own?.stop.abort();
 const reconsider = () => { if (own && !mayContinue()) stopSpare(); };
@@ -73,14 +75,17 @@ async function work() {
     if (navigator.hardwareConcurrency < ENOUGH_CORES) return void found.then(work);
   }
   if (!attention.resting(REST_MS)) return;
-  const { signal } = (own = { id: photo.id, stop: new AbortController() }).stop;
+  const stop = new AbortController(), { signal } = stop;
+  let over = () => {};
+  own = { id: photo.id, stop, done: new Promise<void>((resolve) => { over = resolve; }) };
   let more = false;
   try {
-    if (photo.upscaleDue) more = await makePrint(photo, undefined, { spare: signal });
+    if (photo.upscaleDue) more = await makePrint(photo, undefined, { spare: true, signal });
     else if (photo.burst && !unmerged.has(photo.id)) more = await merge(photo);
     else more = !!await prepare?.(photo, signal);
   } finally {
     own = null;
+    over();
   }
   if (more) void work();
 }

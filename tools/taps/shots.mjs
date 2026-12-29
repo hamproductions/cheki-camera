@@ -39,13 +39,16 @@ const context = await browser.newContext({ ...devices["Pixel 7"], locale: "en-US
 page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
 await page.addInitScript(readFileSync(join(here, "recorder.js"), "utf8"));
 await page.goto(url);
-if (await page.locator("#camera-start").isVisible()) await page.locator("#camera-start").tap();
+/** It starts by itself unless it was turned off before. */
+await page.locator("#camera-start").tap({ timeout: 1500 }).catch(() => {});
 await page.waitForFunction(() => document.querySelector("#video").videoWidth && !document.querySelector("#shutter").disabled, null, { timeout: 60_000 });
 await sleep(4000);
 const box = await page.locator("#shutter").boundingBox(), shutter = [box.x + box.width / 2, box.y + box.height / 2];
 const brake = slow > 1 ? spawn(process.execPath, [join(here, "slow.mjs"), String(slow)], { stdio: "inherit" }) : null;
 await sleep(1500);
-await page.evaluate(() => { const { blocks, seen } = window.__taps; blocks.length = 0; seen.splice(0, seen.length - 1); });
+await page.evaluate(() => { const { blocks, seen, frames } = window.__taps; blocks.length = frames.length = 0; seen.splice(0, seen.length - 1); });
+const profiler = rest.includes("--profile") ? await context.newCDPSession(page) : null;
+await profiler?.send("Profiler.enable").then(() => profiler.send("Profiler.start"));
 const taps = [];
 for (let i = 0; i < shots; i++) {
   const at = Date.now();
@@ -56,7 +59,8 @@ for (let i = 0; i < shots; i++) {
 const last = Date.now();
 await page.waitForFunction((n) => document.querySelectorAll("#photos-grid .photo img[src]").length >= n && !document.querySelector("#review.capturing"), shots, { timeout: 120_000 }).catch(() => {});
 const kept = Date.now() - last;
-const { seen, blocks } = await page.evaluate(() => window.__taps);
+if (profiler) writeFileSync(join(folder, "shots.cpuprofile"), JSON.stringify((await profiler.send("Profiler.stop")).profile));
+const { seen, blocks, frames } = await page.evaluate(() => window.__taps);
 const sizes = await page.evaluate(async () => { const open = await new Promise((done) => { const request = indexedDB.open("cheki-camera", 1); request.onsuccess = () => done(request.result); }); const all = await new Promise((done) => { const request = open.transaction("photos").objectStore("photos").getAll(); request.onsuccess = () => done(request.result); }); open.close(); return Promise.all(all.map(async ({ original }) => { const bitmap = await createImageBitmap(original); return `${bitmap.width}×${bitmap.height}`; })); });
 brake?.kill("SIGTERM");
 await browser.close();
@@ -65,5 +69,6 @@ const answers = taps.map((at) => { const before = seen.filter(([time]) => time <
 const longest = Math.round(Math.max(0, ...blocks.map(([, ms]) => ms))), late = answers.filter((ms) => ms === null || ms > ANSWER_MS).length;
 console.log(`${shots} shots, one every ${every} ms, ${slow} times slower: shown after ${answers.map((ms) => ms ?? "never").join(", ")} ms`);
 console.log(`stored ${sizes.length} of ${shots} (${[...new Set(sizes)].join(", ")}), the last one ${(kept / 1000).toFixed(1)} s after the last tap; longest block ${longest} ms, ${blocks.filter(([, ms]) => ms > BLOCK_MS).length} over ${BLOCK_MS} ms`);
+for (const [, ms, layout, scripts] of frames.sort((a, b) => b[1] - a[1]).slice(0, 6)) if (ms > ANSWER_MS) console.log(`  a frame of ${ms} ms, ${layout} of it layout: ${scripts.join("; ") || "no script"}`);
 if (errors.length) console.log("errors", errors);
 process.exit(late || longest > BLOCK_MS || sizes.length < shots || errors.length ? 1 : 0);

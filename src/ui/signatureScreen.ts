@@ -19,7 +19,7 @@ const CONTROLS = ["find", "paint", "erase", "save"];
 const HISTORY_LIMIT = 11;
 const CHECK_MARKS = "Found. Tap any mark that isn't ink to remove it.";
 
-export function createSignatureScreen(onCommit: (photo: Photo) => void) {
+export function createSignatureScreen(onCommit: (photo: Photo) => () => void) {
   const host = $("signature-host");
   const zoom = attachZoom($("signature-stage"), { editing: true });
   let session: Session | null = null;
@@ -131,9 +131,12 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
         return { signature };
       });
       if (!previous) return await writing;
-      onCommit(previous);
+      const forget = onCommit(previous);
       if (session === own) nav.back();
-      await writing;
+      await writing.catch((error) => {
+        forget();
+        throw error;
+      });
       notify("Signature saved.");
     } catch (error) {
       notify(`Couldn't save the ink area: ${errorText(error)}`);

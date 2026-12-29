@@ -81,12 +81,14 @@ export const looks = {
     look();
   }),
   /** The best picture there is by now. A better one is ordered and announced to the listeners. */
-  of: ({ original, thumb }: Photo, kind: Kind = "screen") => {
+  of: ({ original, thumb, output, quick }: Photo, kind: Kind = "screen") => {
     if (wanted[kind] !== original) {
       wanted[kind] = original;
       if (!kept[kind].has(original)) void draw();
     }
-    return kept[kind].get(original) ?? kept.screen.get(original) ?? (thumb.size ? thumb : null);
+    const picture = kept[kind].get(original) ?? kept.screen.get(original);
+    /** The tile of a finished print shows the print, not the photo it was cut from. */
+    return picture ?? (givenUp.has(original) ? original : thumb.size && !output && !quick ? thumb : null);
   },
   isBroken: ({ original }: Photo) => broken.has(original),
   /** Every picture still in use, whose address has to stay valid. */

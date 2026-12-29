@@ -121,7 +121,7 @@ const presentable = (photo: Photo) => photoState(photo) === "ready" && !censorNe
 /** The photo as it was last confirmed, once it has finished processing. Changes in an open editor don't count. */
 async function confirmed(id: string) {
   void queue.run();
-  while (store.saved(id) && photoState(store.saved(id)!) === "pending" && queue.busy()) await pause(PENDING_MS);
+  while (store.saved(id) && photoState(store.saved(id)!) === "pending" && (queue.busy() || store.drafting(id))) await pause(PENDING_MS);
   await ensureLarge(id);
   await store.settled(id);
   return store.saved(id);

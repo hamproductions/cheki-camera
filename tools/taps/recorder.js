@@ -17,12 +17,12 @@
   pulse.port2.postMessage(0);
 
   /** Looking must cost next to nothing, so everything that always exists is only searched for once. */
-  const known = new Map();
+  const nodes = new Map();
   const q = (selector) => {
-    const found = known.get(selector);
+    const found = nodes.get(selector);
     if (found?.isConnected) return found;
     const e = document.querySelector(selector);
-    if (e && /^#[\w-]+$/.test(selector)) known.set(selector, e);
+    if (e && /^#[\w-]+$/.test(selector)) nodes.set(selector, e);
     return e;
   };
   let screens = null, sheets = null;

@@ -22,7 +22,7 @@ import { createPhotoList } from "./strip";
 import { attachZoom } from "./zoom";
 
 type Initial = Pick<Photo, "settings" | "formatChosen" | "signature" | "censor" | "censorReview">;
-type Opened = { id: string; initial: Initial; history: Initial[] };
+type Opened = { id: string; /** Where it stands among the photos. */ index: number; initial: Initial; history: Initial[] };
 
 const OPENING_CENSOR = `
 <div class="editor">
@@ -39,8 +39,15 @@ export function createEditor(onClose: (id: string) => void) {
   let extracting = false;
   let commit = () => {};
   const initialOf = ({ settings, formatChosen, signature, censor, censorReview }: Photo): Initial => ({ settings, formatChosen, signature, censor, censorReview });
+  /** Gives back how to forget it again, for a change that could not be stored. */
   const remember = (photo: Photo) => {
-    if (opened?.id === photo.id) opened.history.push(initialOf(photo));
+    const target = opened, before = initialOf(photo);
+    if (target?.id !== photo.id) return () => {};
+    target.history.push(before);
+    return () => {
+      target.history = target.history.filter((other) => other !== before);
+      render();
+    };
   };
   const current = () => opened && store.get(opened.id) || null;
 
@@ -92,7 +99,8 @@ export function createEditor(onClose: (id: string) => void) {
 
   function render() {
     const photo = current();
-    if (!photo || !opened) return;
+    if (!opened) return;
+    if (!photo) return leave();
     const screen = nav.screen();
     if (screen === "crop-view") crop.render(photo);
     if (screen === "enhance-view") enhance.render(photo);
@@ -103,10 +111,28 @@ export function createEditor(onClose: (id: string) => void) {
     $("history-menu").hidden = !opened.history.length || !$("review-view").hasAttribute("data-notice");
   }
 
+  let leaving = false;
+
+  /** The open photo is gone: deleted, or never stored. The one that took its place follows. */
+  function leave() {
+    if (leaving || !opened) return;
+    const all = store.all(), next = all[Math.min(opened.index, all.length - 1)];
+    if (next && nav.screen() === "review-view") {
+      review.hide();
+      if (select(next.id)) render();
+      return;
+    }
+    leaving = true;
+    void nav.back().then(() => {
+      leaving = false;
+      render();
+    });
+  }
+
   function select(id: string) {
     const photo = store.get(id);
     if (!photo) return false;
-    opened = { id, initial: initialOf(photo), history: [] };
+    opened = { id, index: store.all().indexOf(photo), initial: initialOf(photo), history: [] };
     attention.view(id);
     review.reset();
     filmstrip.render();
@@ -221,7 +247,8 @@ export function createEditor(onClose: (id: string) => void) {
               return { censor: edit ? { ...edit, key: photo.renderedKey, geometry: current.geometry, scene: current.censor?.scene } : null, censorReview: false };
             });
             if (!before && !await saving) throw new Error("Censor wasn't saved. Try again.");
-            if (before) remember(before);
+            const forget = before && remember(before);
+            void saving.then((stored) => { if (!stored) forget?.(); });
             if (!closed) nav.back();
           }
         });
@@ -317,12 +344,7 @@ export function createEditor(onClose: (id: string) => void) {
     const id = opened?.id;
     if (!id) return;
     confirmDelete("Delete this photo?", () => {
-      const index = store.all().findIndex((p) => p.id === id);
-      review.hide();
       store.remove(id).catch((error) => notify(`Couldn't delete: ${errorText(error)}`));
-      const next = store.all()[Math.min(index, store.all().length - 1)];
-      if (next && select(next.id)) render();
-      else nav.back();
     });
   };
   fromMore("delete", remove);

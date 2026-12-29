@@ -8,9 +8,9 @@ import { handOver } from "./handOver";
 import { crispKey, files, FILTER } from "./fileCache";
 import { makePrint, queue } from "./queue";
 import { ensureInk, inkDue } from "./signatures";
-import { editing, keepSpare, mayContinue, stopSpare, whenSpare } from "./spare";
+import { editing, keepSpare, mayContinue, spareOn, stopSpare, whenSpare } from "./spare";
 import { roomLeft, store } from "./store";
-import { analysisKey, censorNeedsReview, censorOf, Look, Photo, photoState, SaveInput, signatureOf } from "./types";
+import { analysisKey, CENSOR_REVIEW, censorNeedsReview, censorOf, Look, Photo, photoState, SaveInput, signatureOf } from "./types";
 import { errorText, notify } from "./ui/dom";
 
 export type ExportKind = "jpeg" | "png" | "original";
@@ -258,13 +258,18 @@ whenSpare(prepareFile);
 
 const enlarging = new Map<string, Promise<unknown>>();
 
+/** Whoever started it may give it up while somebody else still waits, who then starts it again. */
+const ENLARGE_TRIES = 3;
+
 /** The size of the file follows the stored crop, so a small print is enlarged before it is saved, once for everyone who waits. */
-export async function ensureLarge(id: string) {
-  const photo = store.saved(id);
-  if (!photo?.upscaleDue || photoState(photo) !== "ready") return;
-  const running = enlarging.get(id) ?? makePrint(photo, undefined, { enlarge: true }).finally(() => enlarging.delete(id));
-  enlarging.set(id, running);
-  await running;
+export async function ensureLarge(id: string, signal?: AbortSignal) {
+  for (let i = 0; i < ENLARGE_TRIES; i++) {
+    const photo = store.saved(id);
+    if (signal?.aborted || !photo?.upscaleDue || photoState(photo) !== "ready") return;
+    const running = enlarging.get(id) ?? spareOn(id) ?? makePrint(photo, undefined, { enlarge: true, signal }).finally(() => enlarging.delete(id));
+    if (running !== spareOn(id)) enlarging.set(id, running);
+    await running;
+  }
 }
 
 /** The photo as it is now, with its signature looked for if that is still due and shine is on, which is all it is for. */
@@ -298,12 +303,17 @@ function losslessOf(photo: Photo) {
   return prepared;
 }
 
+/** What the open save sheet had started before anybody tapped Save. */
+let opening = new AbortController();
+
 export async function exportPreview(photo: Photo) {
   const own = sheet;
-  if (preparing?.id === photo.id) keepSpare(true);
+  opening.abort();
+  const { signal } = opening = new AbortController();
+  if (spareOn(photo.id)) keepSpare(true);
   else if (!stillFits(photo)) stopSpare();
   const { blob } = await build(photo, "jpeg", { preview: true });
-  void ensureLarge(photo.id).then(() => {
+  void ensureLarge(photo.id, signal).then(() => {
     const latest = store.get(photo.id);
     if (latest && own === sheet) losslessOf(latest);
   });
@@ -312,6 +322,7 @@ export async function exportPreview(photo: Photo) {
 
 export function endPreview() {
   sheet++;
+  opening.abort();
   if (prepared && !prepared.claimed) prepared.stop.abort();
   if (!prepared?.claimed) keepSpare(false);
   prepared = null;
@@ -323,6 +334,7 @@ const PENDING_MS = 200;
 /** The photo as it is by now, once it has finished processing. */
 async function finished(id: string) {
   const pending = () => { const photo = store.saved(id); return photo && photoState(photo) === "pending"; };
+  void queue.run();
   while (pending()) await new Promise((resolve) => setTimeout(resolve, PENDING_MS));
   await ensureLarge(id);
   const photo = store.saved(id);
@@ -347,6 +359,18 @@ function claim(photo: Photo, watch?: (share: number) => void) {
   });
 }
 
+type Made = SavedPrint & { looks?: string };
+
+/** Faces may have been hidden while the file was made, so it only leaves the app when it still shows the photo as it is. */
+async function upToDate(id: string, kind: "jpeg" | "png", made: Made, from: Photo, watch?: (share: number) => void): Promise<Made> {
+  const now = store.saved(id);
+  if (!now) return made;
+  if (censorNeedsReview(now)) throw new Error(CENSOR_REVIEW);
+  if (kind === "jpeg" ? now.renderedKey === from.renderedKey && censorOf(now) === censorOf(from) : made.looks === await looksKey(now)) return made;
+  const photo = await finished(id);
+  return upToDate(id, kind, await (kind === "png" ? printFile(photo, { onShare: watch }) : build(photo, kind)), photo, watch);
+}
+
 const SLOW_MS = 400;
 const REDUCED = "Saved at screen size only. This photo is too large for this device.";
 const REDUCED_ROUGH = "Saved at screen size only and with grain. This photo is too large for this device.";
@@ -358,9 +382,9 @@ export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share
   try {
     const waits = kind !== "original" && (photoState(photo) === "pending" || photo.upscaleDue), done = waits ? await finished(photo.id) : photo;
     const latest = (kind === "jpeg" ? await current(photo.id) : store.get(photo.id)) ?? done;
-    const making: Promise<SavedPrint & { looks?: string }> = kind === "png" ? claim(latest, watch) : build(latest, kind);
+    const making: Promise<Made> = kind === "png" ? claim(latest, watch) : build(latest, kind);
     if (kind === "jpeg") queue.yieldTo(making);
-    const made = await making;
+    const made = kind === "original" ? await making : await upToDate(photo.id, kind, await making, latest, watch);
     clearTimeout(slow);
     const handed = await handOver([made]);
     if (handed === "closed") return;

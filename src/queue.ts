@@ -111,7 +111,7 @@ export const queue = {
 };
 
 store.subscribe(reconsider);
-attention.subscribe(reconsider);
+attention.subscribe(() => void queue.run());
 cameraUse.subscribe(reconsider);
 
 const idle = window.requestIdleCallback ?? ((task: () => void) => setTimeout(task, 200));
@@ -126,8 +126,8 @@ idle(() => {
 
 const isStopped = (error: unknown) => error instanceof Error && error.message === CANCELLED;
 
-/** `enlarge`: a small print is made again at its larger size, `spare` when nobody waits for that, until the signal. False when it was given up. */
-export async function makePrint({ id, original, settings, formatChosen, analyses }: Photo, report: (progress: StageProgress) => void = () => {}, { spare, enlarge = !!spare }: { spare?: AbortSignal; enlarge?: boolean } = {}) {
+/** `enlarge`: a small print is made again at its larger size, `spare` when nobody waits for that. False when it was given up. */
+export async function makePrint({ id, original, settings, formatChosen, analyses }: Photo, report: (progress: StageProgress) => void = () => {}, { spare = false, enlarge = spare, signal }: { spare?: boolean; enlarge?: boolean; signal?: AbortSignal } = {}) {
   const key = renderKey(settings), stop = new AbortController();
   const stale = (photo: Photo) => renderKey(photo.settings) !== key;
   let result: ProcessResult;
@@ -136,12 +136,12 @@ export async function makePrint({ id, original, settings, formatChosen, analyses
     engine.warmWriter();
   }
   try {
-    result = await engine.process({ id, original, settings, formatChosen, analyses, background: !!spare, enlarge }, report, spare ?? stop.signal);
+    result = await engine.process({ id, original, settings, formatChosen, analyses, background: spare, enlarge }, report, signal ?? stop.signal);
   } catch (error) {
     if (isStopped(error)) return false;
     if (enlarge) {
       console.warn("Could not enlarge this print", error);
-      await store.update(id, { upscaleDue: false });
+      store.note(id, { upscaleDue: false });
     } else store.note(id, (photo) => stale(photo) ? {} : { error: failureMessage(error) });
     return true;
   } finally {
@@ -163,7 +163,8 @@ export async function makePrint({ id, original, settings, formatChosen, analyses
       : { settings: { ...applied, foil: now.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, gain: result.gain, size: result.size, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? (now.quick ? BLANK : now.thumb), quick: undefined, renderedKey, skipped: result.skipped, upscaleDue: result.upscaleDue, crisp: result.enlarged ? crispKey(renderedKey) : undefined, error: "", ...(moved && { inkChecked: undefined, ...(before && signatureOf(before) && signatureOf({ ...now, renderedKey }) && { signature: null }) }), ...(keptSignature && now.signature?.blob === before?.signature?.blob && { signature: keptSignature }), ...(now.censor?.mask === before?.censor?.mask ? censoring : now.censor && { censorReview: true }) });
     stored.catch((error) => {
       console.warn("Could not save the processed photo", error);
-      store.note(id, { error: "Couldn't save to this device. Free some storage, then retry." });
+      /** The smaller version is still there and can be saved. */
+      store.note(id, enlarge ? { upscaleDue: false } : { error: "Couldn't save to this device. Free some storage, then retry." });
     });
     if (enlarge) await stored.catch(() => undefined);
     console.info("[timing]", JSON.stringify(result.timings, (_, value) => typeof value === "number" ? Math.round(value) : value));

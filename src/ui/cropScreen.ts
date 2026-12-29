@@ -100,7 +100,7 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
           render(current() ?? photo);
         }
       } : undefined;
-      corners.show(found && { photo: photo.id, url, ...found, multi }, url);
+      corners.show(picture && found && { photo: photo.id, url, ...found, multi }, url);
       for (const id of ["corners-stage", "loupe"]) $(id).dataset.turns = String(settings.turns);
 
       for (const format of FORMATS) $(`format-${format}`).setAttribute("aria-pressed", String(settings.format === format));

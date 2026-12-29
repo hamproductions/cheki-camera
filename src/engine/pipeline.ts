@@ -74,7 +74,10 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
       if (!found[key] || (next.format !== "free" && (!found[key].selectionCandidates || found[key].confidence === undefined))) {
         const source = await decodeToRGBA(uri);
         await checkpoint();
-        found[key] = await timed("detect", () => analyze(source, next, detection));
+        const analysis = await timed("detect", () => analyze(source, next, detection));
+        /** A model that was stopped looks like one that found nothing, so what came out then must not be kept. */
+        await checkpoint();
+        found[key] = analysis;
       }
       return found[key];
     };
@@ -86,8 +89,8 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
       analysis = { ...await analysisFor(applied), itemType: "bromide" };
       found[analysisKey(applied)] = analysis;
     }
-    onProgress({ stage: "crop", fraction: CROP_STARTS, analyses: found });
     await checkpoint();
+    onProgress({ stage: "crop", fraction: CROP_STARTS, analyses: found });
     const defer = applied.upscale && !enlarge && !await hasF16Gpu().catch(() => false);
     const cropped = await crop(uri, defer ? { ...applied, upscale: false } : applied, analysis);
     if (!cropped) return { format: applied.format, analyses: found, plain: null, output: null, thumb: null, photoWindow: null, frame: null, gain: null, size: null, geometry: null, cropReview: false, skipped: takeSkipped(), timings: endTrace() };

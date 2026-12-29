@@ -118,7 +118,7 @@ The PNG carries the capture date, the print's real size as resolution, and Displ
 
 A print shown in fewer than 640 px is cleaned first and then enlarged by the upscaler when Upscale is on (`src/imaging/enlarge.ts`), since the upscaler takes grain for texture and draws it out. Its stored output is then the largest version and is what gets saved.
 
-Several prints are saved with one tap, each as its own file (`src/saveMany.ts`, `src/handOver.ts`). iPhone and iPad open the share sheet, whose "Save Images" puts them into Photos; groups hold up to 30 files or 250 MB. All other browsers get a row of downloads, 0.4 s apart. Chrome's share sheet is not used, because it takes 10 files and 50 MB at most and has no entry that saves pictures. A print first appears with the simple filter, because that takes no time. While the app is idle it makes each finished print's file ahead of time and swaps the picture on screen for the cleaner one (`photo.crisp`). The files are kept (`src/fileCache.ts`, a database of its own) as long as storage is at most 30% full; those files are dropped first when a photo no longer fits. `photo.saved` holds the key of the version that was saved; the key covers everything a person can change, so an edited print counts as unsaved again and one the app merely upscaled does not. Right before files are handed over each one is checked against the photo, so a censor added meanwhile is never missed.
+Several prints are saved with one tap, each as its own file (`src/saveMany.ts`, `src/handOver.ts`). iPhone and iPad open the share sheet, whose "Save Images" puts them into Photos; groups hold up to 30 files or 250 MB. All other browsers get a row of downloads, 0.4 s apart. Chrome's share sheet is not used, because it takes 10 files and 50 MB at most and has no entry that saves pictures. A print first appears with the simple filter, because that takes no time. While a finished print is open and nobody touches it, the app makes its file ahead of time and swaps the picture on screen for the cleaner one (`photo.crisp`); all other prints get both when they are saved. The files are kept (`src/fileCache.ts`, a database of its own) as long as storage is at most 30% full; those files are dropped first when a photo no longer fits. `photo.saved` holds the key of the version that was saved; the key covers everything a person can change, so an edited print counts as unsaved again and one the app merely upscaled does not. Right before files are handed over each one is checked against the photo, so a censor added meanwhile is never missed.
 
 File names are `cheki-<day taken>-<time taken>-<number>.png`. The number and its four last characters belong to the photo, so saving again gives the same name.
 
@@ -131,13 +131,13 @@ RAW files are opened through the JPEG the camera stored inside them (`openRaw` i
 ```ts
 queue.subscribe(listener: () => void)   // called on every change
 queue.progress(): Progress | null       // null when idle
-queue.timings(): Timings                // ms per stage of the last saved photo
-queue.busy(): boolean
+queue.busy(): boolean                   // photos are waiting or being made
+queue.working(): boolean                // one is being made right now
 
 type Progress = {
   stage: Stage;
   phase: string;     // English label for the stage
-  fraction: number;  // 0–1 for the current photo, never decreases
+  fraction: number;  // 0–1 for the current photo, starts again when the photo was stopped for another one
   photoId: string;
   done: number;      // photos finished in this batch
   total: number;     // photos in this batch, grows when more are added
@@ -192,7 +192,24 @@ The same light falls on the frame and on the photo, so the photo gets the full c
 
 ## Performance
 
-Cleaning and upscaling run on WebGPU when the adapter has `shader-f16`, and cleaning always runs in the background or while a file is made. Without it both run on WASM. A photo is then saved without upscaling first, and a background pass upscales it while the queue is idle and the camera and editors are closed. Everything that decides crop geometry stays on WASM, so corners are the same on every device.
+Cleaning and upscaling run on WebGPU when the adapter has `shader-f16`, and cleaning always runs in the background or while a file is made. Without it both run on WASM. A small print is then shown at its own size first and enlarged when it is opened and left alone for a moment, or at the latest when it is saved. Everything that decides crop geometry stays on WASM, so corners are the same on every device.
+
+### Every tap answers at once
+
+The rule: a tap shows its effect within 100 ms and the page is never blocked for more than 200 ms, also while 23 photos of 12 and 24 megapixels are being made on a processor four times slower. What it rests on:
+
+- `src/store.ts` shows every change first and writes it afterwards, in order for each photo. A change that can't be written is taken back on the screen, and only that one.
+- `src/looks.ts` has a worker draw the tiles and the picture for the screen. The page never opens a photo at full size.
+- `src/queue.ts` makes the open photo first, then its neighbours, then those being saved, then the oldest. A print in work is stopped between two steps when another one is wanted first, when its settings changed, or while somebody is shooting (`src/cameraUse.ts`). The corners it found are kept.
+- `src/spare.ts` cleans, enlarges and looks for the signature ahead of time for the open photo only. All others get that when they are opened or saved.
+- Safari runs the models on one thread (`ONE_THREAD` in `src/engine/runtime.ts`), because its WebAssembly compiler closed 6 of 40 pages with three.
+
+Two tests check the rule in the running app, with made-up photos. They tap at their own time, without asking the page whether it is ready, and slow the whole process of the page down, workers included:
+
+```sh
+PLAYWRIGHT=<folder of playwright-core> node tools/taps/run.mjs <url> --engine chromium --photos 23 --slow 4   # or webkit
+PLAYWRIGHT=<folder of playwright-core> node tools/taps/shots.mjs <url>                                       # ten shots in a row
+```
 
 ## Live outline benchmark
 

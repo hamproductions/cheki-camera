@@ -51,7 +51,12 @@ $("settings-back").addEventListener("click", nav.back);
 for (const files of ["import", "empty-import"].map((id) => $<HTMLInputElement>(id))) files.addEventListener("change", async () => {
   const selected = Array.from(files.files ?? []);
   files.value = "";
-  const failed = await addPhotos(selected, { format: camera.format(), onIds: ([first]) => gallery.showNew(first) });
+  let shown = false;
+  const onIds = ([first]: string[]) => {
+    if (!shown) gallery.showNew(first);
+    shown = true;
+  };
+  const failed = await addPhotos(selected, { format: camera.format(), onIds });
   if (failed.some((shot) => shot.full)) notify("Storage is full. Delete some photos or free space, then try again.");
   else if (failed.some((shot) => shot.unstored === "refused")) notify("This browser can't keep photos. Open the app in another one.");
   else if (failed.length && failed.every((shot) => shot.unstored)) notify(`Couldn't store ${failed.length} of ${selected.length}. Try again.`);
