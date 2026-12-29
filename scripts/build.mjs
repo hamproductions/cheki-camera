@@ -1,7 +1,7 @@
 import { build as esbuild } from "esbuild";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -98,9 +98,10 @@ export async function build({ offline = true } = {}) {
   await copy(`assets/models/${GPU_MODEL}`, `models/gpu/${GPU_MODEL}`);
   for (const file of ORT_FILES) await copy(`${ORT_DIST}/${file}`, `onnxruntime/${file}`);
 
+  const modelSizes = Object.fromEntries(await Promise.all((await listFiles("models")).map(async (url) => [url, (await stat(join(dist, url))).size])));
   const inputs = (await Promise.all([
     bundle("main.ts", "app.js", { format: "esm", define: { __VERSION__: JSON.stringify(VERSION) } }),
-    bundle("engine/worker.ts", "worker.js", { format: "iife" }),
+    bundle("engine/worker.ts", "worker.js", { format: "iife", define: { __MODEL_SIZES__: JSON.stringify(modelSizes) } }),
     bundle("censor/faces.worker.ts", "face-worker.js", { format: "iife" })
   ])).flat();
 

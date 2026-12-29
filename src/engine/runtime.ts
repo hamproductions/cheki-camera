@@ -9,6 +9,9 @@ export type ChekiModelName = "face" | "pose" | "bromide" | "ink" | "type" | "ups
 export type LiveBackend = "webgpu" | "wasm";
 type Runtime = typeof import("onnxruntime-web");
 
+/** The server names the packed size, but what arrives here is unpacked. */
+declare const __MODEL_SIZES__: Record<string, number>;
+
 const ASSET_BASE = "onnxruntime";
 const PARAMS = new URLSearchParams(self.name);
 export const LIVE_WORKER = PARAMS.get("role") === "live";
@@ -85,7 +88,7 @@ async function createGpuRuntime() {
 async function fetchModel(url: string, quiet: boolean) {
   const response = await fetch(url);
   if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
-  const total = Number(response.headers.get("Content-Length")) || null;
+  const total = __MODEL_SIZES__[url] ?? null;
   const file = url.slice(url.lastIndexOf("/") + 1);
   const reader = response.body.getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
