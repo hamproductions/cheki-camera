@@ -13,8 +13,8 @@ from playwright.sync_api import sync_playwright
 
 dist, pictures, out, port = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), int(sys.argv[4])
 out.mkdir(parents=True, exist_ok=True)
-URL = f"http://localhost:{port}"
-READ = """() => new Promise((r) => { const o = indexedDB.open("cheki-camera", 1); o.onsuccess = () => { const q = o.result.transaction("photos").objectStore("photos").getAll(); q.onsuccess = () => { o.result.close(); r(q.result.sort((a, b) => a.createdAt - b.createdAt).map((p) => ({ turns: p.settings.turns, censor: !!p.censor, review: !!p.censorReview }))); }; }; })"""
+URL = sys.argv[1] if sys.argv[1].startswith("http") else f"http://localhost:{port}"
+READ = """() => new Promise((r) => { const o = indexedDB.open("cheki-camera", 1); o.onsuccess = () => { const q = o.result.transaction("photos").objectStore("photos").getAll(); q.onsuccess = () => { o.result.close(); r(q.result.sort((a, b) => a.createdAt - b.createdAt).map((p) => ({ id: p.id.slice(0, 4), turns: p.settings.turns, censor: !!p.censor, review: !!p.censorReview }))); }; }; })"""
 
 
 def main(p):
@@ -27,7 +27,9 @@ def main(p):
       IDBObjectStore.prototype.put = function (...row) { if (window.storageFull) throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); return put.apply(this, row); };""")
     page.on("download", files.append)
     page.on("pageerror", lambda e: problems.append(str(e)[:300]))
+    page.route("**/*", lambda route: route.continue_() if route.request.method in ("GET", "HEAD") else route.abort())
     page.goto(URL)
+    print("version:", page.inner_text("#app-version") or page.evaluate("document.getElementById('app-version').textContent"))
 
     settled = lambda count: page.wait_for_function("(n) => { const all = [...document.querySelectorAll('#photos-grid .photo')]; return all.length === n && all.every((x) => x.dataset.state !== 'pending'); }", arg=count)
     names = sorted(str(f) for f in pictures.glob("*.jpg"))[:3]
@@ -116,7 +118,8 @@ def main(p):
             item.save_as(out / f"{name}-{item.suggested_filename}")
         page.click("#many-go")
         page.wait_for_timeout(500)
-        return {int(f.stem.rsplit("-", 1)[1][:3]): f for f in out.glob(f"{name}-cheki-*.png")}
+        order = [photo["id"] for photo in page.evaluate(READ)]
+        return {order.index(f.stem[-4:]): f for f in out.glob(f"{name}-cheki-*.png")}
 
     wrong = 0
     for round_ in ("first", "reopened"):
@@ -156,12 +159,12 @@ def main(p):
     return wrong
 
 
-server = subprocess.Popen(["node", str(dist.parent / "scripts/serve.mjs")], env={"PORT": str(port), "HOST": "localhost", "PATH": __import__("os").environ["PATH"]}, stdout=subprocess.DEVNULL)
+server = None if URL == sys.argv[1] else subprocess.Popen(["node", str(dist.parent / "scripts/serve.mjs")], env={"PORT": str(port), "HOST": "localhost", "PATH": __import__("os").environ["PATH"]}, stdout=subprocess.DEVNULL)
 time.sleep(1.5)
 try:
     with sync_playwright() as p:
         wrong = main(p)
 finally:
-    server.terminate()
+    if server: server.terminate()
 print(f"RESULT {dist}: {wrong} saved pictures differ from what is shown")
 (out / "result.txt").write_text(str(wrong))
