@@ -16,7 +16,7 @@ const CHECK_EVERY = 7, MOST_MOVED = 0.08, MOST_LIVELY = 1.2, SLACK = 0.004, MOST
 
 export type Tiles = { size: number; starts: number[] };
 
-/** Equal tiles that just cover `length`, so that little is looked at twice. The last one may reach a few pixels past the picture and then repeats its edge. */
+/** Equal tiles that just cover `length`, so that little is looked at twice. The last one may reach past the picture and then sees it mirrored. */
 export function tilesOver(length: number, careful = false): Tiles {
   const both = MARGIN * 2, count = Math.max(1, Math.ceil((length - both) / ((careful ? CAREFUL : LARGEST) - both)));
   const size = Math.ceil((Math.ceil((length - both) / count) + both) / MULTIPLE) * MULTIPLE;
@@ -39,12 +39,15 @@ function packing(width: number, height: number) {
   return { colour: CELL * CELL * plane, dims: [1, CHANNELS, height / CELL, across], at: (x: number, y: number) => ((y % CELL) * CELL + x % CELL) * plane + (y >> 1) * across + (x >> 1) };
 }
 
+/** Repeating the last row instead would draw its noise out into streaks, which the network takes for lines and keeps, with all the grain around them. */
+const mirrored = (at: number, length: number) => at < length ? at : Math.max(0, 2 * length - 2 - at);
+
 function readTile({ width, height, data }: RGBAImage, left: number, top: number, wide: number, high: number, { colour, at }: ReturnType<typeof packing>) {
   const tile = new Float32Array(colour * 3);
   for (let y = 0; y < high; y++) {
-    const row = Math.min(height - 1, top + y) * width;
+    const row = mirrored(top + y, height) * width;
     for (let x = 0; x < wide; x++) {
-      const from = (row + Math.min(width - 1, left + x)) * 4, to = at(x, y);
+      const from = (row + mirrored(left + x, width)) * 4, to = at(x, y);
       for (let c = 0; c < 3; c++) tile[to + c * colour] = data[from + c] / 255;
     }
   }
