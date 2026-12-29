@@ -152,6 +152,7 @@ export const store = {
     const ids = new Set(expanded.map((photo) => photo.id));
     if (ids.size !== expanded.length || photos.some((photo) => photo.id !== id && ids.has(photo.id))) throw new Error("Duplicate photo identifier.");
     await write(expanded);
+    if (drafts.has(id)) drafts.set(id, expanded[0]);
     publish(photos.flatMap((photo) => photo.id === id ? expanded : [photo]));
   }),
   update: (id: string, change: Change) => serialize(async () => {
@@ -172,11 +173,18 @@ export const store = {
     const current = store.get(id);
     if (current && !drafts.has(id)) drafts.set(id, current);
   }),
+  /** When the changes can't be stored, the photo goes back to its stored version, so that what is shown and what gets saved stay the same. */
   commit: (id: string) => serialize(async () => {
-    const current = store.get(id);
-    if (!drafts.has(id) || !current) return;
-    await write([current]);
-    drafts.delete(id);
+    const stored = drafts.get(id), current = store.get(id);
+    if (!stored || !current) return;
+    try {
+      await write([current]);
+    } catch (error) {
+      publish(replaced(stored));
+      throw error;
+    } finally {
+      drafts.delete(id);
+    }
   }),
   discard: (id: string) => serialize(() => {
     const committed = drafts.get(id);
@@ -190,6 +198,7 @@ export const store = {
   remove: (id: string) => serialize(async () => {
     await transact("readwrite", (s) => s.delete(id));
     void files.drop(id);
+    drafts.delete(id);
     publish(photos.filter((photo) => photo.id !== id));
   })
 };

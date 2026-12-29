@@ -159,7 +159,13 @@ export function createEditor(onClose: (id: string) => void) {
         const after = store.get(target.id);
         if (after && JSON.stringify(after.settings) !== JSON.stringify(before.settings)) target.history.push(before);
         if (screen === "crop-view") store.update(target.id, markCropChecked);
-        store.commit(target.id).then(render, (error) => notify(`Couldn't save to this device: ${errorText(error)}`));
+        store.commit(target.id).then(render, (error) => {
+          console.warn("Could not store the changes", error);
+          if (target.history.at(-1) === before) target.history.pop();
+          render();
+          notify("Couldn't save to this device, so the change was undone. Free some storage, then try again.");
+          queue.run();
+        });
       }
     };
   };

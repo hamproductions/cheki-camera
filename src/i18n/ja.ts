@@ -310,6 +310,7 @@ export const MESSAGES: Record<string, string> = {
   "Card corners are degenerate": "カードの四隅が正しくありません",
   "The image engine stopped. Retry to restart it.": "画像エンジンが停止しました。再試行すると再起動します。",
   "Couldn't save to this device. Free some storage, then retry.": "この端末に保存できませんでした。空き容量を増やして再試行してください。",
+  "Couldn't save to this device, so the change was undone. Free some storage, then try again.": "この端末に保存できなかったため、変更を元に戻しました。空き容量を増やしてから、もう一度お試しください。",
   "Storage write failed": "ストレージへの書き込みに失敗しました",
   "This photo is no longer available.": "この写真は利用できなくなりました。",
   "The original photo must be retained.": "元の写真は残す必要があります。",

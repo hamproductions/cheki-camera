@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "typecheck": "tsc",
+    "test": "bun test tools",
     "sync:main": "node scripts/sync-main.mjs",
     "build": "tsc && node scripts/build.mjs",
     "serve": "node scripts/serve.mjs",
