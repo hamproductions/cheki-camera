@@ -11,13 +11,13 @@ export const COVER = {
   /** Where a mark ends, and where its cover is full. */
   from: 0.22, full: 0.8,
   /** Pieces this close count as one mark, since the line of a fine pen breaks into many. */
-  gap: 6,
+  gap: 12,
   /** What the core of a mark has to reach, and in how many pixels. */
   sure: 0.8, core: 150,
   /** The share of a mark that has to be sure. */
-  share: 0.1,
+  share: 0.15,
   /** With less sure ink than this many pixels a print counts as unsigned, unless somebody asked for the search: what little is left then is mostly printed text. */
-  least: 3000
+  least: 1800
 };
 
 export function coverInk(likelihood: Uint8Array, asked = false): Uint8Array<ArrayBuffer> {
