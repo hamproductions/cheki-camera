@@ -149,7 +149,8 @@ export const engine = {
   merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
   releaseSave: () => still.call<null>({ type: "release" }),
   savePrint: (input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"]) => twice(async (careful) => careful ? saveAlone({ ...input, careful, signature: await signature }, onProgress) : saveBeside(input, signature, onProgress)),
-  signature: (image: Blob, window?: Rect | null) => writer.call<SignatureLayer | null>({ type: "signature", image, window }),
+  /** `asked`: somebody tapped Find, so even very little ink counts. */
+  signature: (image: Blob, window?: Rect | null, asked = false) => writer.call<SignatureLayer | null>({ type: "signature", image, window, asked }),
   warm: (onProgress?: Pending["onProgress"], mode?: Format) => firstOutline.then(() => still.call<null>({ type: "warm", mode }, [], onProgress)),
   /** Gets the second worker ready while the first print is still being processed. */
   warmWriter: () => void writer.call<null>({ type: "warm", mode: "ink" }).catch((error) => console.warn("Could not prepare the signature search", error)),

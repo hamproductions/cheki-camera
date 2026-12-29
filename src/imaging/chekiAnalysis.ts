@@ -1,5 +1,4 @@
-import { cardHomography, cardQuad, ChekiInk, decodeInk, fillsImage, fullImageQuad, INK_HEIGHT, INK_WIDTH, MIN_CONFIDENCE, packTensor, photoRectFromInner, snapToImage } from "./chekiModel";
-import { matteInk } from "./chekiMatte";
+import { cardHomography, cardQuad, ChekiInk, decodeInk, fillsImage, fullImageQuad, INK_HEIGHT, INK_WIDTH, MIN_CONFIDENCE, packTensor, snapToImage } from "./chekiModel";
 import { refineQuad } from "./chekiRefine";
 import { runChekiModel } from "./chekiRuntime";
 import { openStrips } from "./chekiStrips";
@@ -8,6 +7,7 @@ import { CropOptions } from "./cropModes";
 import { Rect, rectQuad } from "./innerPhoto";
 import { RGBAImage } from "./raster";
 import { nearestKind } from "./scan";
+import { coverInk } from "./inkCover";
 import { rethrowModelError } from "../engine/errors";
 import { snapDetected } from "./outerSnap";
 
@@ -55,7 +55,7 @@ export async function detectChekiPrint(source: RGBAImage, chekiType?: CropOption
 }
 
 /** `window` is the photo inside a finished print, from 0 to 1, when it is known. Otherwise the print is looked for. */
-export async function analyzeChekiInk(source: RGBAImage, window: Rect | null = null): Promise<ChekiInk> {
+export async function analyzeChekiInk(source: RGBAImage, window: Rect | null = null, asked = false): Promise<ChekiInk> {
   const inner = window && rectQuad({ x: window.x * source.width, y: window.y * source.height, w: window.w * source.width, h: window.h * source.height });
   const card = inner ? { outer: fullImageQuad(source), inner } : await detectRefinedQuads(source).then((cards) => cards.find((found) => found.confidence >= MIN_CONFIDENCE), (error) => { rethrowModelError(error); return undefined; });
   const whole = !card || fillsImage(card.outer, source);
@@ -66,6 +66,5 @@ export async function analyzeChekiInk(source: RGBAImage, window: Rect | null = n
   const quarterTurn = upright !== outer;
   const cardImage = whole ? resizeCard(source, INK_WIDTH, INK_HEIGHT, quarterTurn) : warpCard(source, upright, INK_WIDTH, INK_HEIGHT);
   const logits = await runChekiModel("ink", packTensor(cardImage.data, 4, INK_WIDTH * INK_HEIGHT), [1, 3, INK_HEIGHT, INK_WIDTH]);
-  const photoRect = card ? photoRectFromInner(cardFromImage, card.inner, source) : null;
-  return { photoRect, cardFromImage, quarterTurn, ...matteInk(cardImage, decodeInk(logits), photoRect) };
+  return { cardFromImage, quarterTurn, alpha: coverInk(decodeInk(logits), asked) };
 }

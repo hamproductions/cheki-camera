@@ -7,9 +7,8 @@ Copied on 2026-12-10 from the Oshi Diary repository: commit `14e2c05b4dc067cec61
 | File | Source path | Source SHA-256 (first 12) | Change |
 |---|---|---|---|
 | `autoCropper.ts` | `src/utils/AutoCropper.web.ts` | `10af8ce82022` | import paths changed; adapted 1 |
-| `chekiAnalysis.ts` | `src/imaging/chekiAnalysis.ts` | `dc6145c528dc` | verbatim |
-| `chekiMatte.ts` | `src/imaging/chekiMatte.web.ts` | `3202ef0d1938` | verbatim |
-| `chekiModel.ts` | `src/imaging/chekiModel.ts` | `118c81e64937` | verbatim |
+| `chekiAnalysis.ts` | `src/imaging/chekiAnalysis.ts` | `dc6145c528dc` | adapted: ink is covered by `inkCover.ts` |
+| `chekiModel.ts` | `src/imaging/chekiModel.ts` | `118c81e64937` | adapted: without the constants of the old matte |
 | `chekiRefine.ts` | `src/imaging/chekiRefine.ts` | `78bef903a1e5` | verbatim |
 | `chekiStrips.ts` | `src/imaging/chekiStrips.web.ts` | `d0ae21ca30c0` | verbatim |
 | `chekiVision.ts` | `src/imaging/chekiVision.web.ts` | `f14d92586a04` | verbatim |

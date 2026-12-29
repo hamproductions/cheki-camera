@@ -72,7 +72,7 @@ function handle(request: Exclude<EngineRequest, { type: "cancel" | "unwrite" | "
   if (request.type === "release") return releaseSave();
   if (request.type === "merge") return mergeNegative(request.input);
   if (request.type === "png") return toPng(request.frame);
-  if (request.type === "signature") return findSignature(request.image, request.window);
+  if (request.type === "signature") return findSignature(request.image, request.window, request.asked);
   return warm(request.id, request.mode);
 }
 

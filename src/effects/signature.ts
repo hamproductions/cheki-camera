@@ -9,7 +9,7 @@ export type SignatureResult =
 
 export async function detectSignature(imageUrl: string): Promise<SignatureResult> {
   try {
-    const found = await engine.signature(await (await fetch(imageUrl)).blob());
+    const found = await engine.signature(await (await fetch(imageUrl)).blob(), null, true);
     if (!found) return { status: "not-found", signatureUrl: null, message: "No signature found. You can paint over it by hand." };
     const { blob, width, height, coverage } = found;
     return { status: "found", signatureUrl: await blobDataUrl(blob), width, height, coverage };

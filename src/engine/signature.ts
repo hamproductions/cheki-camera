@@ -47,9 +47,9 @@ function projectInk({ cardFromImage: h, alpha }: ChekiInk, source: RGBAImage) {
   return { canvas, coverage: solid / (width * height) };
 }
 
-export async function findSignature(image: Blob, window?: Rect | null): Promise<SignatureLayer | null> {
+export async function findSignature(image: Blob, window?: Rect | null, asked = false): Promise<SignatureLayer | null> {
   const source = readBitmap(await createImageBitmap(image, { imageOrientation: "from-image" }));
-  const ink = await analyzeChekiInk(source, window);
+  const ink = await analyzeChekiInk(source, window, asked);
   const { canvas, coverage } = projectInk(ink, source);
   if (!coverage) return null;
   return { blob: await canvas.convertToBlob({ type: "image/png" }), width: canvas.width, height: canvas.height, coverage };

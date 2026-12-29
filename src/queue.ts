@@ -206,8 +206,6 @@ async function processOne({ id, original, settings, formatChosen, analyses }: Ph
 const needsInk = (photo: Photo | undefined): photo is Photo & { output: Blob } =>
   !!photo?.output && photoState(photo) === "ready" && photo.settings.format === "cheki" && photo.inkChecked !== signatureKey(photo.settings) && !signatureOf(photo);
 
-const CLEAR_INK = 0.05;
-const MIN_PLAIN_INK = 0.008;
 let inking = false;
 const searches = new Map<string, Promise<void>>();
 /** Photos whose result could not be stored. Trying again would repeat the search for nothing. */
@@ -233,14 +231,6 @@ export async function ensureInk(id: string) {
   if (inkDue(store.get(id))) await findInk(id);
 }
 
-async function signedInk({ output, plain, photoWindow, settings }: Photo & { output: Blob }) {
-  const window = settings.photoOnly ? null : photoWindow;
-  const found = await engine.signature(output, window);
-  if (!found || found.coverage >= CLEAR_INK) return found;
-  const { coverage } = plain ? await engine.signature(plain, window) ?? { coverage: 0 } : found;
-  return coverage >= MIN_PLAIN_INK ? found : null;
-}
-
 /** One search per photo at a time, shared by everyone who waits for it. It never fails: a print can be saved without. */
 function findInk(id: string) {
   const running = searches.get(id) ?? searchInk(id).catch((error) => {
@@ -254,7 +244,7 @@ function findInk(id: string) {
 async function searchInk(id: string) {
   const photo = store.get(id);
   if (!needsInk(photo)) return;
-  const found = await signedInk(photo).catch((error) => {
+  const found = await engine.signature(photo.output, photo.settings.photoOnly ? null : photo.photoWindow).catch((error) => {
     console.warn("Ink detection failed", error);
     return null;
   });

@@ -212,7 +212,11 @@ let viewed = "";
 /** The photo on screen gets its cleaner picture before all others. */
 export const prepareFirst = (id: string) => { viewed = id; };
 
-/** Makes the lossless file of one finished print that has none yet, so that saving only has to hand it over, and the cleaner picture on screen with it. True when there may be more to do. */
+/**
+ * Makes the lossless file of one finished print that has none yet, so that saving only has to hand it over, and the
+ * cleaner picture on screen with it. True when there may be more to do. Prints an older version of the app cleaned get
+ * their turn when they are opened, not all at once after an update.
+ */
 async function prepareOne() {
   const room = await roomLeft(FILES_SHARE);
   for (const photo of [...store.all()].sort((a, b) => Number(b.id === viewed) - Number(a.id === viewed))) {
@@ -221,7 +225,7 @@ async function prepareOne() {
     if (unmade.has(version)) continue;
     try {
       const wanted = room && files.keyOf(photo.id) !== first && !await isSaved(photo);
-      if (!wanted && !roughLook(photo)) continue;
+      if (!wanted && (!roughLook(photo) || photo.crisp && photo.id !== viewed)) continue;
       const onShare = (share: number) => { if (preparing) { preparing.share = share; preparing.watch?.(share); } };
       const settled = wanted && shiny && inkDue(photo) ? settle(photo) : null, key = settled ? settled.then((now) => fileKey(now, shiny)) : Promise.resolve(first);
       key.catch(() => undefined);

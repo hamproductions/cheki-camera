@@ -3,13 +3,10 @@ import { applyHomography, dist, homography, Point, Quad, quadSides } from "./geo
 export type ChekiDetectionResult = { outer: Quad; inner: Quad; confidence: number };
 export type PhotoRect = { top: number; bottom: number; left: number; right: number };
 export type ChekiInk = {
-  photoRect: PhotoRect | null;
   cardFromImage: number[];
   quarterTurn: boolean;
   alpha: Uint8Array;
-  color: Uint8Array;
 };
-export type InkMatte = Pick<ChekiInk, "alpha" | "color">;
 export type Letterbox = { scale: number; width: number; height: number; left: number; top: number };
 export type ModelOutput = ArrayLike<number>;
 
@@ -23,28 +20,6 @@ export const MIN_CONFIDENCE = 0.5;
 const POSE_ROWS = 29;
 const CANDIDATE_SCORE = 0.3;
 const NMS_IOU = 0.5;
-const MATTE_SCALE = INK_WIDTH / 512;
-export const MATTE = {
-  band: 7 * MATTE_SCALE,
-  sigma: 9 * MATTE_SCALE,
-  backgroundReach: 3,
-  inkReach: 4,
-  minComponent: 24 * MATTE_SCALE * MATTE_SCALE,
-  keep: 2 * MATTE_SCALE,
-  support: 0.02,
-  projectionFloor: 0.15,
-  projectionRange: 0.35,
-  rawFloor: 0.35,
-  rawRange: 0.3,
-  contrastFloor: 25,
-  contrastRange: 35,
-  alphaFloor: 0.3,
-  edgeLevel: 0.3,
-  edgeReach: 0.04,
-  edgeRun: 0.12,
-  edgeGrowAcross: 2,
-  edgeGrowAlong: 7
-};
 const FILL_TOLERANCE = 0.09;
 const BOUNDS_TOLERANCE = 0.5;
 const UNIT: Point[] = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
