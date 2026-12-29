@@ -83,13 +83,9 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
   });
   $("select-delete").addEventListener("click", () => {
     const ids = chosen().map((photo) => photo.id);
-    confirmDelete(ids.length === 1 ? "Delete this photo?" : `Delete ${ids.length} photos?`, async () => {
-      try {
-        for (const id of ids) await store.remove(id);
-        await nav.back();
-      } catch (error) {
-        notify(`Couldn't delete: ${errorText(error)}`);
-      }
+    confirmDelete(ids.length === 1 ? "Delete this photo?" : `Delete ${ids.length} photos?`, () => {
+      void nav.back();
+      Promise.all(ids.map((id) => store.remove(id))).catch((error) => notify(`Couldn't delete: ${errorText(error)}`));
     });
   });
   $("private-save").addEventListener("click", () => saveMany(store.all().map((photo) => photo.id)));

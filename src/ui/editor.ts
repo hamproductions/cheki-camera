@@ -45,12 +45,13 @@ export function createEditor(onClose: (id: string) => void) {
   const current = () => opened && store.get(opened.id) || null;
 
   const save = async (id: string, patch: (photo: Photo) => Partial<Photo>) => {
+    const writing = store.update(id, (photo) => {
+      const next = patch(photo);
+      return { error: "", ...(next.settings && photo.quick && { quick: undefined }), ...next };
+    });
+    void queue.run();
     try {
-      await store.update(id, (photo) => {
-        const next = patch(photo);
-        return { error: "", ...(next.settings && photo.quick && { quick: undefined }), ...next };
-      });
-      queue.run();
+      await writing;
       return true;
     } catch (error) {
       notify(`Couldn't save to this device: ${errorText(error)}`);
@@ -157,8 +158,8 @@ export function createEditor(onClose: (id: string) => void) {
         const before = start;
         if (!target || !before) return;
         if (!done) {
-          store.discard(target.id).then(() => queue.run());
-          return;
+          void store.discard(target.id).then(() => queue.run());
+          return void queue.run();
         }
         const after = store.get(target.id);
         if (after && JSON.stringify(after.settings) !== JSON.stringify(before.settings)) target.history.push(before);
@@ -214,12 +215,12 @@ export function createEditor(onClose: (id: string) => void) {
           onSave: async (edit) => {
             if (closed || opened?.id !== photo.id) return;
             let before: Photo | undefined;
-            const saved = await save(photo.id, (current) => {
+            const saving = save(photo.id, (current) => {
               if (!sameCrop(current, photo) || photoState(current) !== "ready") throw new Error("Crop changed. Reopen Censor.");
               before = current;
               return { censor: edit ? { ...edit, key: photo.renderedKey, geometry: current.geometry, scene: current.censor?.scene } : null, censorReview: false };
             });
-            if (!saved) throw new Error("Censor wasn't saved. Try again.");
+            if (!before && !await saving) throw new Error("Censor wasn't saved. Try again.");
             if (before) remember(before);
             if (!closed) nav.back();
           }
@@ -315,15 +316,10 @@ export function createEditor(onClose: (id: string) => void) {
   const remove = () => {
     const id = opened?.id;
     if (!id) return;
-    confirmDelete("Delete this photo?", async () => {
+    confirmDelete("Delete this photo?", () => {
       const index = store.all().findIndex((p) => p.id === id);
       review.hide();
-      try {
-        await store.remove(id);
-      } catch (error) {
-        render();
-        return notify(`Couldn't delete: ${errorText(error)}`);
-      }
+      store.remove(id).catch((error) => notify(`Couldn't delete: ${errorText(error)}`));
       const next = store.all()[Math.min(index, store.all().length - 1)];
       if (next && select(next.id)) render();
       else nav.back();

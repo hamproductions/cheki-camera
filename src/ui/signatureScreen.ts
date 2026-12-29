@@ -125,14 +125,16 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
     try {
       const blob = await own.editor.signature(), signature = blob && { key: own.key, blob };
       let previous: Photo | undefined;
-      await store.update(own.id, (photo) => {
+      const writing = store.update(own.id, (photo) => {
         if (!sameCrop(photo, own.photo) || photoState(photo) !== "ready") throw new Error("Crop changed. Reopen Signature.");
         previous = photo;
         return { signature };
       });
-      if (previous) onCommit(previous);
-      notify("Signature saved.");
+      if (!previous) return await writing;
+      onCommit(previous);
       if (session === own) nav.back();
+      await writing;
+      notify("Signature saved.");
     } catch (error) {
       notify(`Couldn't save the ink area: ${errorText(error)}`);
     }
