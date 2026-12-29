@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pictures } from "./pictures.mjs";
-import { pageProcesses } from "./processes.mjs";
+import { allPages, pageProcesses } from "./processes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), [url, ...rest] = process.argv.slice(2);
 const option = (name, fallback) => { const at = rest.indexOf(`--${name}`); return at < 0 ? fallback : rest[at + 1]; };
@@ -23,6 +23,7 @@ const { [engine]: browserType, devices } = createRequire(import.meta.url)(proces
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 mkdirSync(out, { recursive: true });
 
+const others = new Set(allPages());
 const browser = await browserType.launch({ args: engine === "chromium" ? ["--no-sandbox", "--mute-audio", "--use-mock-keychain", "--password-store=basic"] : [], ...(process.env.CHROME && engine === "chromium" && { executablePath: process.env.CHROME }) });
 const drawn = await pictures(browser, option("pictures", join(tmpdir(), "cheki-taps-photos")), Math.max(2, count)), files = drawn.slice(0, count);
 const context = await browser.newContext({ ...devices[engine === "webkit" ? "iPhone 15" : "Pixel 7"], locale: "en-US", acceptDownloads: true });
@@ -37,6 +38,8 @@ await page.addInitScript(() => { const capture = Element.prototype.setPointerCap
 await page.goto(url);
 await page.waitForFunction(() => crossOriginIsolated && document.readyState === "complete");
 await sleep(4000);
+
+const own = new Set(allPages().filter((pid) => !others.has(pid)));
 
 /** Where things are, learned on finished photos. */
 const places = {};
@@ -82,12 +85,12 @@ await page.locator("#censor-view .appbar-start button").first().tap(); await sle
 await go("#done");
 await go("[data-tab=camera]");
 
-const brake = slow > 1 ? spawn(process.execPath, [join(here, "slow.mjs"), String(slow)], { stdio: "inherit" }) : null;
+const brake = slow > 1 ? spawn(process.execPath, [join(here, "slow.mjs"), String(slow), ...own], { stdio: "inherit" }) : null;
 await sleep(1200);
 const calibration = await page.evaluate(() => { const t = performance.now(); let x = 0; for (let i = 0; i < 3e7; i++) x = (x * 31 + i) % 1000003; return performance.now() - t + x * 0; });
 await sleep(1000);
 await page.evaluate(() => { const { blocks, seen, frames } = window.__taps; blocks.length = frames.length = 0; seen.splice(0, seen.length - 1); });
-const profiler = rest.includes("--profile") ? await context.newCDPSession(page) : null;
+const profiler = engine === "chromium" && rest.includes("--profile") ? await context.newCDPSession(page) : null;
 await profiler?.send("Profiler.enable").then(() => profiler.send("Profiler.setSamplingInterval", { interval: 500 })).then(() => profiler.send("Profiler.start"));
 
 const taps = [], waits = [], show = ({ name, first, full }) => console.log(name.padEnd(34), (first === null ? "nothing" : `${first} ms`).padStart(12), (full === null ? "never" : `${full} ms`).padStart(10));
@@ -112,14 +115,16 @@ async function tap(name, place, want = () => true, { act, wait = 350 } = {}) {
   if (full === null) console.log("  shown instead:", JSON.stringify(Object.fromEntries(Object.entries((await states()).at(-1)[1]).filter(([, value]) => value))));
   await sleep(wait);
 }
-/** How long after it was opened a photo shows something that has to be made first. Not a tap, so it counts nowhere. */
+/** How long after its last change a photo shows something that has to be made first. Not a tap, so it counts nowhere. */
 async function appears(name, there) {
-  const opened = taps.find(({ name }) => name === "open a waiting photo").at, limit = Date.now() + 4 * GIVE_UP_MS;
-  let found;
-  while (!(found = (await states()).find(([at, state]) => at > opened && there(state))) && Date.now() < limit) await sleep(100);
-  const seconds = found ? Math.round((found[0] - opened) / 100) / 10 : null;
-  waits.push({ name, seconds });
-  console.log(`${name}: ${seconds === null ? "never" : `${seconds} s after it was opened`}`);
+  const from = taps.at(-1).at, limit = Date.now() + 4 * GIVE_UP_MS, open = taps.find(({ name }) => name === "open a waiting photo").at;
+  let seen = await states();
+  while (!there(seen.at(-1)[1]) && Date.now() < limit) { await sleep(100); seen = await states(); }
+  const since = seen.findLastIndex(([, state]) => !there(state)) + 1, at = seen[since]?.[0] ?? null;
+  const seconds = at && Math.round(Math.max(0, at - from) / 100) / 10;
+  waits.push({ name, seconds, sinceOpened: at && Math.round((at - open) / 100) / 10 });
+  console.log(`${name}: ${at === null ? "never" : `${seconds} s after the last change, ${waits.at(-1).sinceOpened} s after it was opened`}`);
+  await sleep(300);
 }
 
 /** A quick swipe over the photo, made up inside the page: after a swipe sent from outside Chrome loses the next tap, on any page. */
@@ -144,7 +149,7 @@ const STRIP_STEP = 56;
 const ANSWERS = ["screen", "sheet", "counter", "hero", "print", "source", "corners", "turns", "type", "only", "beauty", "before", "save", "line", "ink", "censor", "toast"];
 const is = (key, value) => (state) => state[key] === value, changed = (key) => (state, was) => state[key] !== was[key];
 
-const begun = Date.now(), weights = [], weigh = () => weights.push(Math.round(Math.max(...pageProcesses(process.pid).map(({ megabytes }) => megabytes))));
+const begun = Date.now(), weights = [], weigh = () => weights.push(Math.round(Math.max(...pageProcesses(process.pid, own).map(({ megabytes }) => megabytes))));
 weigh();
 const scale = setInterval(weigh, 1500);
 await tap(`choose ${count} photos`, null, (state) => Number(state.badge) > 1, { act: () => page.setInputFiles("#import", files) });

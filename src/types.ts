@@ -117,8 +117,6 @@ export type SaveInput = {
   look?: Size | null;
   preview: boolean;
   background?: boolean;
-  /** Started when the save sheet opens, before anyone taps Save, so it may be given up. */
-  cancellable?: boolean;
   /** The second try after the cleaning broke down: smaller tiles, no graphics chip, and the simple filter when that fails too. */
   careful?: boolean;
   /** Only `look` is wanted, no file. */
@@ -172,7 +170,6 @@ export type EngineRequest =
   | { id: number; type: "live"; frame: ImageBitmap; mode?: Format; calm?: boolean }
   | { id: number; type: "quick"; frame: ImageBitmap; quad: Quad }
   | { id: number; type: "warm"; mode?: Format | "ink" }
-  | { id: number; type: "cancel" }
   /** Gives up the job of that number, and only that one. */
   | { id: number; type: "stop" };
 

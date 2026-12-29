@@ -15,8 +15,8 @@ const REST_MS = 1200;
 const ENOUGH_CORES = 6;
 const EDITORS = ["crop-view", "enhance-view", "signature-view", "censor-view"];
 
-/** The photo being worked on while nobody waits for anything. */
-let own = "";
+/** What is being done while nobody waits for anything. */
+let own: { id: string; stop: AbortController } | null = null;
 let held = false;
 /** Somebody now waits for what is being prepared, so it runs on although they are doing something. */
 let kept = false;
@@ -25,21 +25,24 @@ let kept = false;
 export const editing = () => EDITORS.includes(nav.screen());
 
 const free = () => !held && !document.hidden && !cameraUse.open() && !queue.busy() && !queue.waiting() && !editing() && !document.querySelector("dialog[open]");
-export const mayContinue = () => kept || free() && (!own || own === attention.viewed());
+export const mayContinue = () => kept || free() && (!own || own.id === attention.viewed());
+/** Gives up what is being done in spare time, as soon as somebody wants something else. */
+export const stopSpare = () => own?.stop.abort();
+const reconsider = () => { if (own && !mayContinue()) stopSpare(); };
 
 export function keepSpare(on: boolean) {
   if (kept === on) return;
   kept = on;
-  if (!on) void work();
+  reconsider();
 }
 
 /** Keeps the engine free while photos are being saved. */
 export function holdSpare(on: boolean) {
   held = on;
-  if (on && own) engine.cancelBackground();
+  reconsider();
 }
 
-let prepare: ((photo: Photo) => Promise<boolean>) | null = null;
+let prepare: ((photo: Photo, signal: AbortSignal) => Promise<boolean>) | null = null;
 
 /** Work for when nothing else is left to do for the open photo, repeated for as long as it finds something. */
 export const whenSpare = (task: typeof prepare) => { prepare = task; };
@@ -62,10 +65,7 @@ async function merge({ id, original, burst, geometry }: Photo) {
 
 /** The open photo gets its signature, its larger and cleaner picture and its file ahead of time. All others get them when they are opened or saved. */
 async function work() {
-  if (own) {
-    if (!mayContinue()) engine.cancelBackground();
-    return;
-  }
+  if (own) return reconsider();
   const photo = store.get(attention.viewed());
   if (!photo || photoState(photo) !== "ready" || !free()) return;
   if (inkDue(photo)) {
@@ -73,19 +73,20 @@ async function work() {
     if (navigator.hardwareConcurrency < ENOUGH_CORES) return void found.then(work);
   }
   if (!attention.resting(REST_MS)) return;
-  own = photo.id;
+  const { signal } = (own = { id: photo.id, stop: new AbortController() }).stop;
   let more = false;
   try {
-    if (photo.upscaleDue) more = await makePrint(photo, undefined, { spare: true });
+    if (photo.upscaleDue) more = await makePrint(photo, undefined, { spare: signal });
     else if (photo.burst && !unmerged.has(photo.id)) more = await merge(photo);
-    else more = !!await prepare?.(photo);
+    else more = !!await prepare?.(photo, signal);
   } finally {
-    own = "";
+    own = null;
   }
   if (more) void work();
 }
 
 setInterval(work, CHECK_MS);
 queue.whenEmpty(work);
+store.subscribe(reconsider);
 attention.subscribe(work);
-document.addEventListener("visibilitychange", () => { if (document.hidden) void work(); });
+document.addEventListener("visibilitychange", reconsider);

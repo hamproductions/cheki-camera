@@ -3,7 +3,7 @@ import { loadOpenCv } from "../imaging/openCvScan";
 import { warmUpscale } from "../imaging/upscale";
 import { warmType } from "../imaging/warm";
 import type { EngineRequest, EngineResponse, Format } from "../types";
-import { backgroundTicket, cancelBackground, CANCELLED, interruptible, stopJob } from "./background";
+import { CANCELLED, interruptible, stopJob } from "./background";
 import { toPng } from "./codec";
 import { carryOver, censorEffect, composeBase, cut, develop, look, picture } from "./desk";
 import { ModelError } from "./errors";
@@ -57,18 +57,18 @@ async function warm(id: number, mode?: Format | "ink") {
   return null;
 }
 
-function handle(request: Exclude<EngineRequest, { type: "cancel" | "stop" | "unwrite" | "write" | "ink" }>, ticket: number) {
+function handle(request: Exclude<EngineRequest, { type: "stop" | "unwrite" | "write" | "ink" }>) {
   if (request.type === "process") {
     const process = () => processPhoto(request.input, (progress) => send({ id: request.id, progress }));
     if (!request.input.background) prepareCleaning();
-    return interruptible(request.id, request.input.background ? ticket : null, process);
+    return interruptible(request.id, process);
   }
   if (request.type === "live") return detectLive(request.frame, request.mode, request.calm);
   if (request.type === "quick") return quickCrop(request.frame, request.quad);
   if (request.type === "save") startTrace((progress) => send({ id: request.id, progress }), SAVE_SPAN);
   if (request.type === "save") {
     const { input, port, job = 0 } = request, make = () => (port ? sendPicture(input, port, job) : saveFile(input)).finally(endTrace);
-    return input.background || input.cancellable ? interruptible(request.id, ticket, make) : make();
+    return interruptible(request.id, make);
   }
   if (request.type === "release") return releaseSave();
   if (request.type === "merge") return mergeNegative(request.input);
@@ -94,13 +94,11 @@ function write({ input, port, job }: Extract<EngineRequest, { type: "write" }>) 
 }
 
 self.addEventListener("message", async ({ data }: MessageEvent<EngineRequest>) => {
-  if (data.type === "cancel") return cancelBackground();
   if (data.type === "stop") return stopJob(data.id);
   if (data.type === "unwrite") return stopWriting(data.job);
   if (data.type === "ink") return bringInk(data.job, data.signature);
-  const ticket = backgroundTicket();
   try {
-    send({ id: data.id, result: await (data.type === "write" ? write(data) : enqueue<unknown>(() => handle(data, ticket))) });
+    send({ id: data.id, result: await (data.type === "write" ? write(data) : enqueue<unknown>(() => handle(data))) });
     if (data.type === "warm" && data.mode !== "ink" && !LIVE_WORKER) warmExtras().catch((error) => console.warn("Engine warm-up failed", error));
   } catch (error) {
     if (!(error instanceof Error && error.message === CANCELLED)) console.warn("Engine request failed", error);

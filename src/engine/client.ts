@@ -113,8 +113,8 @@ const twice = <T>(make: (careful: boolean) => Promise<T>) => make(false).catch((
 
 type Printed = WrittenPng & { look: Promise<Look | null> };
 
-async function saveAlone(input: SaveInput, onProgress?: Pending["onProgress"]): Promise<Printed> {
-  const { blob, look, ...how } = await still.call<SavedFile>({ type: "save", input }, [], onProgress);
+async function saveAlone(input: SaveInput, onProgress?: Pending["onProgress"], signal?: AbortSignal): Promise<Printed> {
+  const { blob, look, ...how } = await still.call<SavedFile>({ type: "save", input }, [], onProgress, signal);
   return { ...how, blob: blob!, look: Promise.resolve(look ?? null) };
 }
 
@@ -123,10 +123,10 @@ async function saveAlone(input: SaveInput, onProgress?: Pending["onProgress"]): 
  * both workers hear of the file at once: they have to take several files in the same order, or each waits for the
  * other. If the second worker fails, the first one writes the file alone.
  */
-async function saveBeside(input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"]): Promise<Printed> {
+async function saveBeside(input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"], signal?: AbortSignal): Promise<Printed> {
   const { port1, port2 } = new MessageChannel(), { surface, taken, inches } = input;
   const job = ++jobs;
-  const picture = still.call<SavedFile>({ type: "save", input, port: port1, job }, [port1], onProgress), look = picture.then((made) => made.look ?? null);
+  const picture = still.call<SavedFile>({ type: "save", input, port: port1, job }, [port1], onProgress, signal), look = picture.then((made) => made.look ?? null);
   const failed = new Promise<never>((_, reject) => picture.catch((error) => {
     writer.post({ type: "unwrite", id: 0, job });
     reject(error);
@@ -140,8 +140,9 @@ async function saveBeside(input: SaveInput, signature: Promise<Blob | null>, onP
     written.catch(() => undefined);
     still.post({ type: "unwrite", id: 0, job });
     await picture;
+    if (signal?.aborted) throw error;
     console.warn("Could not write beside the cleaning, writing afterwards", error);
-    return { ...await saveAlone({ ...input, signature: await signature }, onProgress), look };
+    return { ...await saveAlone({ ...input, signature: await signature }, onProgress, signal), look };
   }
 }
 
@@ -160,18 +161,17 @@ export const engine = {
   live: (frame: ImageBitmap, mode?: Format, calm = false) => live.call<LiveResult>({ type: "live", frame, mode, calm }, [frame]).finally(outlined),
   quick: (frame: ImageBitmap, quad: Quad) => frames.call<Blob>({ type: "quick", frame, quad }, [frame]),
   /** A preview only draws on the stored crop, so it never waits for a print that is being cleaned. */
-  save: (input: SaveInput, onProgress?: Pending["onProgress"]) => input.preview ? frames.call<SavedFile>({ type: "save", input }, [], onProgress) : twice((careful) => still.call<SavedFile>({ type: "save", input: { ...input, careful } }, [], onProgress)),
+  save: (input: SaveInput, onProgress?: Pending["onProgress"], signal?: AbortSignal) => input.preview ? frames.call<SavedFile>({ type: "save", input }, [], onProgress) : twice((careful) => still.call<SavedFile>({ type: "save", input: { ...input, careful } }, [], onProgress, signal)),
   /** Part of a picture, without loss. */
   cut: (source: Blob | ImageBitmap, area: Area) => frames.call<Blob>({ type: "cut", source, area }),
   png: (frame: ImageBitmap) => frames.call<Blob>({ type: "png", frame }, [frame]),
   merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
   releaseSave: () => still.call<null>({ type: "release" }),
-  savePrint: (input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"]) => twice(async (careful) => careful ? saveAlone({ ...input, careful, signature: await signature }, onProgress) : saveBeside(input, signature, onProgress)),
+  savePrint: (input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"], signal?: AbortSignal) => twice(async (careful) => careful ? saveAlone({ ...input, careful, signature: await signature }, onProgress, signal) : saveBeside(input, signature, onProgress, signal)),
   /** `asked`: somebody tapped Find, so even very little ink counts. */
   signature: (image: Blob, window?: Rect | null, asked = false) => writer.call<SignatureLayer | null>({ type: "signature", image, window, asked }),
   warm: (onProgress?: Pending["onProgress"], mode?: Format) => firstOutline.then(() => still.call<null>({ type: "warm", mode }, [], onProgress)),
   /** Gets the second worker ready while the first print is still being processed. */
   warmWriter: () => void writer.call<null>({ type: "warm", mode: "ink" }).catch((error) => console.warn("Could not prepare the signature search", error)),
-  warmLive,
-  cancelBackground: () => still.post({ type: "cancel", id: 0 })
+  warmLive
 };

@@ -126,8 +126,8 @@ idle(() => {
 
 const isStopped = (error: unknown) => error instanceof Error && error.message === CANCELLED;
 
-/** `spare`: an enlarged version made when nothing else is to do, which any other work may stop. False when it was given up. */
-export async function makePrint({ id, original, settings, formatChosen, analyses }: Photo, report: (progress: StageProgress) => void = () => {}, { spare = false, enlarge = spare }: { spare?: boolean; enlarge?: boolean } = {}) {
+/** `enlarge`: a small print is made again at its larger size, `spare` when nobody waits for that, until the signal. False when it was given up. */
+export async function makePrint({ id, original, settings, formatChosen, analyses }: Photo, report: (progress: StageProgress) => void = () => {}, { spare, enlarge = !!spare }: { spare?: AbortSignal; enlarge?: boolean } = {}) {
   const key = renderKey(settings), stop = new AbortController();
   const stale = (photo: Photo) => renderKey(photo.settings) !== key;
   let result: ProcessResult;
@@ -136,7 +136,7 @@ export async function makePrint({ id, original, settings, formatChosen, analyses
     engine.warmWriter();
   }
   try {
-    result = await engine.process({ id, original, settings, formatChosen, analyses, background: spare, enlarge }, report, stop.signal);
+    result = await engine.process({ id, original, settings, formatChosen, analyses, background: !!spare, enlarge }, report, spare ?? stop.signal);
   } catch (error) {
     if (isStopped(error)) return false;
     if (enlarge) {

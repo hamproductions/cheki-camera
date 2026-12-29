@@ -8,7 +8,7 @@ import { handOver } from "./handOver";
 import { crispKey, files, FILTER } from "./fileCache";
 import { makePrint, queue } from "./queue";
 import { ensureInk, inkDue } from "./signatures";
-import { editing, keepSpare, mayContinue, whenSpare } from "./spare";
+import { editing, keepSpare, mayContinue, stopSpare, whenSpare } from "./spare";
 import { roomLeft, store } from "./store";
 import { analysisKey, censorNeedsReview, censorOf, Look, Photo, photoState, SaveInput, signatureOf } from "./types";
 import { errorText, notify } from "./ui/dom";
@@ -63,10 +63,10 @@ const roughLook = (photo: Photo) => !!photo.size && !!photo.geometry && photo.cr
 /** Swaps the stored crop, and only that: whatever else changed meanwhile stays, and another crop is left alone. */
 const refine = ({ id, renderedKey, geometry }: Photo, look?: Look | null) => store.keep(id, (current) => current.renderedKey === renderedKey && String(current.geometry) === String(geometry) ? { crisp: crispKey(renderedKey), ...look } : {});
 
-type BuildOptions = { preview?: boolean; background?: boolean; cancellable?: boolean; lookOnly?: boolean; shiny?: boolean; dropped?: () => boolean; onShare?: (share: number) => void; /** The same photo once its signature was looked for, when that is still under way. */ settled?: Promise<Photo> | null };
+type BuildOptions = { preview?: boolean; background?: boolean; lookOnly?: boolean; shiny?: boolean; signal?: AbortSignal; onShare?: (share: number) => void; /** The same photo once its signature was looked for, when that is still under way. */ settled?: Promise<Photo> | null };
 
 /** The saved file: rendered again from the original at full size. The PNG has no lossy step on the way. */
-async function build(photo: Photo, kind: ExportKind, { preview = false, background = false, cancellable = false, lookOnly = false, shiny = shine.get(), dropped, onShare, settled = null }: BuildOptions = {}): Promise<SavedPrint> {
+async function build(photo: Photo, kind: ExportKind, { preview = false, background = false, lookOnly = false, shiny = shine.get(), signal, onShare, settled = null }: BuildOptions = {}): Promise<SavedPrint> {
   const name = await baseName(photo);
   if (kind === "original") return { blob: photo.original, name: `${name}-original.${extension(photo.original.type)}` };
   if (photoState(photo) !== "ready") throw new Error("Wait for this photo to finish processing.");
@@ -76,11 +76,11 @@ async function build(photo: Photo, kind: ExportKind, { preview = false, backgrou
   if (!safe || !photo.size) throw new Error("Crop this photo first.");
   const taken = preview ? null : await takenAt(photo.original, photo.createdAt / 1000);
   const surface = shiny ? surfaceOf(photo) : null, inches = filmInches(photo);
-  if (background && !mayContinue() || dropped?.()) throw new Error(CANCELLED);
+  if (background && !mayContinue() || signal?.aborted) throw new Error(CANCELLED);
   const due = !preview && roughLook(photo);
-  const input: SaveInput = { ...safe, look: due ? photo.size : null, preview, background, cancellable, lookOnly, type: `image/${kind}`, surface, signature: shiny ? safe.signature : null, taken, inches }, share = ({ fraction }: { fraction: number }) => onShare?.(fraction);
+  const input: SaveInput = { ...safe, look: due ? photo.size : null, preview, background, lookOnly, type: `image/${kind}`, surface, signature: shiny ? safe.signature : null, taken, inches }, share = ({ fraction }: { fraction: number }) => onShare?.(fraction);
   const signature = settled ? settled.then(safeSave).then((latest) => shiny && latest ? latest.signature : null) : Promise.resolve(input.signature);
-  const { look, blob, ...saved } = await (beside ? engine.savePrint(input, signature, share) : engine.save(input, share));
+  const { look, blob, ...saved } = await (beside ? engine.savePrint(input, signature, share, signal) : engine.save(input, share, signal));
   if (!blob) throw new Error("No file was made.");
   if (!preview) markCleaning(photo, !!saved.rough);
   /** Somebody who waits for the file gets it first. */
@@ -223,7 +223,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) clea
  * Makes the lossless file of the open print, so that saving only has to hand it over, and the cleaner picture on screen
  * with it. True when there may be more to do.
  */
-async function prepareFile(photo: Photo) {
+async function prepareFile(photo: Photo, signal: AbortSignal) {
   if (censorNeedsReview(photo)) return false;
   const room = await roomLeft(FILES_SHARE), shiny = shine.get(), first = await fileKey(photo, shiny), version = `${photo.id}|${first}`;
   if (unmade.has(version)) return false;
@@ -233,7 +233,7 @@ async function prepareFile(photo: Photo) {
     const onShare = (share: number) => { if (preparing) { preparing.share = share; preparing.watch?.(share); } };
     const settled = wanted && shiny && inkDue(photo) ? settle(photo) : null, key = settled ? settled.then((now) => fileKey(now, shiny)) : Promise.resolve(first);
     key.catch(() => undefined);
-    const file = build(photo, "png", { background: true, lookOnly: !wanted, shiny, onShare, settled });
+    const file = build(photo, "png", { background: true, lookOnly: !wanted, shiny, signal, onShare, settled });
     preparing = wanted ? { id: photo.id, key, file, share: 0 } : null;
     const { blob, reduced, rough, unrefined } = await file;
     const now = store.get(photo.id);
@@ -275,7 +275,7 @@ async function current(id: string) {
 
 const DUE = "due";
 
-type Prepared = { id: string; parts: unknown[]; file: ReturnType<typeof printFile>; claimed?: boolean; dropped?: boolean; share: number; watch?: (share: number) => void };
+type Prepared = { id: string; parts: unknown[]; file: ReturnType<typeof printFile>; claimed?: boolean; stop: AbortController; share: number; watch?: (share: number) => void };
 let prepared: Prepared | null = null;
 let sheet = 0;
 
@@ -288,9 +288,9 @@ const stillFits = (photo: Photo) => prepared?.id === photo.id && partsOf(photo).
 function losslessOf(photo: Photo) {
   const parts = partsOf(photo);
   if (!prepared || !stillFits(photo)) {
-    const own = { id: photo.id, parts, share: 0 } as Prepared;
+    const own = { id: photo.id, parts, share: 0, stop: new AbortController() } as Prepared;
     const onShare = (share: number) => { own.share = share; own.watch?.(share); };
-    own.file = printFile(photo, { cancellable: true, dropped: () => !!own.dropped, onShare });
+    own.file = printFile(photo, { signal: own.stop.signal, onShare });
     prepared = own;
     own.file.catch(() => { if (prepared === own) prepared = null; });
     queue.yieldTo(own.file);
@@ -301,7 +301,7 @@ function losslessOf(photo: Photo) {
 export async function exportPreview(photo: Photo) {
   const own = sheet;
   if (preparing?.id === photo.id) keepSpare(true);
-  else if (!stillFits(photo)) engine.cancelBackground();
+  else if (!stillFits(photo)) stopSpare();
   const { blob } = await build(photo, "jpeg", { preview: true });
   void ensureLarge(photo.id).then(() => {
     const latest = store.get(photo.id);
@@ -312,10 +312,7 @@ export async function exportPreview(photo: Photo) {
 
 export function endPreview() {
   sheet++;
-  if (prepared && !prepared.claimed) {
-    prepared.dropped = true;
-    if (!preparing) engine.cancelBackground();
-  }
+  if (prepared && !prepared.claimed) prepared.stop.abort();
   if (!prepared?.claimed) keepSpare(false);
   prepared = null;
   void engine.releaseSave();

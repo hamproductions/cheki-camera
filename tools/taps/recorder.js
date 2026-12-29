@@ -16,15 +16,25 @@
   };
   pulse.port2.postMessage(0);
 
-  const q = (selector) => document.querySelector(selector);
+  /** Looking must cost next to nothing, so everything that always exists is only searched for once. */
+  const known = new Map();
+  const q = (selector) => {
+    const found = known.get(selector);
+    if (found?.isConnected) return found;
+    const e = document.querySelector(selector);
+    if (e && /^#[\w-]+$/.test(selector)) known.set(selector, e);
+    return e;
+  };
+  let screens = null, sheets = null;
   const text = (selector) => q(selector)?.textContent.trim().slice(0, 90) ?? "";
   const shows = (selector) => { const e = q(selector); return !!e && !e.hidden && !e.closest("[hidden]"); };
   const picture = (image) => image && !image.hidden && image.complete && image.naturalWidth ? image.currentSrc.slice(-12) : "";
   const look = () => ({
-    screen: [...document.querySelectorAll(".screen")].find((e) => !e.hidden)?.id ?? "",
-    sheet: q("dialog[open]")?.id ?? "",
-    tiles: document.querySelectorAll("#photos-grid li").length,
+    screen: (screens ??= [...document.querySelectorAll(".screen")]).find((e) => !e.hidden)?.id ?? "",
+    sheet: (sheets ??= [...document.querySelectorAll("dialog")]).find((e) => e.open)?.id ?? "",
+    tiles: q("#photos-grid").childElementCount,
     badge: text("#review .badge"),
+    shutter: !!q("#viewfinder")?.classList.contains("captured"),
     counter: text("#counter"),
     hero: picture(q("#pending-image")) || picture(q("#result-preview .foil-card img")),
     print: shows("#result-preview .foil-card"),
