@@ -1,60 +1,26 @@
-name: Check a branch
-
+name: Look at the published page
 on:
   push:
     branches: [fix/two-windows]
-
 permissions:
   contents: read
-
 env:
   DO_NOT_TRACK: '1'
-
 jobs:
-  check:
+  look:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        version: [live, new]
     steps:
       - uses: actions/checkout@v7
-      - if: matrix.version == 'live'
-        run: git fetch --depth 1 origin main && git checkout FETCH_HEAD -- src
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.4
-      - run: bun install --frozen-lockfile
-      - run: bunx tsc
-        if: matrix.version == 'new'
-      - run: for f in tools/*.test.ts; do bun test $f || bad=1; done; exit ${bad:-0}
-        continue-on-error: ${{ matrix.version == 'live' }}
-  browser:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        version: [live, new]
-    name: browser ${{ matrix.version }}
-    steps:
-      - uses: actions/checkout@v7
-      - if: matrix.version == 'live'
-        run: git fetch --depth 1 origin main && git checkout FETCH_HEAD -- src
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.4
-      - run: bun install --frozen-lockfile && node scripts/build.mjs
       - run: |
           pip install --break-system-packages -q playwright pillow
           mkdir -p /tmp/pictures && cd /tmp/pictures
           curl -fsSL --retry 3 -A "Mozilla/5.0 (compatible; test)" -o a.jpg "https://upload.wikimedia.org/wikipedia/commons/1/1b/Al_Quie_1977_congressional_photo.jpg"
           for n in b c d e; do cp a.jpg $n.jpg; done
-      - run: python .github/check/two_windows.py dist /tmp/pictures /tmp/out
+      - run: python .github/check/two_windows.py https://hamproductions.github.io/cheki-camera/ /tmp/pictures /tmp/out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: browser-${{ matrix.version }}
+          name: published
           path: /tmp/out
           retention-days: 2

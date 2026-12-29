@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 
 dist, pictures, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
 out.mkdir(parents=True, exist_ok=True)
-URL = "http://localhost:3301"
+URL = dist if dist.startswith("http") else "http://localhost:3301"
 READ = """(blobs) => new Promise((r) => { const o = indexedDB.open("cheki-camera", 1); o.onsuccess = () => { const q = o.result.transaction("photos").objectStore("photos").getAll(); q.onsuccess = async () => { o.result.close(); const all = q.result.sort((a, b) => a.createdAt - b.createdAt); const list = []; for (const p of all) list.push({ id: p.id.slice(0, 4), turns: p.settings.turns, censor: !!p.censor, review: !!p.censorReview, saved: !!p.saved, original: blobs ? [...new Uint8Array(await p.original.arrayBuffer())] : null }); r(list); }; }; })"""
 SECONDS_PER_COLOR = 0.5
 COLORS = [tuple(int(255 * c) for c in colorsys.hsv_to_rgb(i / 12, 1, 1)) for i in range(12)]
@@ -34,7 +34,10 @@ def two_windows(p):
         page.set_default_timeout(30000)
         page.on("download", files.append)
         page.on("pageerror", lambda e: print("PAGE ERROR", str(e)[:200]))
+        page.route("**/*", lambda route: route.continue_() if route.request.method in ("GET", "HEAD") else route.abort())
         page.goto(URL)
+        page.wait_for_timeout(1500)
+        print("version", page.evaluate("document.getElementById('app-version').textContent"))
         return page
     names = sorted(str(f) for f in pictures.glob("*.jpg"))
     one = window()
@@ -145,7 +148,7 @@ def quick_shots(p):
     found["quick shots that show what was tapped"] = f"{right} of {len(seen)}, stored {len(stored)}"
     browser.close()
 
-server = subprocess.Popen(["node", "scripts/serve.mjs"], env={"PORT": "3301", "HOST": "localhost", "PATH": __import__("os").environ["PATH"]}, stdout=subprocess.DEVNULL)
+server = None if URL == dist else subprocess.Popen(["node", "scripts/serve.mjs"], env={"PORT": "3301", "HOST": "localhost", "PATH": __import__("os").environ["PATH"]}, stdout=subprocess.DEVNULL)
 time.sleep(1.5)
 try:
     with sync_playwright() as p:
@@ -153,5 +156,5 @@ try:
             try: step(p)
             except Exception as error: print("STEP FAILED", step.__name__, str(error)[:600])
 finally:
-    server.terminate()
+    if server: server.terminate()
 for key, value in found.items(): print(key, ":", value)
