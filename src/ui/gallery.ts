@@ -33,7 +33,7 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
       notice = document.createElement("button");
       notice.type = "button";
       notice.className = "photo-notice";
-      notice.innerHTML = "<span>Edges filled</span><strong>Check crop</strong>";
+      notice.innerHTML = "<span>Missing edges filled in</span><strong>Check crop</strong>";
       notice.addEventListener("click", () => onCheckCrop(id));
       item.append(notice);
     }
@@ -85,7 +85,7 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
     const ids = chosen().map((photo) => photo.id);
     confirmDelete(ids.length === 1 ? "Delete this photo?" : `Delete ${ids.length} photos?`, () => {
       void nav.back();
-      Promise.all(ids.map((id) => store.remove(id))).catch((error) => notify(`Couldn't delete: ${errorText(error)}`));
+      Promise.all(ids.map((id) => store.remove(id))).catch((error) => notify(`Couldn't delete the photo. Try again. (${errorText(error)})`));
     });
   });
   $("private-save").addEventListener("click", () => saveMany(store.all().map((photo) => photo.id)));

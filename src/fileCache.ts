@@ -39,7 +39,7 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
   return new Promise<T>((resolve, reject) => {
     const request = run(transaction.objectStore(STORE));
     transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = () => reject(transaction.error ?? new Error("Storage write failed"));
+    transaction.onabort = () => reject(transaction.error ?? new Error("This device is out of space. Free up some space."));
   });
 }
 

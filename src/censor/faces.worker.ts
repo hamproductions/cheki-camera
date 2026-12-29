@@ -38,7 +38,7 @@ function detectTile(model: MpDetector, bitmap: ImageBitmap, tile: Tile): Face[] 
   const scale = Math.min(1, MAX_TILE_SIDE / Math.max(tile.w, tile.h));
   const width = Math.max(1, Math.round(tile.w * scale)), height = Math.max(1, Math.round(tile.h * scale));
   const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Canvas unavailable");
+  if (!context) throw new Error("Couldn't show the photo. Close other tabs, then try again.");
   context.imageSmoothingQuality = "high";
   context.drawImage(bitmap, tile.x, tile.y, tile.w, tile.h, 0, 0, width, height);
   return model.detect(context.getImageData(0, 0, width, height)).detections.flatMap(({ boundingBox, categories }) => boundingBox ? [{

@@ -12,6 +12,6 @@ export function ensurePlain({ id }: Photo) {
   const { original, settings, analyses, renderedKey } = photo;
   engine.process({ id, original, settings: { ...settings, enhance: false }, formatChosen: true, analyses }, () => {})
     .then(({ plain }) => store.update(id, (current) => current.renderedKey === renderedKey ? { plain } : {}))
-    .catch((error) => notify(`Couldn't prepare the before image: ${errorText(error)}`))
+    .catch((error) => notify(`Couldn't load the before photo. Try again. (${errorText(error)})`))
     .finally(() => building.delete(id));
 }

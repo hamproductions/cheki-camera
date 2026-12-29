@@ -1,11 +1,11 @@
 import { errorText, notify } from "./dom";
 
 export const explain = (message: string) =>
-  /quota/i.test(message) ? "Storage is full. Delete some photos or free space, then try again." : message;
+  /quota/i.test(message) ? "Storage is full. Delete some photos or free up space, then try again." : message;
 
 const report = (reason: unknown) => {
   console.error(reason);
-  notify(`Something went wrong. ${explain(errorText(reason))}`);
+  notify(`Something went wrong. Try again. (${explain(errorText(reason))})`);
 };
 
 export function catchAll() {

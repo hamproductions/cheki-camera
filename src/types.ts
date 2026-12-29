@@ -217,7 +217,7 @@ export function censorOf({ censor, renderedKey }: Pick<Photo, "censor" | "render
   return key && censor && savedSignatureKey(censor.key) === key ? censor : null;
 }
 
-export const CENSOR_REVIEW = "Review censor for this crop before saving.";
+export const CENSOR_REVIEW = "Check the hidden areas in this crop before saving.";
 
 export const censorNeedsReview = (photo: Photo) => !!photo.censorReview || !!photo.censor && !censorOf(photo);
 

@@ -66,7 +66,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     const stuck = state === "corners" || state === "error";
     $("save-censor-state").textContent = state === "corners" ? "No print found. Set the corners first."
       : state === "error" ? explain(photo.error)
-        : !ready ? "Not finished yet. It is saved as soon as it is." : needsReview ? "Review censor for this crop before saving." : censor ? "Censor on: faces and marked areas are hidden" : "Censor off";
+        : !ready ? "Still processing. Tap Save photo now and it saves when it's done." : needsReview ? "Check the hidden areas in this crop before saving." : censor ? "Censor on: faces and marked areas are hidden" : "Censor off";
     for (const id of ["export-png", "save-censor", "save-formats"]) $(id).hidden = stuck;
     $("save-corners").hidden = $("save-free").hidden = state !== "corners";
     $("save-original").hidden = ready;
@@ -74,7 +74,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
       preview.src = urlFor(picture);
       preview.hidden = false;
     }
-    $("save-censor").textContent = censor ? "Edit censor" : "Censor before saving";
+    $("save-censor").textContent = censor ? "Edit hidden areas" : "Censor before saving";
     const show = (blob: Blob) => {
       if (own !== generation) return;
       releasePreview();

@@ -26,7 +26,7 @@ async function analyze(source: RGBAImage, { format, chekiType }: Settings, detec
     return { quad: null, candidates: [], kind: "unknown", oriented: false, itemType: null, imageSize: { width, height } };
   }
   const result = await AutoCropper.analyze(source, { mode: format, chekiType }, detection);
-  if (!result) throw new Error("Couldn't analyse this photo.");
+  if (!result) throw new Error("Couldn't analyze this photo. Try again.");
   return { quad: result.quad, candidates: result.candidates ?? [], selectionCandidates: result.selectionCandidates ?? result.candidates ?? [], kind: result.kind, inner: result.inner ?? null, oriented: !!result.oriented, confidence: result.confidence, itemType: result.itemType?.type ?? null, imageSize: result.imageSize, carefulTurns: true, fourViews: true, leaning: true };
 }
 

@@ -23,7 +23,7 @@ const CAMERA_ERRORS: Record<string, string> = {
   NotAllowedError: "Camera access is blocked. Allow it in your browser's site settings, then turn the camera on. Import still works.",
   NotFoundError: "No camera found. Import photos instead.",
   NotReadableError: "Another app is using the camera. Close it, then turn the camera on.",
-  OverconstrainedError: "This camera can't provide a usable picture. Import photos instead."
+  OverconstrainedError: "This camera doesn't work with the app. Import photos instead."
 };
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -125,7 +125,7 @@ export function createCameraView() {
       if (status.textContent !== text) status.textContent = text;
       state.set({ liveStatus });
     };
-    show("loading", "Loading outline model…");
+    show("loading", "Getting the outline ready…");
     let updates = 0;
     let since = performance.now();
     try {
@@ -168,7 +168,7 @@ export function createCameraView() {
       if (own !== liveRun) return;
       console.warn("Live outline failed", error);
       clearOutline();
-      show("failed", "Live outline unavailable. The shutter still works.");
+      show("failed", "Can't show the outline. You can still take photos.");
     }
   };
 
@@ -190,7 +190,7 @@ export function createCameraView() {
       if (own !== session) return;
       const track = videoTrack();
       if (!track || !state.get().torchSupported) {
-        if (enabled) throw new Error("This camera has no controllable flash.");
+        if (enabled) throw new Error("The flash can't be used with this camera.");
         return remember({ torch: false });
       }
       try {
@@ -219,7 +219,7 @@ export function createCameraView() {
       return { error };
     };
     if (!navigator.mediaDevices?.getUserMedia) {
-      const message = "The camera needs HTTPS or localhost. Import photos instead.";
+      const message = "The camera only works on a secure page (https://). Import photos instead.";
       return fail(message, new Error(message));
     }
     state.set({ status: "starting", error: "" });
@@ -245,7 +245,7 @@ export function createCameraView() {
       $("camera-preview-size").textContent = dimensions({ width: video.videoWidth, height: video.videoHeight });
       $("camera-photo-size").textContent = still ? "Reading…" : "Same as preview";
       still?.size().then((size) => {
-        if (own === session) $("camera-photo-size").textContent = size ? `Up to ${dimensions(size)}` : "Not reported";
+        if (own === session) $("camera-photo-size").textContent = size ? `Up to ${dimensions(size)}` : "Unknown";
       });
       $("camera-off").hidden = true;
       showShutter(true);
@@ -260,7 +260,7 @@ export function createCameraView() {
     } catch (error) {
       if (own !== session) return;
       const name = error instanceof DOMException || error instanceof Error ? error.name : "";
-      return fail(CAMERA_ERRORS[name] ?? `Camera failed to start: ${errorText(error)}`, error);
+      return fail(CAMERA_ERRORS[name] ?? `Couldn't start the camera. Try again, or import photos. (${errorText(error)})`, error);
     }
   };
 

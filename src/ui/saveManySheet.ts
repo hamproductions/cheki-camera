@@ -11,17 +11,17 @@ const count = ({ saved, before, total }: Saving) => `${saved + before} of ${tota
 function notes(state: Saving) {
   const { phase, before, check, failed, reduced, rough, coarse, total, sharing, shared, downloaded } = state;
   return [
-    phase !== "done" && !sharing && total > 1 && "Your browser may ask once if several downloads are fine. Allow it.",
+    phase !== "done" && !sharing && total > 1 && "Your browser may ask to download multiple files. Tap Allow.",
     phase === "tap" && "Tap the button, then choose Save Images.",
-    phase === "done" && shared > 0 && "The pictures are in Photos.",
-    phase === "done" && downloaded > 0 && "The files went to your downloads.",
-    phase === "done" && downloaded > 1 && "Fewer files there? Allow several downloads for this site in the browser, then save all again.",
-    before > 0 && `${before} already saved and unchanged, so not saved again.`,
-    check > 0 && `${check} left out: the crop or the censor needs a check first.`,
-    failed > 0 && `${failed} left out: the file could not be made.`,
-    reduced > 0 && `${reduced} at screen size only.`,
-    coarse > 0 && `${coarse} at screen size only and with grain.`,
-    rough > 0 && `${rough} saved with grain: cleaning failed. Save them again later.`
+    phase === "done" && shared > 0 && "Your photos are in the Photos app.",
+    phase === "done" && downloaded > 0 && "The files are in your Downloads folder.",
+    phase === "done" && downloaded > 1 && "Files missing? Allow multiple downloads for this site in your browser, then save all again.",
+    before > 0 && `${before} skipped: already saved, no changes since.`,
+    check > 0 && `${check} not saved: check the crop or the hidden areas first.`,
+    failed > 0 && `${failed} couldn't be saved. Try again.`,
+    reduced > 0 && `${reduced} saved at a reduced size.`,
+    coarse > 0 && `${coarse} saved at a reduced size, with the grain left in.`,
+    rough > 0 && `${rough} saved, but the grain couldn't be removed. Try saving again later.`
   ].filter((note): note is string => !!note);
 }
 
@@ -41,7 +41,7 @@ function render() {
   }
   const loaded = !!store.all().length, interrupted = state || !loaded ? 0 : saving.interrupted();
   $("saving-banner").hidden = element.open || !state && !interrupted;
-  $("saving-text").textContent = state ? count(state) : `Saving ${interrupted} photos was interrupted.`;
+  $("saving-text").textContent = state ? count(state) : `Saving ${interrupted} photos was interrupted. Try again.`;
   $("saving-continue").textContent = state && state.phase !== "tap" ? "Details" : "Continue";
   $("saving-dismiss").hidden = !!state && (state.phase === "preparing" || state.phase === "saving");
 }

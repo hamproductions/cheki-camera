@@ -374,9 +374,9 @@ async function upToDate(id: string, kind: "jpeg" | "png", made: Made, from: Phot
 }
 
 const SLOW_MS = 400;
-const REDUCED = "Saved at screen size only. This photo is too large for this device.";
-const REDUCED_ROUGH = "Saved at screen size only and with grain. This photo is too large for this device.";
-const ROUGH = "Saved with grain: cleaning failed. Save it again later.";
+const REDUCED = "Saved at a reduced size. This photo is too large for this device.";
+const REDUCED_ROUGH = "Saved at a reduced size, with the grain left in. This photo is too large for this device.";
+const ROUGH = "Saved, but the grain couldn't be removed. Try saving again later.";
 
 export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share: number) => void) {
   const slow = watch ? 0 : setTimeout(() => notify("Saving…"), SLOW_MS), opened = sheet;
@@ -400,7 +400,7 @@ export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share
     notify(made.reduced ? made.rough ? REDUCED_ROUGH : REDUCED : made.rough ? ROUGH : "Saved.");
   } catch (error) {
     clearTimeout(slow);
-    notify(`Export failed: ${errorText(error)}`);
+    notify(`Couldn't save the photo. Try again. (${errorText(error)})`);
   } finally {
     if (opened !== sheet) void engine.releaseSave();
   }

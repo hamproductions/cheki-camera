@@ -8,7 +8,7 @@ import { $, urlFor } from "./dom";
 import { captures } from "./shots";
 import { downloadText } from "./stages";
 
-const LABELS = { pending: "Waiting", corners: "Check", error: "Failed", ready: "" };
+const LABELS = { pending: "Waiting", corners: "Needs checking", error: "Failed", ready: "" };
 const DESCRIPTIONS = { pending: "waiting to process", corners: "needs corners", error: "failed", ready: "ready" };
 const SAVED = `<span class="photo-saved" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>`;
 const CHECK = `<span class="photo-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>`;
@@ -69,11 +69,11 @@ export function createPhotoList(list: HTMLElement, onSelect: (id: string) => voi
     const [image, label] = button.children as unknown as [HTMLImageElement, HTMLSpanElement];
     const state = photoState(photo);
     showPhoto(image, photo);
-    label.textContent = button.hasAttribute("data-review") ? "Review censor" : LABELS[state];
+    label.textContent = button.hasAttribute("data-review") ? "Check hidden areas" : LABELS[state];
     button.dataset.state = state;
     const describe = (saved: boolean) => {
       button.toggleAttribute("data-saved", saved);
-      button.setAttribute("aria-label", `Photo ${index + 1}, ${button.hasAttribute("data-review") ? "censor needs review" : saved ? "saved" : DESCRIPTIONS[state]}`);
+      button.setAttribute("aria-label", `Photo ${index + 1}, ${button.hasAttribute("data-review") ? "hidden areas need checking" : saved ? "saved" : DESCRIPTIONS[state]}`);
     };
     describe(!!photo.saved && button.hasAttribute("data-saved"));
     if (photo.saved) isSaved(photo).then((saved) => { if (drawn.get(item)?.photo === photo) describe(saved); }, () => {});
@@ -148,7 +148,7 @@ export function watchProgress() {
     const batch = progress && queued > 1 ? `Processing ${progress.done + 1} of ${queued}` : "";
     const text = download ? downloadText(download)
       : progress ? `Processing ${progress.done + 1} of ${queued}: ${progress.phase.toLowerCase()}`
-        : failed ? `${failed} failed. Open a photo to retry.` : "";
+        : failed ? `${failed} couldn't be processed. Open a photo to try again.` : "";
     const value = download ? download.total ? download.done / download.total : 0
       : progress ? (progress.done + progress.fraction) / queued : 0;
     const idle = !progress && !download;

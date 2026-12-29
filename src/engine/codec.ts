@@ -30,7 +30,7 @@ function release<T>(canvas: OffscreenCanvas, result: T) {
 
 export function readBitmap(bitmap: ImageBitmap, width = bitmap.width, height = bitmap.height): RGBAImage {
   const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Canvas unavailable");
+  if (!context) throw new Error("Couldn't show the photo. Close other tabs, then try again.");
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, width, height);
   context.imageSmoothingQuality = "high";
@@ -44,7 +44,7 @@ const READ_ROWS = 1024;
 /** Reads one area of a picture without ever holding a canvas of the whole of it. */
 export function readArea(bitmap: ImageBitmap, x: number, y: number, width: number, height: number, colorSpace: PredefinedColorSpace = "srgb"): RGBAImage {
   const context = new OffscreenCanvas(width, Math.min(READ_ROWS, height)).getContext("2d", { willReadFrequently: true, colorSpace });
-  if (!context) throw new Error("Canvas unavailable");
+  if (!context) throw new Error("Couldn't show the photo. Close other tabs, then try again.");
   const data = new Uint8ClampedArray(width * height * 4);
   for (let row = 0; row < height; row += READ_ROWS) {
     const rows = Math.min(READ_ROWS, height - row);
@@ -78,7 +78,7 @@ export function decodeToRGBA(uri: string): Promise<RGBAImage> {
   if (held) return Promise.resolve(held);
   if (decoded?.uri === uri) return decoded.image;
   const blob = sources.get(uri);
-  if (!blob) return Promise.reject(new Error("Image is no longer available"));
+  if (!blob) return Promise.reject(new Error("Open the photo again: go back to the gallery and tap it."));
   const image = timed("decode", () => decodeBlob(blob).then(asOriginal));
   decoded = { uri, image };
   image.catch(() => { decoded = null; });
@@ -93,14 +93,14 @@ export function encodeJpegDataUrl(image: RGBAImage, _quality?: number): string {
 
 export function heldImage(key: string) {
   const image = images.get(key);
-  if (!image) throw new Error("Rendered image is no longer available");
+  if (!image) throw new Error("Open the photo again: go back to the gallery and tap it.");
   return image;
 }
 
 function canvasOf(image: RGBAImage) {
   const canvas = new OffscreenCanvas(image.width, image.height);
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas unavailable");
+  if (!context) throw new Error("Couldn't show the photo. Close other tabs, then try again.");
   context.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0);
   return canvas;
 }

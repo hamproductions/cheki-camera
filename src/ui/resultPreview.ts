@@ -43,7 +43,7 @@ export function createResultPreview(host: HTMLElement) {
         const before = cleanup, dispose = mountFoilPreview(host, { base, pattern: "metallic", surface, over });
         cleanup = () => { before?.(); dispose(); };
       }).catch((error) => {
-        if (own === generation) notify(`Couldn't render this photo: ${errorText(error)}`);
+        if (own === generation) notify(`Couldn't show this photo. Try again. (${errorText(error)})`);
       });
     }
   };

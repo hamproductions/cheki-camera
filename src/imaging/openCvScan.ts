@@ -49,7 +49,7 @@ export async function detectOpenCvPrint(source: RGBAImage, kind: Exclude<PrintKi
   canvas.width = source.width;
   canvas.height = source.height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas unavailable");
+  if (!context) throw new Error("Couldn't show the photo. Close other tabs, then try again.");
   context.putImageData(new ImageData(new Uint8ClampedArray(source.data), source.width, source.height), 0, 0);
   const candidates: ReferenceCandidate[] = [];
   const normalized = referenceDetect(cv, canvas, kind, candidates);

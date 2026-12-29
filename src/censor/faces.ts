@@ -19,7 +19,7 @@ function start() {
   };
   created.onerror = (event) => {
     console.error("Face worker crashed", event.message);
-    pending.forEach((request) => request.reject(new Error("The face detector stopped")));
+    pending.forEach((request) => request.reject(new Error("the face search stopped")));
     pending.clear();
     created.terminate();
     worker = null;

@@ -11,16 +11,16 @@ import { failureMessage } from "./ui/modelCheck";
 export type Progress = StageProgress & { photoId: string; done: number; total: number; phase: string };
 
 const PHASES: Record<Stage, string> = {
-  load: "Loading models",
+  load: "Getting ready",
   decode: "Opening photo",
   detect: "Finding print",
   crop: "Cropping",
   upscale: "Upscaling",
-  denoise: "Reducing noise",
-  balance: "White balance",
+  denoise: "Reducing grain",
+  balance: "Adjusting white balance",
   sharpen: "Sharpening",
   beauty: "Smoothing skin",
-  encode: "Encoding",
+  encode: "Creating file",
   save: "Saving"
 };
 
@@ -165,7 +165,7 @@ export async function makePrint({ id, original, settings, formatChosen, analyses
     stored.catch((error) => {
       console.warn("Could not save the processed photo", error);
       /** The smaller version is still there and can be saved. */
-      store.note(id, enlarge ? { upscaleDue: false } : { error: "Couldn't save to this device. Free some storage, then retry." });
+      store.note(id, enlarge ? { upscaleDue: false } : { error: "Couldn't save to this device. Free up some space, then try again." });
     });
     if (enlarge) await stored.catch(() => undefined);
     console.info("[timing]", JSON.stringify(result.timings, (_, value) => typeof value === "number" ? Math.round(value) : value));

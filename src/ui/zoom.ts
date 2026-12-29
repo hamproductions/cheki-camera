@@ -6,7 +6,7 @@ const TAP_MS = 300;
 const TAP_DRIFT = 30;
 const MOVE_SLOP = 8;
 const EPSILON = 1.001;
-const LABEL = "Image. Pinch or double-tap to zoom. Plus and minus zoom, arrow keys pan, 0 fits.";
+const LABEL = "Photo. Pinch or double-tap to zoom. Press plus or minus to zoom, arrow keys to move, 0 to fit the screen.";
 
 type Point = { x: number; y: number };
 type Down = Point & { at: number; target: EventTarget; moved: boolean };

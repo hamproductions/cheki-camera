@@ -8,7 +8,7 @@ const TIMEOUT_MS = 10_000;
 
 function inTime<T>(task: Promise<T>) {
   let timer = 0;
-  const expired = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("takePhoto timed out")), TIMEOUT_MS); });
+  const expired = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("The camera took too long.")), TIMEOUT_MS); });
   return Promise.race([task, expired]).finally(() => clearTimeout(timer));
 }
 

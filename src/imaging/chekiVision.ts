@@ -9,7 +9,7 @@ function canvasContext(width: number, height: number) {
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Canvas unavailable");
+  if (!context) throw new Error("Couldn't show the photo. Close other tabs, then try again.");
   return context;
 }
 
@@ -33,7 +33,7 @@ export async function detectChekiQuads(source: RGBAImage): Promise<ChekiDetectio
 
 export function warpCard(source: RGBAImage, quad: Quad, width: number, height: number): RGBAImage {
   const card = warpQuad(source, quad, width, height);
-  if (!card) throw new Error("Could not correct the selected corners");
+  if (!card) throw new Error("These corners don't outline a print. Adjust them and try again.");
   return card;
 }
 

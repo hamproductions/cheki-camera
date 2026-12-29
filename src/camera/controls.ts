@@ -12,7 +12,7 @@ export const settled = (track: MediaStreamTrack) => queues.get(track) ?? Promise
 
 function answered(task: Promise<void>, kind: string) {
   let timer = 0;
-  const expired = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error(`The camera didn't answer the ${kind} request`)), REQUEST_MS); });
+  const expired = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error(`The camera didn't respond to the ${kind} setting.`)), REQUEST_MS); });
   return Promise.race([task, expired]).finally(() => clearTimeout(timer));
 }
 

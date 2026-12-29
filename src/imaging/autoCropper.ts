@@ -122,7 +122,7 @@ async function preparePrint(uri: string, quad: Quad, opts?: CropOptions): Promis
   const source = await decodeToRGBA(uri);
   if (opts?.mode && opts.mode !== "cheki") {
     const print = rectifyPhoto(source, quad, opts.mode);
-    if (!print) throw new Error("Could not correct the selected corners");
+    if (!print) throw new Error("These corners don't outline a print. Adjust them and try again.");
     const whole = imageBoundsTurn(quad, source) !== null;
     const flat = opts.mode === "bromide" || opts.mode === "free" || whole ? print : unsleeve(print, true);
     const turns = opts.mode === "bromide" && opts.upright !== false && (!whole || opts.carefulTurns) ? await photoTurns(flat, readFaces, !!opts.carefulTurns, whole).catch(noTurn) : 0;

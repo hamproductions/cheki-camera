@@ -441,7 +441,7 @@ export async function mountCensorEditor(host: HTMLElement, { image, initial, req
         if (alive && generation === clears) say(`Looking for faces… ${Math.round(progress * 100)}%`);
       });
       if (!alive) return;
-      if (generation !== clears) say("Face search discarded after Clear.");
+      if (generation !== clears) say("You tapped Clear, so the faces weren't added.");
       else {
         paintMask(mask.context, base, regions);
         const found = circlesForFaces(regions, faces, width, height).filter((circle) => !isCovered(mask.context, circle));
@@ -453,12 +453,12 @@ export async function mountCensorEditor(host: HTMLElement, { image, initial, req
         if (found.length) {
           remember();
           regions = { ...regions, items: [...regions.items, ...found] };
-          say(`Added ${found.length} ${found.length === 1 ? "face" : "faces"}. Check for any that were missed.`);
+          say(`${found.length} ${found.length === 1 ? "face" : "faces"} hidden. Check that none were missed.`);
         } else say(faces.length ? "Every face found already has a circle." : "No faces found. Tap the photo to add a circle.");
       }
     } catch (error) {
       if (!alive) return;
-      say(`Face detection failed: ${errorText(error)}. Add circles by hand or try again.`);
+      say(`Face search failed. Add circles by hand or try again. (${errorText(error)})`);
     }
     finding = false;
     sync();
@@ -470,10 +470,10 @@ export async function mountCensorEditor(host: HTMLElement, { image, initial, req
     try {
       paintMask(mask.context, base, regions);
       const empty = isMaskEmpty(mask.context);
-      if (requireMask && empty && !allowEmpty) throw new Error("Mark areas to hide, or choose Save without censor.");
+      if (requireMask && empty && !allowEmpty) throw new Error("Mark areas to hide, or choose Save without censoring.");
       await onSave(empty ? null : { mask: await canvasBlob(mask.canvas), style, strength, emoji, marks: marksOf(), baseMarks: regions.base ? baseMarks : undefined, regions, regionSize: { width, height }, baseMask: regions.base ? baseMask : null });
     } catch (error) {
-      if (alive) say(`Couldn't save: ${errorText(error)}`);
+      if (alive) say(`Couldn't save. Try again. (${errorText(error)})`);
     }
     if (!alive) return;
     saving = false;
@@ -507,7 +507,7 @@ export async function mountCensorEditor(host: HTMLElement, { image, initial, req
   const resize = new ResizeObserver(redraw);
   resize.observe(canvas);
 
-  say(requireMask ? "Previous censor does not fit this crop. Mark areas to hide before saving." : initial ? HINTS.circle : "Tap Find faces, or tap the photo to add a circle.");
+  say(requireMask ? "The hidden areas don't fit the new crop. Mark them again before saving." : initial ? HINTS.circle : "Tap Find faces, or tap the photo to add a circle.");
   sync();
 
   return {

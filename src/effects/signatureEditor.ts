@@ -44,7 +44,7 @@ export async function mountSignatureEditor(container: HTMLElement, { image, sign
   source.context.drawImage(photo, 0, 0);
   photo.close();
   const ink = context.createPattern(source.canvas, "no-repeat");
-  if (!ink) throw new Error("Canvas unavailable");
+  if (!ink) throw new Error("Couldn't show the photo. Close other tabs, then try again.");
 
   const wrapper = document.createElement("div");
   wrapper.style.cssText = `position:relative;margin-inline:auto;width:min(100%,calc(var(--foil-max-height,70vh) * ${width / height}))`;
@@ -54,7 +54,7 @@ export async function mountSignatureEditor(container: HTMLElement, { image, sign
   backdrop.alt = "Photo being edited";
   backdrop.style.cssText = "display:block;width:100%;filter:brightness(.4)";
   canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;filter:drop-shadow(0 0 1px #ff4fa3) drop-shadow(0 0 1px #ff4fa3)";
-  canvas.setAttribute("aria-label", "Signature mask. Drag to paint or erase, tap a mark to remove it.");
+  canvas.setAttribute("aria-label", "Signature area. Drag to paint or erase, tap a mark to remove it.");
   if (hidden) await hideUnder(canvas, hidden);
   wrapper.append(backdrop, canvas);
   container.replaceChildren(wrapper);

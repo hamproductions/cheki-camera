@@ -11,7 +11,7 @@ const KEEP_ALIVE_MS = 30_000;
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(0);
 
-let failure = "download interrupted";
+let failure = "The download was interrupted.";
 let progress: { done: number; total: number } | null = null;
 let requestedAt = 0;
 const listeners = new Set<() => void>();
@@ -38,7 +38,7 @@ function say(state: "loading" | "ready" | "update" | "failed", text: string) {
 }
 
 function failed(registration?: ServiceWorkerRegistration) {
-  say("failed", registration?.active ? "Ready offline. Update failed." : "Offline setup failed.");
+  say("failed", registration?.active ? "Works offline, but the update failed. Try again." : "Couldn't set up offline use. Try again.");
 }
 
 async function requestAssets() {
@@ -68,7 +68,7 @@ function follow(registration: ServiceWorkerRegistration) {
     if (next.state === "redundant") failed(registration);
     else if (next.state === "activated") return;
     else if (next.state === "installed" && registration.active && registration.active !== next) offerUpdate(next);
-    else say("loading", "Preparing offline use…");
+    else say("loading", "Setting up offline use…");
   };
   next.onstatechange = update;
   update();
@@ -76,16 +76,16 @@ function follow(registration: ServiceWorkerRegistration) {
 
 function showProgress({ data }: MessageEvent<WorkerMessage>) {
   if (data.type === "offline-ready") {
-    if ($("offline-status").dataset.state !== "update") say("ready", "Ready offline");
+    if ($("offline-status").dataset.state !== "update") say("ready", "Ready to use offline");
     return;
   }
   if (data.type === "offline-error") {
     failure = data.message;
     track(null);
-    notify("Offline download failed. Open Settings to retry.");
+    notify("Couldn't download for offline use. Open Settings to try again.");
     return;
   }
-  say("loading", `Downloading models ${megabytes(data.done)} of ${megabytes(data.total)} MB`);
+  say("loading", `Downloading… ${megabytes(data.done)} of ${megabytes(data.total)} MB`);
   const bar = $<HTMLProgressElement>("offline-progress");
   bar.value = data.done / data.total;
   bar.hidden = $("offline-download").hidden = false;
@@ -96,11 +96,11 @@ function showProgress({ data }: MessageEvent<WorkerMessage>) {
 async function prepare() {
   $("app-version").textContent = __VERSION__;
   if (!("serviceWorker" in navigator) || !window.isSecureContext) {
-    say("failed", "Offline use needs HTTPS or localhost.");
+    say("failed", "Offline use only works on a secure page (https://).");
     $("offline-retry").hidden = $("offline-details").hidden = true;
     return;
   }
-  say("loading", "Preparing offline use…");
+  say("loading", "Setting up offline use…");
   try {
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (applying) location.reload(); });
     const registration = await navigator.serviceWorker.register("sw.js");

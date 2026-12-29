@@ -16,7 +16,7 @@ type Message =
 
 export function context2d(width: number, height: number, colorSpace: PredefinedColorSpace) {
   const context = new OffscreenCanvas(width, height).getContext("2d", { colorSpace, willReadFrequently: true });
-  if (!context) throw new Error("Canvas unavailable");
+  if (!context) throw new Error("Couldn't show the photo. Close other tabs, then try again.");
   return context;
 }
 

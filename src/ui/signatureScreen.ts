@@ -17,7 +17,7 @@ const REMOVED = "Removed. Undo brings it back.";
 const TOOL_HINTS = { paint: "Painting. Drag over ink to add it.", erase: "Erasing. Drag to remove parts, tap to remove a whole mark." };
 const CONTROLS = ["find", "paint", "erase", "save"];
 const HISTORY_LIMIT = 11;
-const CHECK_MARKS = "Found. Tap any mark that isn't ink to remove it.";
+const CHECK_MARKS = "Signature found. Tap any mark that isn't ink to remove it.";
 
 export function createSignatureScreen(onCommit: (photo: Photo) => () => void) {
   const host = $("signature-host");
@@ -97,7 +97,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => () => void) {
       say(signature ? HINT : "Tap Find, or paint over the strokes.");
       sync();
     } catch (error) {
-      if (session === own) say(`Couldn't open the signature editor: ${errorText(error)}`);
+      if (session === own) say(`Couldn't open Signature. Try again. (${errorText(error)})`);
     }
   };
 
@@ -113,7 +113,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => () => void) {
       if (result.status === "found") await own.editor!.load(result.signature);
       say(result.status === "found" ? CHECK_MARKS : result.message);
     } catch (error) {
-      if (session === own) say(`Signature detection failed: ${errorText(error)}`);
+      if (session === own) say(`Couldn't look for the signature. Paint over it by hand or try again. (${errorText(error)})`);
     }
     if (session !== own) return;
     finding = false;
@@ -139,7 +139,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => () => void) {
       });
       notify("Signature saved.");
     } catch (error) {
-      notify(`Couldn't save the ink area: ${errorText(error)}`);
+      notify(`Couldn't save the signature. Try again. (${errorText(error)})`);
     }
   });
   for (const tool of ["paint", "erase"] as const) $(`signature-${tool}`).addEventListener("click", () => {

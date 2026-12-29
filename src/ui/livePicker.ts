@@ -34,7 +34,7 @@ export function createLivePicker(onCapture: (picked: Picked) => void) {
     outlines.show(active ? prints : [], isSelected);
     use.textContent = `Use selected (${chosen.length})`;
     use.disabled = !chosen.length;
-    all.textContent = `Extract all (${prints.length})`;
+    all.textContent = `Crop all (${prints.length})`;
   }
 
   use.addEventListener("click", () => onCapture({ quads: prints.filter(isSelected), frame, format }));

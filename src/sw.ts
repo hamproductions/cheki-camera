@@ -61,7 +61,7 @@ function save(name: string, url: string, share?: (response: Response) => void) {
   const done = (async () => {
     received.delete(url);
     const response = await fetch(url, { cache: "reload" });
-    if (!response.ok || !response.body) throw new Error(`${url} returned ${response.status}`);
+    if (!response.ok || !response.body) throw new Error(`Couldn't load ${url} (error ${response.status})`);
     const { headers } = response;
     let body = response.body.pipeThrough(counter(url));
     if (share) {
@@ -105,7 +105,7 @@ async function fill(name: string, files: { url: string; hash?: string }[], intac
     const blob = await (await cache.match(url))!.blob();
     if (hash && await sha([blob]) !== hash) {
       await cache.delete(url);
-      throw new Error("Files changed during download");
+      throw new Error("The app was updated during the download. Try again.");
     }
     if (!hash) parts.push(url, blob);
     received.set(url, blob.size);
@@ -113,7 +113,7 @@ async function fill(name: string, files: { url: string; hash?: string }[], intac
   }
   if (!await intact(parts)) {
     await caches.delete(name);
-    throw new Error("Files changed during download");
+    throw new Error("The app was updated during the download. Try again.");
   }
   await cache.put(COMPLETE, new Response());
 }

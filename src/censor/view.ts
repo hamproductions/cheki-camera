@@ -9,16 +9,16 @@ const TEMPLATE = `
   <div class="appbar-start"><button type="button" class="btn btn-text" data-action="cancel">Cancel</button></div>
   <h2 class="appbar-title">Censor</h2>
   <div class="appbar-end">
-    <button type="button" class="btn btn-icon btn-toggle" data-compare aria-label="Show before" aria-pressed="false">${icon("compare")}</button>
+    <button type="button" class="btn btn-icon btn-toggle" data-compare aria-label="Show before photo" aria-pressed="false">${icon("compare")}</button>
     <button type="button" class="btn btn-primary" data-action="save">Done</button>
   </div>
 </header>
 <div class="stage">
-  <div class="zoom"><div><div class="fitbox"><canvas tabindex="0" aria-label="Censored areas. Tap or press Enter to add a circle, drag or use arrow keys to move it, press Delete to remove it. Drag the corner handle to resize and rotate; [ and ] rotate, comma and period resize."></canvas></div></div></div>
+  <div class="zoom"><div><div class="fitbox"><canvas tabindex="0" aria-label="Hidden areas. Tap or press Enter to add a circle, drag or use arrow keys to move it, press Delete to remove it. Drag the corner handle to resize and rotate, or press [ or ] to rotate and comma or period to resize."></canvas></div></div></div>
 </div>
 <div class="panel">
   <div class="status status-reserved"><p role="status"></p></div>
-  <button type="button" class="btn btn-tonal btn-block" data-action="remove-protection" hidden>Save without censor</button>
+  <button type="button" class="btn btn-tonal btn-block" data-action="remove-protection" hidden>Save without censoring</button>
   <div class="toolbar">
     ${tool("find", "face", "Find faces")}
     ${tool("remove", "remove", "Remove")}
@@ -26,7 +26,7 @@ const TEMPLATE = `
     ${tool("clear", "clear", "Clear")}
   </div>
   ${segment("Tool", choice("tool", "circle", "Circle") + choice("tool", "brush", "Brush") + choice("tool", "erase", "Erase"))}
-  ${slider("radius", "Radius", 'min="1" max="100" step="0.5"')}
+  ${slider("radius", "Size", 'min="1" max="100" step="0.5"')}
   ${segment("Effect", choice("style", "blur", "Blur") + choice("style", "pixelate", "Pixelate") + choice("style", "mosaic", "Mosaic") + choice("style", "emoji", "Emoji"), "segmented-secondary")}
   ${slider("strength", "Strength", 'min="0" max="100" step="1"')}
   <div class="field" data-row="emoji" hidden>

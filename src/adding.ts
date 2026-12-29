@@ -51,7 +51,7 @@ async function addAll(originals: Blob[], { format, quads = [null], first, onIds 
     console.warn("Could not store photo", error);
     return [{ original, format, quad, full: isFull(error), unstored: error instanceof StorageRefused ? "refused" : "failed" }];
   }));
-  if (isPrivate() && !known) notify("Private browsing deletes these photos when you close it.");
+  if (isPrivate() && !known) notify("You're in private browsing. Closing it deletes these photos.");
   return failed.flat();
 }
 
@@ -59,7 +59,7 @@ async function addAll(originals: Blob[], { format, quads = [null], first, onIds 
 async function addRaw(file: File, how: How) {
   try {
     const { blob, small } = await engine.develop(file);
-    if (small) notify("This RAW file only holds a small picture. For full quality, import the camera's JPEG.");
+    if (small) notify("This RAW file only contains a small preview. For full quality, import the JPEG from your camera.");
     return await addAll([blob], how);
   } catch (error) {
     console.warn("Could not open this RAW file", error);

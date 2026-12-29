@@ -123,7 +123,7 @@ export function mountFoilPreview(container: HTMLElement, options: FoilOptions) {
       if (disposed) return;
       if (options.over) container.replaceChildren(status);
       status.setAttribute("role", "alert");
-      status.textContent = "Could not show this photo. Retake or choose it again.";
+      status.textContent = "Couldn't show this photo. Take it again or import it again.";
     });
 
   return () => {

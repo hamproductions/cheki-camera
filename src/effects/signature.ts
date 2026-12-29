@@ -13,6 +13,6 @@ export async function detectSignature(image: Blob): Promise<SignatureResult> {
     return { status: "found", signature: found.blob };
   } catch (error) {
     console.warn("Signature detection failed", error);
-    return { status: "error", message: `Signature detection failed: ${failureMessage(error)}` };
+    return { status: "error", message: `Couldn't look for the signature. Paint over it by hand or try again. (${failureMessage(error)})` };
   }
 }

@@ -35,11 +35,11 @@ const print = (photo: Photo, quad: Quad, id: string, createdAt: number): Photo =
 export async function extractPrints(id: string, picked?: Quad[]) {
   let count = 0;
   await store.expand(id, (photo) => {
-    if (photo.extracted) throw new Error("These prints have already been extracted.");
+    if (photo.extracted) throw new Error("You've already cropped these prints.");
     const analysis = photo.analyses[analysisKey(photo.settings)];
     const candidates = picked ?? analysis?.candidates ?? [];
-    if (photo.settings.format === "free" || candidates.length < 2) throw new Error("Detect at least two separate prints first.");
-    if (!candidates.every(valid)) throw new Error("Check the detected corners before extracting these prints.");
+    if (photo.settings.format === "free" || candidates.length < 2) throw new Error("This needs at least two prints in the photo.");
+    if (!candidates.every(valid)) throw new Error("Check the corners before cropping these prints.");
     const selected = photo.settings.quad ?? analysis?.quad ?? candidates[0];
     const match = candidates.reduce((best, quad, index) => quadOverlap(quad, selected) > quadOverlap(candidates[best], selected) ? index : best, 0);
     const matched = quadOverlap(candidates[match], selected) >= 0.8;

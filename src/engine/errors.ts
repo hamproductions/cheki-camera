@@ -13,7 +13,7 @@ export const modelError = (reason: ModelFault["reason"], file: string, cause: un
 /** The worker is gone, often because the device had no memory left. */
 export class EngineStopped extends Error {
   constructor() {
-    super("The image engine stopped. Retry to restart it.");
+    super("Photo processing stopped. Try again.");
   }
 }
 

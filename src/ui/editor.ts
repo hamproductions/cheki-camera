@@ -30,7 +30,7 @@ const OPENING_CENSOR = `
     <div class="appbar-start"><button type="button" class="btn btn-text">Cancel</button></div>
     <h2 class="appbar-title">Censor</h2>
   </header>
-  <div class="empty"><p role="status">Opening censor…</p></div>
+  <div class="empty"><p role="status">Opening Censor…</p></div>
 </div>
 `;
 
@@ -61,7 +61,7 @@ export function createEditor(onClose: (id: string) => void) {
       await writing;
       return true;
     } catch (error) {
-      notify(`Couldn't save to this device: ${errorText(error)}`);
+      notify(`Couldn't save to this device. Try again. (${errorText(error)})`);
       render();
       return false;
     }
@@ -194,7 +194,7 @@ export function createEditor(onClose: (id: string) => void) {
           console.warn("Could not store the changes", error);
           if (target.history.at(-1) === before) target.history.pop();
           render();
-          notify("Couldn't save to this device, so the change was undone. Free some storage, then try again.");
+          notify("Couldn't save to this device, so the change was undone. Free up some space, then try again.");
           queue.run();
         });
       }
@@ -246,7 +246,7 @@ export function createEditor(onClose: (id: string) => void) {
               before = current;
               return { censor: edit ? { ...edit, key: photo.renderedKey, geometry: current.geometry, scene: current.censor?.scene } : null, censorReview: false };
             });
-            if (!before && !await saving) throw new Error("Censor wasn't saved. Try again.");
+            if (!before && !await saving) throw new Error("Couldn't save the hidden areas. Try again.");
             const forget = before && remember(before);
             void saving.then((stored) => { if (!stored) forget?.(); });
             if (!closed) nav.back();
@@ -260,7 +260,7 @@ export function createEditor(onClose: (id: string) => void) {
         if (censorNeedsReview(photo) || fromSave && !censorOf(photo)) host.querySelector<HTMLButtonElement>('[data-action="find"]')?.click();
       } catch (error) {
         if (closed) return;
-        notify(`Couldn't open censor: ${errorText(error)}`);
+        notify(`Couldn't open Censor. Try again. (${errorText(error)})`);
         nav.back();
       }
     };
@@ -290,7 +290,7 @@ export function createEditor(onClose: (id: string) => void) {
         await nav.back();
         if (select(id)) render();
       }
-      notify(`Extracted ${count} prints. Each keeps the original photo.`);
+      notify(`${count} prints cropped into separate photos. The original is kept.`);
     } catch (error) {
       notify(errorText(error));
     } finally {
@@ -344,7 +344,7 @@ export function createEditor(onClose: (id: string) => void) {
     const id = opened?.id;
     if (!id) return;
     confirmDelete("Delete this photo?", () => {
-      store.remove(id).catch((error) => notify(`Couldn't delete: ${errorText(error)}`));
+      store.remove(id).catch((error) => notify(`Couldn't delete the photo. Try again. (${errorText(error)})`));
     });
   };
   fromMore("delete", remove);

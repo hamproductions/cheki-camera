@@ -201,9 +201,9 @@ export const store = {
     const expanded = await rewrite(entry.stored, (found) => {
       const latest = newest(entry.stored, found), now = store.get(id);
       const built = build(entry.draft && now ? changed(latest, besides(edits(entry.draft, now)), latest !== entry.stored) : latest);
-      if (!built.length || built[0].id !== id) throw new Error("The original photo must be retained.");
+      if (!built.length || built[0].id !== id) throw new Error("The prints couldn't be cropped. Reload the app.");
       const ids = new Set(built.map((photo) => photo.id));
-      if (ids.size !== built.length || photos.some((photo) => photo.id !== id && ids.has(photo.id))) throw new Error("Duplicate photo identifier.");
+      if (ids.size !== built.length || photos.some((photo) => photo.id !== id && ids.has(photo.id))) throw new Error("The prints couldn't be cropped. Reload the app.");
       return built;
     });
     if (!expanded.length) {

@@ -22,7 +22,7 @@ function projectInk({ cardFromImage: h, alpha }: ChekiInk, source: RGBAImage) {
   const scale = Math.min(1, MAX_SIDE / Math.max(source.width, source.height));
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(source.width * scale)), Math.max(1, Math.round(source.height * scale)));
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas unavailable");
+  if (!context) throw new Error("Couldn't show the photo. Close other tabs, then try again.");
   const { width, height } = canvas;
   const output = context.createImageData(width, height);
   let solid = 0;

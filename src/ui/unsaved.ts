@@ -9,8 +9,8 @@ let shots: FailedShot[] = [];
 function render() {
   $("unsaved").hidden = !shots.length;
   if (!shots.length) return;
-  const count = shots.length === 1 ? "1 shot is not saved." : `${shots.length} shots are not saved.`;
-  $("unsaved-message").textContent = shots.some((shot) => shot.full) ? `${count} Storage is full.` : count;
+  const count = shots.length === 1 ? "1 photo isn't saved" : `${shots.length} photos aren't saved`;
+  $("unsaved-message").textContent = shots.some((shot) => shot.full) ? `${count}. Free up space, then try again.` : `${count} yet.`;
 }
 
 export function keepUnsaved(failed: FailedShot[]) {

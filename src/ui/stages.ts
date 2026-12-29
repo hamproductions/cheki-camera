@@ -4,7 +4,7 @@ import { Photo, photoState } from "../types";
 const megabytes = (bytes: number) => (bytes / 1e6).toFixed(0);
 
 export const downloadText = ({ done, total }: { done: number; total: number | null }) =>
-  total ? `Downloading models ${megabytes(done)} of ${megabytes(total)} MB` : `Downloading models ${megabytes(done)} MB`;
+  total ? `Downloading… ${megabytes(done)} of ${megabytes(total)} MB` : `Downloading… ${megabytes(done)} MB`;
 
 export function renderStage(element: HTMLElement, photo: Photo, note?: string) {
   element.hidden = photoState(photo) !== "pending";

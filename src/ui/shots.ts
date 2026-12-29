@@ -190,8 +190,8 @@ async function develop({ still, view, quads, format }: Shot, preview: Size, { ph
   }) as Quad);
   console.info(`[shot] ${photo ? "takePhoto" : "video frame"} ${area.width}×${area.height}, sensor image ${source.width}×${source.height}, preview ${preview.width}×${preview.height}, capture ${Math.round(took)} ms, developed in ${Math.round(performance.now() - started)} ms${mapped ? `, quads ${JSON.stringify(mapped.map((quad) => quad.map((point) => [Math.round(point.x), Math.round(point.y)])))}` : ""}`);
   if (photo) onSize(source);
-  else if (late) notify(`The camera was still busy. Saved the preview frame instead: ${area.width}×${area.height}.`);
-  else if (still) notify(`Full photo failed. Saved the preview frame instead: ${area.width}×${area.height}.`);
+  else if (late) notify(`The camera was busy, so a smaller preview was saved instead: ${area.width}×${area.height}.`);
+  else if (still) notify(`Couldn't take a full-size photo, so a smaller preview was saved instead: ${area.width}×${area.height}.`);
   let ids: string[] = [];
   const adding = addPhotos([blob], { format, quads: mapped, first: await first.catch(() => undefined), onIds: (added) => { ids = added; onKept(); } });
   void quick.then((crop) => crop && Promise.all(ids.map((id) => store.update(id, (current) => current.quick || current.settings.quad || photoState(current) !== "pending" ? {} : { quick: crop, thumb: crop })))).catch((error) => console.warn("Could not store the first look", error));
@@ -239,7 +239,7 @@ export function createShots(onSize: (size: Size) => void) {
       camera = taken.finally(() => { taking--; }).catch(() => undefined);
       developed = Promise.all([taken, developed]).then(([picture]) => develop(shot, preview, picture, { frame, first, quick, more }, onSize, onKept)).catch((error) => {
         void more.then((found) => found.forEach(({ bitmap }) => bitmap.close()));
-        notify(`Couldn't capture that frame: ${errorText(error)}`);
+        notify(`Couldn't take that photo. Try again. (${errorText(error)})`);
       }).finally(onKept);
     },
     /** What still needs the picture on screen, if anything does. */

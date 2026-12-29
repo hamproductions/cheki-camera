@@ -61,7 +61,7 @@ export async function analyzeChekiInk(source: RGBAImage, window: Rect | null = n
   const whole = !card || fillsImage(card.outer, source);
   const outer = whole ? fullImageQuad(source) : card.outer;
   const cardFromImage = cardHomography(outer, source);
-  if (!cardFromImage) throw new Error("Card corners are degenerate");
+  if (!cardFromImage) throw new Error("These corners don't outline a print. Adjust them and try again.");
   const upright = cardQuad(outer);
   const quarterTurn = upright !== outer;
   const cardImage = whole ? resizeCard(source, INK_WIDTH, INK_HEIGHT, quarterTurn) : warpCard(source, upright, INK_WIDTH, INK_HEIGHT);

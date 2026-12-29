@@ -114,7 +114,7 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
       $("auto-corners").classList.toggle("invisible", !settings.quad || !!found && JSON.stringify(found.quad) === JSON.stringify(found.detected));
       $("other-print").classList.toggle("invisible", !found || !nextCandidate(found) || !!multiple.length && found.candidates.every((candidate) => multiple.some((print) => JSON.stringify(print) === JSON.stringify(candidate))));
 
-      const rotated = settings.turns ? `Result turned ${settings.turns * 90}°.` : "";
+      const rotated = settings.turns ? `Photo rotated ${settings.turns * 90}°.` : "";
 
       $("crop-status").textContent = {
         error: explain(photo.error),
@@ -131,7 +131,7 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
       use.disabled = state === "pending" || !chosen().length;
       const all = $<HTMLButtonElement>("extract-all");
       all.disabled = state === "pending";
-      all.textContent = `Extract all (${multiple.length})`;
+      all.textContent = `Crop all (${multiple.length})`;
   };
 
   return {

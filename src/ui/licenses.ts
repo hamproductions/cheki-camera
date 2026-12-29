@@ -11,7 +11,7 @@ export function setUpLicenses() {
       if (!response.ok) throw new Error(`The server returned ${response.status}.`);
       text.textContent = await response.text();
     } catch (error) {
-      text.textContent = `Couldn't load the licenses: ${errorText(error)}`;
+      text.textContent = `Couldn't load the licenses. Try again. (${errorText(error)})`;
       $("licenses-retry").hidden = false;
     }
   };
