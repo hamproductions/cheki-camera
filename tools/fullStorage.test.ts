@@ -91,3 +91,15 @@ test("cancelling after prints were extracted keeps the stored version", async ()
   await store.discard("extracted");
   expect(store.get("extracted")).toBe(disk.get("extracted")!);
 });
+
+test("who waits for the store never gets the version from before Done", async () => {
+  await store.add(photo("closing"));
+  await store.draft("closing");
+  await store.update("closing", cropped);
+  const closing = store.commit("closing");
+  expect(store.saved("closing")!.settings.turns).toBe(0);
+  await store.settled();
+  expect(store.saved("closing")).toBe(store.get("closing")!);
+  expect(store.saved("closing")!.settings.turns).toBe(1);
+  await closing;
+});

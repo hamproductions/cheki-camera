@@ -79,6 +79,7 @@ const presentable = (photo: Photo) => photoState(photo) === "ready" && !censorNe
 
 /** The photo as it was last confirmed, once it has finished processing. Changes in an open editor don't count. */
 async function confirmed(id: string) {
+  await store.settled();
   while (store.saved(id) && photoState(store.saved(id)!) === "pending" && queue.busy()) await pause(PENDING_MS);
   return store.saved(id);
 }
@@ -102,6 +103,7 @@ async function prepare(own: Job, id: string): Promise<Item | Reason | "before" |
 async function current(own: Job, items: Item[]) {
   const good: Item[] = [], outdated: string[] = [];
   let gone = 0;
+  await store.settled();
   for (const item of items) {
     const photo = store.saved(item.id);
     if (!photo) gone++;

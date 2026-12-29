@@ -133,6 +133,8 @@ export const store = {
   subscribe: (listener: () => void) => { listeners.add(listener); },
   all: () => photos,
   get: (id: string) => photos.find((photo) => photo.id === id),
+  /** Ends when everything asked of the store so far is written. Until then `saved` can still answer with the version from before an editor was closed. */
+  settled: () => pending,
   /** The photo without the changes of an editor that is still open. */
   saved: (id: string) => drafts.get(id) ?? store.get(id),
   load: () => serialize(async () => {

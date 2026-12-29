@@ -319,6 +319,7 @@ const PENDING_MS = 200;
 
 /** The file of the photo as it is by now, once it has finished processing. */
 async function printNow(id: string, options: BuildOptions) {
+  await store.settled();
   const pending = () => { const photo = store.saved(id); return photo && photoState(photo) === "pending"; };
   while (pending()) await new Promise((resolve) => setTimeout(resolve, PENDING_MS));
   const photo = store.saved(id);
