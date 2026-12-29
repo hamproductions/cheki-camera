@@ -5,7 +5,7 @@ import { ModelError, modelError } from "./errors";
 import { hasF16Gpu } from "./gpu";
 import { report, timed } from "./progress";
 
-export type ChekiModelName = "face" | "pose" | "bromide" | "ink" | "type" | "upscale" | "clean";
+export type ChekiModelName = "face" | "pose" | "bromide" | "ink" | "type" | "upscale" | "clean" | "cleanDim";
 export type LiveBackend = "webgpu" | "wasm";
 type Runtime = typeof import("onnxruntime-web");
 
@@ -27,7 +27,8 @@ export const MODEL_FILES: Record<ChekiModelName, string> = {
   type: "models/item-type.onnx",
   face: "models/face-yunet.onnx",
   upscale: "models/upscale-lsdir-c3.onnx",
-  clean: "models/clean-print.onnx"
+  clean: "models/clean-print.onnx",
+  cleanDim: "models/clean-dim.onnx"
 };
 
 /** Their graphs were optimised ahead of time for the processor (`assets/models-web`). */
@@ -36,7 +37,7 @@ const PREPARED: ChekiModelName[] = ["pose", "bromide", "ink", "type"];
 const GPU_ORIGINAL: ChekiModelName[] = ["pose"];
 
 /** They change pixels, one tile after the other, and a background pass can stop between two. */
-const PICTURE_MODELS: ChekiModelName[] = ["upscale", "clean"];
+const PICTURE_MODELS: ChekiModelName[] = ["upscale", "clean", "cleanDim"];
 /** They never decide the crop, so they may run on WebGPU. */
 const GPU_MODELS: ChekiModelName[] = [...PICTURE_MODELS, "ink"];
 

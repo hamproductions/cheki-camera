@@ -1,4 +1,5 @@
 import { runChekiModel } from "./chekiRuntime";
+import { noiseLevel } from "./clarity";
 import { RGBAImage } from "./raster";
 import { modelError } from "../engine/errors";
 
@@ -21,6 +22,16 @@ export function tilesOver(length: number, careful = false): Tiles {
   const size = Math.ceil((Math.ceil((length - both) / count) + both) / MULTIPLE) * MULTIPLE;
   return { size, starts: Array.from({ length: count }, (_, i) => i * (size - both)) };
 }
+
+export type Cleaner = "clean" | "cleanDim";
+
+/**
+ * Two networks share the work. The usual one leaves the smoothest surfaces, but takes hair, faces and fine pen lines
+ * for noise once there is much of it. The other one was trained on that. Of 153 finished phone photos 5% were above this.
+ */
+const DIM_NOISE = 2.8;
+
+export const cleanerFor = ({ data, width, height }: RGBAImage): Cleaner => noiseLevel(data, width, height) > DIM_NOISE ? "cleanDim" : "clean";
 
 /** Where a pixel of the tile sits in the packed tensor, red first; green and blue follow `colour` later. */
 function packing(width: number, height: number) {
@@ -56,11 +67,11 @@ function believable(input: Float32Array, output: ArrayLike<number>) {
  * Takes sensor noise and JPEG speckle out of one row of tiles starting at `top`, and writes it as RGB from 0 to 1 into
  * `rows`, whose first row is row `first` of the print. How the network was made: `assets/models/clean-print.md`.
  */
-export async function cleanRow(print: RGBAImage, top: number, high: number, rows: Float32Array, first: number, onTile: (share: number) => void, careful = false) {
+export async function cleanRow(cleaner: Cleaner, print: RGBAImage, top: number, high: number, rows: Float32Array, first: number, onTile: (share: number) => void, careful = false) {
   const { width, height } = print, toY = Math.min(high, height - top), { size: wide, starts } = tilesOver(width, careful), packed = packing(wide, high);
   for (const [index, left] of starts.entries()) {
-    const input = readTile(print, left, top, wide, high, packed), output = await runChekiModel("clean", input, packed.dims, careful), toX = Math.min(wide, width - left);
-    if (!believable(input, output)) throw modelError("run", "clean-print.onnx", "no usable picture");
+    const input = readTile(print, left, top, wide, high, packed), output = await runChekiModel(cleaner, input, packed.dims, careful), toX = Math.min(wide, width - left);
+    if (!believable(input, output)) throw modelError("run", `${cleaner}.onnx`, "no usable picture");
     for (let y = top && MARGIN; y < toY; y++) {
       for (let x = left && MARGIN, o = ((top + y - first) * width + left + x) * 3; x < toX; x++, o += 3) {
         const from = packed.at(x, y);
@@ -73,9 +84,9 @@ export async function cleanRow(print: RGBAImage, top: number, high: number, rows
 
 /** A copy without its noise and otherwise as it was, for a small print that is enlarged next: enlarging draws grain as if it were detail. */
 export async function cleanPrint(print: RGBAImage, careful = false, onShare: (share: number) => void = () => {}): Promise<RGBAImage> {
-  const { width, height } = print, { size: high, starts: tops } = tilesOver(height, careful);
+  const { width, height } = print, { size: high, starts: tops } = tilesOver(height, careful), cleaner = cleanerFor(print);
   const rows = new Float32Array(width * height * 3), data = new Uint8ClampedArray(width * height * 4).fill(255);
-  for (const [index, top] of tops.entries()) await cleanRow(print, top, high, rows, 0, (share) => onShare((index + share) / tops.length), careful);
+  for (const [index, top] of tops.entries()) await cleanRow(cleaner, print, top, high, rows, 0, (share) => onShare((index + share) / tops.length), careful);
   for (let from = 0, to = 0; from < rows.length; from += 3, to += 4) for (let c = 0; c < 3; c++) data[to + c] = rows[from + c] * 255;
   return { width, height, data };
 }
