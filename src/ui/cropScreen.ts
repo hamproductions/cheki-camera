@@ -4,7 +4,7 @@ import { Quad } from "../imaging/geometry";
 import { quadOverlap } from "../imaging/quadOverlap";
 import { looks } from "../looks";
 import { analysisKey, Format, Photo, photoState, Settings, Size } from "../types";
-import { $, urlFor } from "./dom";
+import { $, clearPicture, urlFor } from "./dom";
 import { explain } from "./errors";
 import { nav, Page } from "./nav";
 import { createQuadEditor } from "./quadEditor";
@@ -137,6 +137,7 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
   return {
     open: () => {
       owner = "";
+      clearPicture($("source-image"));
       zoom.reset();
     },
     render

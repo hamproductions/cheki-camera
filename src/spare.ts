@@ -85,6 +85,7 @@ async function work() {
     else more = !!await prepare?.(photo, signal);
   } finally {
     own = null;
+    kept = false;
     over();
   }
   if (more) void work();

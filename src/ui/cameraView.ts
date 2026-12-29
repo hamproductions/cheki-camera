@@ -112,7 +112,10 @@ export function createCameraView() {
     if (closing) closed = shots.drained().then(() => stopStream(closing));
     stream = null;
     still = null;
-    video.srcObject = null;
+    const clear = () => { if (video.srcObject === closing) video.srcObject = null; };
+    const last = shots.grabbing();
+    if (last) void last.then(clear);
+    else clear();
     showOff(OFF_MESSAGE);
   };
 
@@ -311,7 +314,7 @@ export function createCameraView() {
 
   return {
     format: () => format,
-    pause: release,
+    pause: () => { if (stream || state.get().status === "starting") release(); },
     resume: () => { if (wanted) start(); },
     used: () => preferences.use,
     /** Turned off in Settings it stays off until it is turned on there or on the camera page. */

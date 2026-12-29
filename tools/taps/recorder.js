@@ -6,6 +6,7 @@
   if (window.top !== window) return;
   const now = () => performance.timeOrigin + performance.now();
   const record = window.__taps = { blocks: [], seen: [], frames: [], now };
+  addEventListener("change", () => { record.chosen = now(); }, true);
   const pulse = new MessageChannel();
   let last = now();
   pulse.port1.onmessage = () => {

@@ -51,9 +51,11 @@ $("settings-back").addEventListener("click", nav.back);
 for (const files of ["import", "empty-import"].map((id) => $<HTMLInputElement>(id))) files.addEventListener("change", async () => {
   const selected = Array.from(files.files ?? []);
   files.value = "";
+  if (!selected.length) return;
+  nav.show("gallery");
   let shown = false;
   const onIds = ([first]: string[]) => {
-    if (!shown) gallery.showNew(first);
+    if (!shown && nav.screen() === "gallery-view") gallery.showNew(first);
     shown = true;
   };
   const failed = await addPhotos(selected, { format: camera.format(), onIds });

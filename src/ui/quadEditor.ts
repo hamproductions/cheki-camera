@@ -1,7 +1,7 @@
 import { isConvexQuad, Point, Quad } from "../imaging/geometry";
 import { pickPrint } from "../imaging/pickPrint";
 import type { Size } from "../types";
-import { $, notify } from "./dom";
+import { $, clearPicture, notify, setPicture } from "./dom";
 import { createPrintOutlines } from "./printOutlines";
 
 const CORNERS = ["Top left", "Top right", "Bottom right", "Bottom left"];
@@ -207,8 +207,8 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
 
   return {
     show: (next: View | null, url: string) => {
-      if (!url) image.removeAttribute("src");
-      else if (image.getAttribute("src") !== url) image.src = url;
+      if (url) setPicture(image, url);
+      else clearPicture(image);
       overlay.toggleAttribute("hidden", !next);
       if ((dragging !== null || keyboard) && view && next && view.photo === next.photo) {
         view.url = next.url;

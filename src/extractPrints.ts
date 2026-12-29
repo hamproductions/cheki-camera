@@ -2,7 +2,7 @@ import { Quad, polygonArea } from "./imaging/geometry";
 import { quadOverlap } from "./imaging/quadOverlap";
 import { queue } from "./queue";
 import { store } from "./store";
-import { analysisKey, Photo } from "./types";
+import { analysisKey, BLANK, Photo } from "./types";
 
 function valid(quad: Quad) {
   if (quad.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y)) || polygonArea(quad) < 4) return false;
@@ -20,6 +20,7 @@ const print = (photo: Photo, quad: Quad, id: string, createdAt: number): Photo =
   settings: { ...photo.settings, quad },
   formatChosen: true,
   extracted: true,
+  thumb: BLANK,
   plain: null,
   output: null,
   photoWindow: null,

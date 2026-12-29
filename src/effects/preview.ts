@@ -23,9 +23,8 @@ function setMask(node: HTMLElement, url: string) {
   node.style.setProperty("mask-image", `url("${url}")`);
 }
 
-function picture(url: string, className: string) {
-  const image = element("img", className);
-  image.setAttribute("src", url);
+function picture(image: HTMLImageElement, className: string) {
+  image.className = className;
   image.setAttribute("alt", "");
   image.draggable = false;
   return image;
@@ -46,10 +45,9 @@ function paintNode(paint: FoilPaint) {
 
 const percent = (value: number) => `${Math.max(0, value) * 100}%`;
 
-export function buildFoilStage(options: FoilOptions, aspect: number) {
-  const { image, signature } = options.base;
+export function buildFoilStage(options: FoilOptions, photo: HTMLImageElement) {
+  const { signature } = options.base, aspect = photo.naturalWidth / photo.naturalHeight;
   const window = glossArea(options.surface);
-  const imageUrl = urlFor(image);
   const inked = hasInkFoil(options);
   const lit = inked || !!window;
   /** Close enough for the screen, so that nearly all prints share the same few textures. */
@@ -58,7 +56,7 @@ export function buildFoilStage(options: FoilOptions, aspect: number) {
   stage.style.setProperty("--foil-ratio", String(aspect));
   const card = element("div", "foil-card");
   stage.append(card);
-  card.append(picture(imageUrl, "foil-photo"));
+  card.append(picture(photo, "foil-photo"));
   stage.setAttribute("role", lit ? "group" : "img");
   stage.setAttribute("aria-label", lit ? `Glossy photo${inked ? " with metallic ink" : ""}. Arrow keys move the light.` : "Photo preview");
   if (!lit) return stage;
@@ -94,7 +92,7 @@ export function buildFoilStage(options: FoilOptions, aspect: number) {
   if (inked) {
     const ink = element("div", "foil-ink");
     setMask(ink, urlFor(signature!));
-    ink.append(picture(imageUrl, "foil-base"), ...inkPaints(shape).map(paintNode));
+    ink.append(picture(photo.cloneNode() as HTMLImageElement, "foil-base"), ...inkPaints(shape).map(paintNode));
     card.append(ink);
   }
   return stage;
@@ -114,7 +112,7 @@ export function mountFoilPreview(container: HTMLElement, options: FoilOptions) {
   loadImage(urlFor(options.base.image))
     .then((image) => {
       if (disposed) return;
-      const stage = buildFoilStage(options, image.naturalWidth / image.naturalHeight);
+      const stage = buildFoilStage(options, image);
       if (stage.tabIndex === 0) detach = attachTilt(stage, REST_LIGHT.x, REST_LIGHT.y);
       if (options.over) container.replaceChildren(stage);
       else mounted.replaceWith(stage);

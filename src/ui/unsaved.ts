@@ -1,6 +1,8 @@
 import { addPhotos, FailedShot } from "../adding";
 import { handOver } from "../handOver";
+import { store } from "../store";
 import { $ } from "./dom";
+import { captures } from "./shots";
 
 let shots: FailedShot[] = [];
 
@@ -27,5 +29,6 @@ export function setUpUnsaved() {
     const now = Date.now(), originals = [...new Set(shots.map((shot) => shot.original))];
     void handOver(originals.map((blob, i) => ({ blob, name: `cheki-unsaved-${now}-${i + 1}.jpg` })), false);
   });
-  window.addEventListener("beforeunload", (event) => { if (shots.length) event.preventDefault(); });
+  /** A shot exists nowhere else until it is written. */
+  window.addEventListener("beforeunload", (event) => { if (shots.length || captures.get().count || store.writing()) event.preventDefault(); });
 }

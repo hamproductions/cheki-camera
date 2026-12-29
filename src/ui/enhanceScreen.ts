@@ -3,7 +3,7 @@ import { mayShowOriginal, safeImage } from "../safeBase";
 import { Photo, photoState, Settings } from "../types";
 import type { createCropScreen } from "./cropScreen";
 import { attachCompare } from "./compare";
-import { $, urlFor } from "./dom";
+import { $, clearPicture, setPicture, urlFor } from "./dom";
 import { explain } from "./errors";
 import { ensurePlain } from "./plainCrop";
 import { createResultPreview } from "./resultPreview";
@@ -28,6 +28,7 @@ export function createEnhanceScreen(current: () => Photo | null, change: Change)
 
   return {
     open: () => {
+      clearPicture(pending);
       zoom.reset();
       compare.reset();
     },
@@ -42,7 +43,7 @@ export function createEnhanceScreen(current: () => Photo | null, change: Change)
       $("compare-enhance").classList.toggle("invisible", !photo.output);
       compare.refresh();
       renderStage($("enhance-progress"), photo);
-      if (original && pending.getAttribute("src") !== urlFor(original)) pending.src = urlFor(original);
+      if (original) setPicture(pending, urlFor(original));
       for (const name of ENHANCERS) {
         const button = $<HTMLButtonElement>(name);
         button.setAttribute("aria-checked", String(settings[name] && (name === "enhance" || settings.enhance)));

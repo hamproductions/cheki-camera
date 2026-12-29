@@ -50,6 +50,7 @@ export function createPhotoList(list: HTMLElement, onSelect: (id: string) => voi
     const label = document.createElement("span");
     image.alt = "";
     image.loading = "lazy";
+    image.decoding = "async";
     button.type = "button";
     button.className = "photo";
     label.className = "photo-label";

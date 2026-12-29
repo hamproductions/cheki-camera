@@ -106,10 +106,9 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
 
   return {
     reveal: (id: string) => list.reveal(id, true),
-    /** Goes to the photos that were just chosen, the first of them on top. */
+    /** Shows the photos that were just chosen, the first of them on top. */
     showNew: (id: string) => {
       newest = store.all().at(-1)?.id ?? "";
-      nav.show("gallery");
       list.reveal(id, false, "start");
     }
   };

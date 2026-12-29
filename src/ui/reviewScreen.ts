@@ -5,7 +5,7 @@ import { store } from "../store";
 import { censorNeedsReview, Photo, photoState } from "../types";
 import { attachCompare } from "./compare";
 import { needsCropCheck } from "./cropCheck";
-import { $, urlFor } from "./dom";
+import { $, clearPicture, setPicture, urlFor } from "./dom";
 import { explain } from "./errors";
 import { onPinch } from "./pinch";
 import { createResultPreview } from "./resultPreview";
@@ -24,6 +24,7 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
   const zoom = attachZoom(hero);
   onPinch($("filmstrip-row"), zoom.zoomBy);
   let shown: Photo | null = null;
+  let pictured = "";
   const compare = attachCompare($<HTMLButtonElement>("compare-viewer"), hero, () => {
     const photo = shown && store.get(shown.id);
     if (photo && !photo.plain) ensurePlain(photo);
@@ -59,9 +60,14 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     const original = !photo.output && !broken && mayShowOriginal(photo);
     pending.hidden = !original || !picture;
     if (original && picture) {
-      const url = urlFor(picture);
+      /** Another photo shows its tile at once, which is small, and the sharp picture when that is decoded. */
+      if (pictured !== photo.id) {
+        clearPicture(pending);
+        setPicture(pending, urlFor(photo.quick ?? (photo.thumb.size ? photo.thumb : picture)));
+        pictured = photo.id;
+      }
       hero.toggleAttribute("data-quick", !!photo.quick);
-      if (pending.getAttribute("src") !== url) pending.src = url;
+      setPicture(pending, urlFor(picture));
     }
     const message = broken ? "" : {
       error: explain(photo.error),

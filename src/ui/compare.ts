@@ -12,6 +12,7 @@ export function attachCompare(button: HTMLButtonElement, surface: HTMLElement, b
   const tag = document.createElement("span");
   const content = surface.firstElementChild!;
   image.className = "compare-image";
+  image.decoding = "async";
   image.alt = "Before";
   tag.className = "compare-tag";
   image.hidden = tag.hidden = true;

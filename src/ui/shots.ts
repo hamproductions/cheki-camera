@@ -125,6 +125,8 @@ const HELD_CHECK_MS = 500;
 let heldShots = 0;
 /** Shots for which the camera is still busy. */
 let taking = 0;
+/** The frame of the last tap, until it was taken from the video. */
+let grabbing: Promise<unknown> | null = null;
 
 async function printsFirst() {
   heldShots++;
@@ -214,6 +216,7 @@ export function createShots(onSize: (size: Size) => void) {
       const taken = camera.then(() => capture(shot, !!shot.still && waits && performance.now() - tapped > LATE_MS));
       /** The camera's own photo is on its way, so the tap may show first. Without one this frame is the photo. */
       const frame = shot.still && !waits ? painted().then(() => grab(shot.video, BACKUP_SIDE)) : grab(shot.video, Infinity);
+      const grabbed: Promise<unknown> = grabbing = frame.catch(() => undefined).finally(() => { if (grabbing === grabbed) grabbing = null; });
       const more = frame.then(() => extras(shot.video, around(shot.video, shot.view, shot.target)), () => []).catch(() => []);
       setCapturing({ ...capturing, count: capturing.count + 1 });
       const looked = frame.then((bitmap) => previewOf(bitmap, preview, shot.view));
@@ -239,6 +242,8 @@ export function createShots(onSize: (size: Size) => void) {
         notify(`Couldn't capture that frame: ${errorText(error)}`);
       }).finally(onKept);
     },
+    /** What still needs the picture on screen, if anything does. */
+    grabbing: () => grabbing,
     /** Ends when the camera is no longer needed. */
     drained: () => camera
   };

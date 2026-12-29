@@ -7,13 +7,17 @@ export function createCanvas(width: number, height: number, colorSpace: Predefin
   return { canvas, context };
 }
 
-export function loadImage(url: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
+/** Loaded and decoded, so that showing it doesn't hold the page up. */
+export async function loadImage(url: string) {
+  const image = new Image();
+  const loaded = new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
     image.onerror = () => reject(new Error("Could not load the image"));
-    image.src = url;
   });
+  image.src = url;
+  await loaded;
+  await image.decode().catch(() => undefined);
+  return image;
 }
 
 /** Also takes the canvas of a worker, which has another name for the same thing. */

@@ -162,6 +162,8 @@ export const store = {
   get: (id: string) => photos.find((photo) => photo.id === id),
   /** Ends when everything asked of the store so far is written, for one photo or for all. */
   settled: async (id?: string) => { await (id ? lines.get(id) : Promise.all(lines.values())); },
+  /** Whether something on screen is not written yet. */
+  writing: () => lines.size > 0,
   /** The photo without the changes of an editor that is still open. */
   saved: (id: string) => entries.get(id)?.draft ?? store.get(id),
   load: async () => {

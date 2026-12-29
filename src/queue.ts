@@ -158,7 +158,8 @@ export async function makePrint({ id, original, settings, formatChosen, analyses
       console.warn("Could not move the censor to the new crop", error);
       return { censorReview: true };
     });
-    const stored = store.update(id, (now) => stale(now)
+    /** An editor that is open keeps its own version, but the larger one is the same print and stays. */
+    const stored = (enlarge ? store.keep : store.update)(id, (now) => stale(now)
       ? { analyses: { ...now.analyses, ...result.analyses } }
       : { settings: { ...applied, foil: now.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, gain: result.gain, size: result.size, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? (now.quick ? BLANK : now.thumb), quick: undefined, renderedKey, skipped: result.skipped, upscaleDue: result.upscaleDue, crisp: result.enlarged ? crispKey(renderedKey) : undefined, error: "", ...(moved && { inkChecked: undefined, ...(before && signatureOf(before) && signatureOf({ ...now, renderedKey }) && { signature: null }) }), ...(keptSignature && now.signature?.blob === before?.signature?.blob && { signature: keptSignature }), ...(now.censor?.mask === before?.censor?.mask ? censoring : now.censor && { censorReview: true }) });
     stored.catch((error) => {

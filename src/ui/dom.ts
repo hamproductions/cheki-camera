@@ -30,6 +30,24 @@ export function urlFor(blob: Blob) {
   return url;
 }
 
+const wanted = new WeakMap<HTMLImageElement, string>();
+
+/** Shows a picture as soon as it is decoded, which happens beside the page. Until then the one before stays, so it has to be of the same photo. */
+export function setPicture(image: HTMLImageElement, url: string) {
+  if (wanted.get(image) === url) return;
+  wanted.set(image, url);
+  const show = () => { if (wanted.get(image) === url) image.src = url; };
+  if (image.hidden || !image.getAttribute("src")) return show();
+  const next = new Image();
+  next.src = url;
+  next.decode().then(show, show);
+}
+
+export function clearPicture(image: HTMLImageElement) {
+  wanted.delete(image);
+  image.removeAttribute("src");
+}
+
 export function pruneUrls(live: Set<Blob>) {
   urls.forEach((url, blob) => {
     if (live.has(blob)) return;

@@ -32,6 +32,7 @@ page.setDefaultTimeout(180_000);
 page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
 page.on("crash", () => errors.push("PAGE CRASHED"));
 await page.addInitScript(readFileSync(join(here, "recorder.js"), "utf8"));
+if (rest.includes("--calls")) await page.addInitScript(readFileSync(join(here, "calls.js"), "utf8"));
 await page.addInitScript(() => { navigator.canShare = () => true; navigator.share = async () => {}; });
 /** Fingers made up inside the page can't be captured. */
 await page.addInitScript(() => { const capture = Element.prototype.setPointerCapture; Element.prototype.setPointerCapture = function (id) { if (id !== 77) capture.call(this, id); }; });
@@ -153,6 +154,10 @@ const begun = Date.now(), weights = [], weigh = () => weights.push(Math.round(Ma
 weigh();
 const scale = setInterval(weigh, 1500);
 await tap(`choose ${count} photos`, null, (state) => Number(state.badge) > 1, { act: () => page.setInputFiles("#import", files) });
+/** Before the app hears of the files the browser hands them over, which is nothing the app could answer to. */
+const chosen = await page.evaluate(() => window.__taps.chosen), choosing = taps[0];
+for (const key of ["first", "full"]) if (choosing[key] !== null) choosing[key] = Math.max(0, Math.round(choosing[key] - (chosen - choosing.at)));
+console.log(`  counted from the moment the app got them: ${choosing.first} ms`);
 if (places["#review"]) await tap("open the gallery", places["#review"], is("screen", "gallery-view"));
 const last = Math.min(count + 1, 11);
 await page.waitForFunction((n) => document.querySelectorAll("#photos-grid li").length > n, last, { timeout: 120_000 });
@@ -207,7 +212,7 @@ clearInterval(scale);
 if (profiler) writeFileSync(join(out, `${engine}-${count}-${slow}.cpuprofile`), JSON.stringify((await profiler.send("Profiler.stop")).profile));
 
 const nearest = (time) => taps.filter(({ at }) => at <= time + 50).at(-1)?.name ?? "choosing";
-const long = blocks.filter(([, ms]) => ms > 50).map(([at, ms]) => ({ ms: Math.round(ms), during: nearest(at), second: Math.round((at - begun) / 100) / 10 })).sort((a, b) => b.ms - a.ms);
+const long = blocks.map(([at, ms]) => [Math.max(at, chosen), ms - Math.max(0, chosen - at)]).filter(([, ms]) => ms > 50).map(([at, ms]) => ({ ms: Math.round(ms), during: nearest(at), second: Math.round((at - begun) / 100) / 10 })).sort((a, b) => b.ms - a.ms);
 const slowTaps = taps.filter(({ first }) => first === null || first > ANSWER_MS), never = taps.filter(({ full }) => full === null);
 const report = { waits, seen: (await states()).map(([time, state]) => [Math.round(time - begun), state]), url, engine, photos: count, slow, calibration: Math.round(calibration), seconds: Math.round((ended - begun) / 1000), allThere, readyNow, taps, blocks: long.slice(0, 40), blocked: Math.round(long.reduce((sum, { ms }) => sum + ms, 0)), frames: frames.sort((a, b) => b[1] - a[1]).slice(0, 25), errors, megabytes: weights };
 writeFileSync(join(out, `${engine}-${count}-${slow}.json`), JSON.stringify(report, null, 1));
@@ -215,6 +220,7 @@ console.log(`${engine}, ${count} photos, ${slow} times slower, ${report.seconds}
 console.log(`taps without an answer within ${ANSWER_MS} ms: ${slowTaps.length} of ${taps.length}; never done: ${never.length}; all tiles there after ${(allThere / 1000).toFixed(1)} s`);
 console.log(`blocks over ${BLOCK_MS} ms: ${long.filter(({ ms }) => ms > BLOCK_MS).length}, longest ${long[0]?.ms ?? 0} ms, together ${(report.blocked / 1000).toFixed(1)} s`);
 for (const { ms, during, second } of long.slice(0, 10)) console.log(`  ${String(ms).padStart(6)} ms  after "${during}" (second ${second})`);
+for (const [at, ms, name, stack] of (await page.evaluate(() => window.__calls ?? [])).filter(([at]) => at > begun)) console.log(`  call ${ms} ms  ${name}  (second ${((at - begun) / 1000).toFixed(1)}) ${stack}`);
 console.log(`memory of the page: ${weights[0]} MB before, at most ${Math.max(...weights)} MB`);
 if (errors.length) console.log("errors", errors);
 await browser.close();

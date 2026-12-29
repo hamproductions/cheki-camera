@@ -96,7 +96,7 @@
     <button type="button" id="capture-type" class="btn choice" aria-haspopup="dialog"><span>Print type: Auto</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
     <div class="shutter-row">
       <div>
-        <button type="button" id="review" class="last-shot" hidden><img alt=""><span class="badge"></span></button>
+        <button type="button" id="review" class="last-shot" hidden><img alt="" decoding="async"><span class="badge"></span></button>
         <button type="button" id="review-empty" class="last-shot is-empty" aria-label="Gallery"><svg class="icon"><use href="#i-prints"/></svg></button>
       </div>
       <div>
@@ -214,7 +214,7 @@
     <div id="hero" class="zoom">
       <div>
         <div id="result-preview" class="fitbox"></div>
-        <img id="pending-image" class="fill-image pending" alt="Original photo">
+        <img id="pending-image" decoding="async" class="fill-image pending" alt="Original photo">
       </div>
     </div>
     <div id="hero-broken" class="empty broken" hidden>
@@ -280,7 +280,7 @@
     <div id="crop-stage" class="zoom">
       <div class="roomy">
         <div id="corners-stage">
-          <img id="source-image" alt="Original photo">
+          <img id="source-image" decoding="async" alt="Original photo">
           <svg id="quad-overlay" aria-label="Crop corners" preserveAspectRatio="xMidYMid meet">
             <path id="quad-shade" class="shade"/>
             <g id="quad-candidates"></g>
@@ -321,7 +321,7 @@
     <div id="enhance-stage" class="zoom">
       <div>
         <div id="enhance-preview" class="fitbox"></div>
-        <img id="enhance-pending" class="fill-image pending" alt="Original photo">
+        <img id="enhance-pending" decoding="async" class="fill-image pending" alt="Original photo">
       </div>
     </div>
     <div class="stage-overlay">
@@ -373,7 +373,7 @@
 <dialog id="save-sheet" class="sheet" aria-labelledby="save-title">
   <div class="sheet-body">
     <header><h2 id="save-title">Save</h2><button type="button" class="btn btn-text" data-close>Close</button></header>
-    <div id="save-zoom" class="zoom save-preview"><div><img id="save-preview" class="fill-image" alt="Save preview" hidden></div></div>
+    <div id="save-zoom" class="zoom save-preview"><div><img id="save-preview" decoding="async" class="fill-image" alt="Save preview" hidden></div></div>
     <div class="status status-reserved"><p id="save-censor-state" role="status"></p></div>
     <div class="list"><button type="button" id="save-shine" class="row switch" role="switch" aria-checked="true"><span class="row-label">Shine<small>Bake the gloss and metallic ink into the saved photo</small></span></button></div>
     <button type="button" id="export-png" class="btn btn-primary btn-block">Save photo</button>

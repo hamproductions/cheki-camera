@@ -49,6 +49,7 @@ export async function mountSignatureEditor(container: HTMLElement, { image, sign
   const wrapper = document.createElement("div");
   wrapper.style.cssText = `position:relative;margin-inline:auto;width:min(100%,calc(var(--foil-max-height,70vh) * ${width / height}))`;
   const backdrop = document.createElement("img");
+  backdrop.decoding = "async";
   backdrop.src = urlFor(image);
   backdrop.alt = "Photo being edited";
   backdrop.style.cssText = "display:block;width:100%;filter:brightness(.4)";

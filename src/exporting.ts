@@ -275,7 +275,7 @@ export async function ensureLarge(id: string, signal?: AbortSignal) {
 /** The photo as it is now, with its signature looked for if that is still due and shine is on, which is all it is for. */
 async function current(id: string) {
   if (shine.get()) await ensureInk(id);
-  return store.get(id);
+  return store.saved(id);
 }
 
 const DUE = "due";
@@ -293,6 +293,7 @@ const stillFits = (photo: Photo) => prepared?.id === photo.id && partsOf(photo).
 function losslessOf(photo: Photo) {
   const parts = partsOf(photo);
   if (!prepared || !stillFits(photo)) {
+    if (prepared && !prepared.claimed) prepared.stop.abort();
     const own = { id: photo.id, parts, share: 0, stop: new AbortController() } as Prepared;
     const onShare = (share: number) => { own.share = share; own.watch?.(share); };
     own.file = printFile(photo, { signal: own.stop.signal, onShare });
@@ -315,7 +316,7 @@ export async function exportPreview(photo: Photo) {
   const { blob } = await build(photo, "jpeg", { preview: true });
   void ensureLarge(photo.id, signal).then(() => {
     const latest = store.get(photo.id);
-    if (latest && own === sheet) losslessOf(latest);
+    if (latest && own === sheet && !signal.aborted) losslessOf(latest);
   });
   return blob;
 }
@@ -332,11 +333,12 @@ export function endPreview() {
 const PENDING_MS = 200;
 
 /** The photo as it is by now, once it has finished processing. */
-async function finished(id: string) {
+async function finished(id: string): Promise<Photo> {
   const pending = () => { const photo = store.saved(id); return photo && photoState(photo) === "pending"; };
   void queue.run();
   while (pending()) await new Promise((resolve) => setTimeout(resolve, PENDING_MS));
   await ensureLarge(id);
+  if (pending()) return finished(id);
   const photo = store.saved(id);
   if (!photo) throw new Error("This photo is no longer available.");
   if (photo.error) throw new Error(photo.error);
@@ -366,7 +368,7 @@ async function upToDate(id: string, kind: "jpeg" | "png", made: Made, from: Phot
   const now = store.saved(id);
   if (!now) return made;
   if (censorNeedsReview(now)) throw new Error(CENSOR_REVIEW);
-  if (kind === "jpeg" ? now.renderedKey === from.renderedKey && censorOf(now) === censorOf(from) : made.looks === await looksKey(now)) return made;
+  if (kind === "jpeg" ? now.renderedKey === from.renderedKey && censorOf(now)?.mask === censorOf(from)?.mask : made.looks === await looksKey(now)) return made;
   const photo = await finished(id);
   return upToDate(id, kind, await (kind === "png" ? printFile(photo, { onShare: watch }) : build(photo, kind)), photo, watch);
 }
@@ -381,7 +383,7 @@ export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share
   watch?.(0);
   try {
     const waits = kind !== "original" && (photoState(photo) === "pending" || photo.upscaleDue), done = waits ? await finished(photo.id) : photo;
-    const latest = (kind === "jpeg" ? await current(photo.id) : store.get(photo.id)) ?? done;
+    const latest = (kind === "jpeg" ? await current(photo.id) : store.saved(photo.id)) ?? done;
     const making: Promise<Made> = kind === "png" ? claim(latest, watch) : build(latest, kind);
     if (kind === "jpeg") queue.yieldTo(making);
     const made = kind === "original" ? await making : await upToDate(photo.id, kind, await making, latest, watch);
