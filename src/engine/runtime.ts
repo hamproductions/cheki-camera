@@ -15,7 +15,7 @@ export const LIVE_WORKER = PARAMS.get("role") === "live";
 /** Runs beside the worker that cleans prints, so it takes fewer cores. */
 const WRITE_WORKER = PARAMS.get("role") === "write";
 const MAX_THREADS = /Android|Mobi/.test(navigator.userAgent) ? 3 : 4;
-/** Safari closes the page now and then when several threads run the same WebAssembly for the first time: its compiler stops with an error (seen in WebKit 27.2, 15 of 100 pages). One thread never did. */
+/** Safari closes the page now and then when several threads run the same WebAssembly for the first time: its compiler stops with an error (WebKit 27.2, 6 of 40 pages). On one thread it never did, in 145. */
 const ONE_THREAD = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
 const THREADS = ONE_THREAD ? 1 : LIVE_WORKER || WRITE_WORKER
   ? Math.min(2, Math.floor(navigator.hardwareConcurrency / 4) || 1)
