@@ -11,11 +11,12 @@ import { attachZoom } from "./zoom";
 type Editor = Awaited<ReturnType<typeof mountSignatureEditor>>;
 type Session = { photo: Photo; shown: Blob | null; id: string; key: string; imageUrl: string; editor: Editor | null };
 
-const HINT = "Highlighted strokes get the metallic finish.";
-const TOOL_HINTS = { paint: "Painting. Drag over ink to add it.", erase: "Erasing. Drag to remove marks." };
+const HINT = "Highlighted strokes shine. Tap a mark that isn't ink to remove it.";
+const REMOVED = "Removed. Undo brings it back.";
+const TOOL_HINTS = { paint: "Painting. Drag over ink to add it.", erase: "Erasing. Drag to remove parts, tap to remove a whole mark." };
 const CONTROLS = ["find", "paint", "erase", "save"];
 const HISTORY_LIMIT = 11;
-const CHECK_MARKS = "Found. Erase any marks that aren't ink.";
+const CHECK_MARKS = "Found. Tap any mark that isn't ink to remove it.";
 
 export function createSignatureScreen(onCommit: (photo: Photo) => void) {
   const host = $("signature-host");
@@ -79,7 +80,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
       const { image, shield } = (await safeBase(photo))!;
       own.shown = image;
       own.imageUrl = urlFor(image);
-      const editor = await mountSignatureEditor(host, { imageUrl: own.imageUrl, signatureUrl: signature ? urlFor(signature) : null, shieldUrl: shield && urlFor(shield), onChange: (mask) => { if (session === own) track(mask); } });
+      const editor = await mountSignatureEditor(host, { imageUrl: own.imageUrl, signatureUrl: signature ? urlFor(signature) : null, shieldUrl: shield && urlFor(shield), onChange: (mask) => { if (session === own) track(mask); }, onRemoved: () => { if (session === own) say(REMOVED); } });
       if (session !== own) return editor.destroy();
       own.editor = editor;
       masks = [editor.getSignatureUrl()];

@@ -1,4 +1,5 @@
 import { createCanvas, loadImage } from "./canvas";
+import { removePatch } from "./inkPatch";
 
 export type SignatureTool = "paint" | "erase";
 export type SignatureEditorOptions = {
@@ -6,11 +7,16 @@ export type SignatureEditorOptions = {
   signatureUrl?: string | null;
   shieldUrl?: string | null;
   onChange?: (signatureUrl: string | null) => void;
+  onRemoved?: () => void;
 };
 
 const MAX_SIDE = 2048;
 const UNDO_LIMIT = 10;
 const BRUSH = { paint: 0.014, erase: 0.05 };
+/** On screen: how far a finger may move and still tap, and how far beside a mark it may land. */
+const TAP = { move: 8, reach: 16 };
+/** Specks this close to each other, as a share of the longer side, are one patch. */
+const PATCH_GAP = 0.003;
 
 /** Stops the highlight from tracing censored shapes. The strokes underneath are kept, only not drawn. */
 function hideUnder(layer: HTMLCanvasElement, shield: HTMLImageElement) {
@@ -25,7 +31,7 @@ function hideUnder(layer: HTMLCanvasElement, shield: HTMLImageElement) {
   }
 }
 
-export async function mountSignatureEditor(container: HTMLElement, { imageUrl, signatureUrl, shieldUrl, onChange }: SignatureEditorOptions) {
+export async function mountSignatureEditor(container: HTMLElement, { imageUrl, signatureUrl, shieldUrl, onChange, onRemoved }: SignatureEditorOptions) {
   const [photo, signature, shield] = await Promise.all([loadImage(imageUrl), signatureUrl ? loadImage(signatureUrl) : null, shieldUrl ? loadImage(shieldUrl) : null]);
   const scale = Math.min(1, MAX_SIDE / Math.max(photo.naturalWidth, photo.naturalHeight));
   const { canvas, context } = createCanvas(photo.naturalWidth * scale, photo.naturalHeight * scale);
@@ -42,7 +48,7 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
   backdrop.alt = "Photo being edited";
   backdrop.style.cssText = "display:block;width:100%;filter:brightness(.4)";
   canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;filter:drop-shadow(0 0 1px #ff4fa3) drop-shadow(0 0 1px #ff4fa3)";
-  canvas.setAttribute("aria-label", "Signature mask. Drag to paint or erase.");
+  canvas.setAttribute("aria-label", "Signature mask. Drag to paint or erase, tap a mark to remove it.");
   if (shield) hideUnder(canvas, shield);
   wrapper.append(backdrop, canvas);
   container.replaceChildren(wrapper);
@@ -60,6 +66,8 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
   const options = { signal: abort.signal };
   let tool: SignatureTool = "paint";
   let last: { x: number; y: number } | null = null;
+  /** Where a finger went down, until it moves far enough to draw. */
+  let pressed: { x: number; y: number; at: { x: number; y: number } } | null = null;
   let pointer: number | null = null;
   let revertible = false;
 
@@ -91,28 +99,53 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
     last = to;
   };
 
+  const draw = (at: { x: number; y: number }) => {
+    pressed = null;
+    remember();
+    revertible = true;
+    stroke(at);
+  };
+  /** A tap takes a whole patch away. Where there is none it leaves a dot, like the brush always did. */
+  const tap = (at: { x: number; y: number }) => {
+    const pixels = context.getImageData(0, 0, width, height), scale = width / canvas.getBoundingClientRect().width;
+    if (removePatch(pixels, at, TAP.reach * scale, Math.round(Math.max(width, height) * PATCH_GAP))) {
+      pressed = null;
+      remember();
+      context.putImageData(pixels, 0, 0);
+      changed();
+      return onRemoved?.();
+    }
+    draw(at);
+    changed();
+  };
+
   canvas.addEventListener("pointerdown", (event) => {
     if (pointer !== null) return;
     pointer = event.pointerId;
     canvas.setPointerCapture(event.pointerId);
-    remember();
-    revertible = true;
+    revertible = false;
     last = null;
-    stroke(position(event));
+    pressed = { x: event.clientX, y: event.clientY, at: position(event) };
   }, options);
   canvas.addEventListener("pointermove", (event) => {
-    if (event.pointerId === pointer) stroke(position(event));
+    if (event.pointerId !== pointer) return;
+    if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < TAP.move) return;
+    if (pressed) draw(pressed.at);
+    stroke(position(event));
   }, options);
   for (const type of ["pointerup", "pointercancel"] as const) {
     canvas.addEventListener(type, (event) => {
       if (event.pointerId !== pointer) return;
       pointer = null;
-      changed();
+      if (pressed && type === "pointerup") tap(pressed.at);
+      else if (pressed) pressed = null;
+      else changed();
     }, options);
   }
 
   canvas.addEventListener("zoomtakeover", () => {
     pointer = null;
+    pressed = null;
     const previous = revertible ? history.pop() : null;
     revertible = false;
     if (!previous) return;
