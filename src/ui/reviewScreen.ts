@@ -1,4 +1,4 @@
-import { prepareFirst } from "../exporting";
+import { cleanAgain, cleaningState, prepareFirst } from "../exporting";
 import { mayShowOriginal, safeImage } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, Photo, photoState } from "../types";
@@ -30,6 +30,7 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     if (photo && !photo.plain) ensurePlain(photo);
     return photo?.plain ? safeImage(photo, "plain") : null;
   }, { longPress: true, frame: () => $("result-preview").querySelector(".foil-card") });
+  $("clean-again").addEventListener("click", cleanAgain);
   pending.addEventListener("error", () => { pending.hidden = true; });
   let swipe: { x: number; y: number; at: number } | null = null;
 
@@ -81,7 +82,11 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     $("skipped").hidden = !skipped.length;
     const checkCrop = !skipped.length && needsCropCheck(photo);
     $("crop-check").hidden = !checkCrop;
-    $("review-view").toggleAttribute("data-notice", !!skipped.length || checkCrop);
+    const cleaning = skipped.length || checkCrop ? null : cleaningState(photo);
+    $("cleaning").hidden = !cleaning || cleaning === "due" && !$("undo").hidden;
+    $("clean-again").hidden = cleaning !== "failed";
+    $("review-view").toggleAttribute("data-notice", !!skipped.length || checkCrop || cleaning === "failed");
+    if (cleaning) $("cleaning-message").textContent = cleaning === "failed" ? "The grain couldn't be removed." : "Removing grain…";
     if (skipped.length) $("skipped-message").textContent = SKIPPED[skipped.length > 1 ? "both" : skipped[0]];
     return broken;
   };

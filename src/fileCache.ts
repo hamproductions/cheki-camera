@@ -6,7 +6,10 @@ const STORE = "files";
 type Entry = { id: string; key: string; blob: Blob };
 
 /** Changes when the app learns to make better files. The ones made before are dropped then. */
-export const FILTER = "crisp";
+export const FILTER = "crisp2";
+
+/** Names a stored crop that was cleaned the way the app does it now. Crops cleaned by an older version are due once more. */
+export const crispKey = (renderedKey: string) => `${FILTER}|${renderedKey}`;
 
 /** Which version of each photo has its file ready. The files themselves stay on disk. */
 const ready = new Map<string, string>();

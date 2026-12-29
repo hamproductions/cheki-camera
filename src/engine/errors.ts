@@ -1,4 +1,4 @@
-export type ModelFault = { reason: "unavailable" | "load"; file: string; detail: string };
+export type ModelFault = { reason: "unavailable" | "load" | "run"; file: string; detail: string };
 
 export class ModelError extends Error {
   constructor(readonly fault: ModelFault) {
@@ -9,6 +9,16 @@ export class ModelError extends Error {
 
 export const modelError = (reason: ModelFault["reason"], file: string, cause: unknown) =>
   cause instanceof ModelError ? cause : new ModelError({ reason, file: file.slice(file.lastIndexOf("/") + 1), detail: cause instanceof Error ? cause.message : String(cause) });
+
+/** The worker is gone, often because the device had no memory left. */
+export class EngineStopped extends Error {
+  constructor() {
+    super("The image engine stopped. Retry to restart it.");
+  }
+}
+
+/** Worth another try in a new worker. */
+export const isBreakdown = (error: unknown) => error instanceof ModelError || error instanceof EngineStopped;
 
 export function rethrowModelError(error: unknown) {
   if (error instanceof ModelError) throw error;

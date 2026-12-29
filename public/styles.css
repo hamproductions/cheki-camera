@@ -244,8 +244,8 @@ body[data-load-error] #gallery-empty, body[data-load-error] #photos-grid { displ
 .invisible { visibility: hidden; }
 #hero > .zoom-content { bottom: calc(var(--touch) + var(--space-5)); }
 #review-view .stage-overlay .status:not(.notice) { flex-wrap: nowrap; }
-#skipped, #crop-check { max-width: 100%; }
-#skipped p, #crop-check p { flex: 1 1 0; min-width: 0; text-align: start; line-height: 1.25; }
+#skipped, #crop-check, #cleaning { max-width: 100%; }
+#skipped p, #crop-check p, #cleaning p { flex: 1 1 0; min-width: 0; text-align: start; line-height: 1.25; }
 #crop-check p { white-space: pre-line; }
 #review-view[data-notice] .viewer-history { display: none; }
 .photo-grid li { position: relative; container-type: inline-size; }

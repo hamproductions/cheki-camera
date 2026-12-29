@@ -83,7 +83,7 @@ export type Photo = {
   error: string;
   skipped?: OptionalStep[];
   upscaleDue?: boolean;
-  /** The `renderedKey` whose stored crop is final: made again by the slower, cleaner filter where that applies. */
+  /** `crispKey` of the version whose stored crop is final: made again by the slower, cleaner filter where that applies. */
   crisp?: string;
 };
 
@@ -93,7 +93,7 @@ export type StageProgress = { stage: Stage; fraction: number; download?: Downloa
 export type Timings = Partial<Record<Stage, number>>;
 
 export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis>; background?: boolean };
-export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; gain: StoredGain | null; size: Size | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings; upscaleDue?: boolean };
+export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; gain: StoredGain | null; size: Size | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings; upscaleDue?: boolean; /** The print was cleaned and enlarged, so its stored crop is final. */ enlarged?: boolean };
 /** A white balance field as floats in a blob, so that opening the gallery doesn't load it for every photo. */
 export type StoredGain = { cols: number; rows: number; data: Blob };
 /** One more frame of the same shot, and the part of `original` it shows as x, y, width, height from 0 to 1. */
@@ -113,6 +113,8 @@ export type SaveInput = {
   background?: boolean;
   /** Started when the save sheet opens, before anyone taps Save, so it may be given up. */
   cancellable?: boolean;
+  /** The second try after the cleaning broke down: smaller tiles, no graphics chip, and the simple filter when that fails too. */
+  careful?: boolean;
   /** Only `look` is wanted, no file. */
   lookOnly?: boolean;
   type: "image/png" | "image/jpeg";

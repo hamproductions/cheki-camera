@@ -99,8 +99,9 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
     });
     const photoWindow = cropped.photoWindow && turnRect(cropped.photoWindow, applied.turns);
     const { width, height } = heldImage(cropped.output);
+    const small = heldImage(cropped.plain), enlarged = small.width * small.height < width * height;
     const upscaleDue = defer && Math.max(width, height) <= UPSCALE_MAX_SIDE;
-    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, gain: cropped.gain && storedGain(turnGain(cropped.gain, applied.turns)), cropReview: cropped.cropReview, skipped: takeSkipped(), timings: endTrace(), upscaleDue };
+    return { format: applied.format, analyses: found, ...encoded, photoWindow, frame: cropped.frame, gain: cropped.gain && storedGain(turnGain(cropped.gain, applied.turns)), cropReview: cropped.cropReview, skipped: takeSkipped(), timings: endTrace(), upscaleDue, enlarged };
   } finally {
     endTrace();
     releaseImages();

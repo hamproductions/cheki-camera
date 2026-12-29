@@ -161,9 +161,10 @@ export async function prepareSession(model: ChekiModelName) {
   await loadSession(model);
 }
 
-export async function runChekiModel(model: ChekiModelName, input: ModelInput, dims: number[]): Promise<ModelOutput> {
+/** `careful` stays off the graphics chip, for the second try after something went wrong there. */
+export async function runChekiModel(model: ChekiModelName, input: ModelInput, dims: number[], careful = false): Promise<ModelOutput> {
   if (PICTURE_MODELS.includes(model)) await checkpoint();
-  if (GPU_MODELS.includes(model) || (live && model === "pose")) {
+  if (!careful && GPU_MODELS.includes(model) || (live && model === "pose")) {
     const gpu = await loadGpuSession(model);
     const output = gpu && await onGpu(() => run(gpu.ort, gpu.session, input, dims)).catch((error) => dropGpu(model, error));
     if (output) {
@@ -173,5 +174,5 @@ export async function runChekiModel(model: ChekiModelName, input: ModelInput, di
   }
   if (live) liveBackend = "wasm";
   const [ort, session] = await Promise.all([loadRuntime(), loadSession(model)]);
-  return run(ort, session, input, dims);
+  return run(ort, session, input, dims).catch((error) => { throw PICTURE_MODELS.includes(model) ? modelError("run", MODEL_FILES[model], error) : error; });
 }

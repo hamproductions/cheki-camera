@@ -9,7 +9,7 @@ const page: Page = { sheet: element, exit: () => { if (saving.state()?.phase ===
 const count = ({ saved, before, total }: Saving) => `${saved + before} of ${total} saved`;
 
 function notes(state: Saving) {
-  const { phase, before, check, failed, reduced, total, sharing, shared, downloaded } = state;
+  const { phase, before, check, failed, reduced, rough, total, sharing, shared, downloaded } = state;
   return [
     phase !== "done" && !sharing && total > 1 && "Your browser may ask once if several downloads are fine. Allow it.",
     phase === "tap" && "Tap the button, then choose Save Images.",
@@ -19,7 +19,8 @@ function notes(state: Saving) {
     before > 0 && `${before} already saved and unchanged, so not saved again.`,
     check > 0 && `${check} left out: the crop or the censor needs a check first.`,
     failed > 0 && `${failed} left out: the file could not be made.`,
-    reduced > 0 && `${reduced} at screen size only.`
+    reduced > 0 && `${reduced} at screen size only.`,
+    rough > 0 && `${rough} saved with grain: cleaning failed. Save them again later.`
   ].filter((note): note is string => !!note);
 }
 

@@ -1,4 +1,5 @@
 import { mountCensorEditor } from "../censor";
+import { onCleaning } from "../exporting";
 import { extractPrints } from "../extractPrints";
 import { queue } from "../queue";
 import { safeImage } from "../safeBase";
@@ -94,8 +95,8 @@ export function createEditor(onClose: (id: string) => void) {
     if (screen === "enhance-view") enhance.render(photo);
     saveSheet.render();
     if (screen !== "review-view") return;
-    review.render(photo);
     $("undo").hidden = $("cancel").hidden = !opened.history.length;
+    review.render(photo);
     $("history-menu").hidden = !opened.history.length || !$("review-view").hasAttribute("data-notice");
   }
 
@@ -320,6 +321,7 @@ export function createEditor(onClose: (id: string) => void) {
 
   store.subscribe(render);
   queue.subscribe(render);
+  onCleaning(render);
 
   const checkCrop = (id: string) => {
     open(id);

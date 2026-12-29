@@ -15,7 +15,7 @@ const SPAN: Record<Stage, [number, number]> = {
 };
 
 /** A save has its own steps: nearly all of it is cleaning, the rest is writing the file. */
-export const SAVE_SPAN: Partial<typeof SPAN> = { denoise: [0.03, 0.85], encode: [0.85, 1] };
+export const SAVE_SPAN: Partial<typeof SPAN> = { denoise: [0.03, 0.85], upscale: [0.03, 0.85], encode: [0.85, 1] };
 
 type Trace = { span: Partial<typeof SPAN>;  listener: (progress: StageProgress) => void; timings: Timings; fraction: number; open: { nested: number }[] };
 

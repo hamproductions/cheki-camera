@@ -3,6 +3,7 @@ import { CANCELLED } from "./engine/background";
 import { engine } from "./engine/client";
 import type { Quad } from "./imaging/geometry";
 import { colorSpaceOf, openRaw } from "./photoFile";
+import { crispKey } from "./fileCache";
 import { isPrivate, StorageRefused } from "./storable";
 import { store } from "./store";
 import { DEFAULT_SETTINGS, Format, Photo, photoState, ProcessResult, renderKey, signatureKey, signatureOf, Stage, StageProgress, Timings } from "./types";
@@ -191,7 +192,7 @@ async function processOne({ id, original, settings, formatChosen, analyses }: Ph
     });
     await store.update(id, (current) => stale(current)
       ? { analyses: { ...current.analyses, ...result.analyses } }
-      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, gain: result.gain, size: result.size, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? whole ?? current.thumb, quick: undefined, renderedKey: renderKey(applied), skipped: result.skipped, upscaleDue: result.upscaleDue, crisp: undefined, error: "", ...(moved && { inkChecked: undefined, ...(before && signatureOf(before) && signatureOf({ ...current, renderedKey: renderKey(applied) }) && { signature: null }) }), ...(keptSignature && current.signature?.blob === before?.signature?.blob && { signature: keptSignature }), ...(current.censor?.mask === before?.censor?.mask ? censoring : current.censor && { censorReview: true }) });
+      : { settings: { ...applied, foil: current.settings.foil }, analyses: result.analyses, plain: result.plain, output: result.output, photoWindow: result.photoWindow, frame: result.frame, gain: result.gain, size: result.size, cropReview: result.cropReview, geometry: result.geometry ?? undefined, thumb: result.thumb ?? whole ?? current.thumb, quick: undefined, renderedKey: renderKey(applied), skipped: result.skipped, upscaleDue: result.upscaleDue, crisp: result.enlarged ? crispKey(renderKey(applied)) : undefined, error: "", ...(moved && { inkChecked: undefined, ...(before && signatureOf(before) && signatureOf({ ...current, renderedKey: renderKey(applied) }) && { signature: null }) }), ...(keptSignature && current.signature?.blob === before?.signature?.blob && { signature: keptSignature }), ...(current.censor?.mask === before?.censor?.mask ? censoring : current.censor && { censorReview: true }) });
     timings = { ...result.timings, save: performance.now() - saving };
     report({ stage: "save", fraction: 1 });
     console.info("[timing]", JSON.stringify(timings, (_, value) => typeof value === "number" ? Math.round(value) : value));

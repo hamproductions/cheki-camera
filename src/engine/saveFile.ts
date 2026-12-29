@@ -6,6 +6,7 @@ import { exifOf, withExif } from "../photoFile";
 import type { Look, SavedFile, SaveInput, Size } from "../types";
 import { CANCELLED, checkpoint } from "./background";
 import { readPixels, toJpeg, toThumbnail } from "./codec";
+import { ModelError } from "./errors";
 import { renderFullSize } from "./fullSize";
 import { createPngWriter } from "./png";
 import { context2d, pngExtras, stripSender } from "./strips";
@@ -30,15 +31,15 @@ const stored = async (blob: Blob, side?: number): Promise<Picture> => ({ image: 
 
 type OnRows = (image: RGBAImage, ready: number) => void;
 
-async function finished({ full, output }: SaveInput, onRows?: OnRows): Promise<Picture> {
-  let reduced = false;
-  const made = full && await renderFullSize(full, onRows).catch((error) => {
-    if (error instanceof Error && error.message === CANCELLED) throw error;
+async function finished({ full, output, look, careful }: SaveInput, onRows?: OnRows): Promise<Picture> {
+  let reduced = false, rough = false;
+  const made = full && await renderFullSize(full, { enlarge: !!look, careful }, onRows).then((print) => { rough = !print && !!look; return print; }, (error) => {
+    if (error instanceof Error && error.message === CANCELLED || error instanceof ModelError) throw error;
     console.warn("Could not render the full size, saving the stored crop", error);
     reduced = true;
     return null;
   });
-  return made ? { ...made, colorSpace: full!.colorSpace, full: true } : { ...await stored(output), reduced };
+  return made ? { ...made, colorSpace: full!.colorSpace, full: true } : { ...await stored(output), reduced, rough };
 }
 
 function pictureFor(input: SaveInput, onRows?: OnRows) {

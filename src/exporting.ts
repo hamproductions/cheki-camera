@@ -5,8 +5,8 @@ import { PRINT_PROFILES } from "./imaging/profiles";
 import { takenAt } from "./photoFile";
 import { safeSave } from "./safeBase";
 import { handOver } from "./handOver";
-import { files, FILTER } from "./fileCache";
-import { cameraOpen, editing, ensureInk, inkDue, keepSpare, mayContinue, whenSpare } from "./queue";
+import { crispKey, files, FILTER } from "./fileCache";
+import { cameraOpen, editing, ensureInk, inkDue, keepSpare, mayContinue, queue, whenSpare } from "./queue";
 import { roomLeft, store } from "./store";
 import { analysisKey, censorNeedsReview, censorOf, Look, Photo, photoState, SaveInput, signatureOf } from "./types";
 import { errorText, notify } from "./ui/dom";
@@ -53,10 +53,10 @@ export type SavedPrint = { blob: Blob; name: string; reduced?: boolean; rough?: 
 export class PhotoChanged extends Error {}
 
 /** The stored crop still shows the first quick version, which the cleaner one replaces as soon as it was made. */
-const roughLook = (photo: Photo) => !!photo.size && !!photo.geometry && photo.crisp !== photo.renderedKey && !!JSON.parse(photo.renderedKey).enhance;
+const roughLook = (photo: Photo) => !!photo.size && !!photo.geometry && photo.crisp !== crispKey(photo.renderedKey) && !!JSON.parse(photo.renderedKey).enhance;
 
 /** Swaps the stored crop, and only that: whatever else changed meanwhile stays, and another crop is left alone. */
-const refine = ({ id, renderedKey, geometry }: Photo, look?: Look | null) => store.keep(id, (current) => current.renderedKey === renderedKey && String(current.geometry) === String(geometry) ? { crisp: renderedKey, ...look } : {});
+const refine = ({ id, renderedKey, geometry }: Photo, look?: Look | null) => store.keep(id, (current) => current.renderedKey === renderedKey && String(current.geometry) === String(geometry) ? { crisp: crispKey(renderedKey), ...look } : {});
 
 type BuildOptions = { preview?: boolean; background?: boolean; cancellable?: boolean; lookOnly?: boolean; shiny?: boolean; dropped?: () => boolean; onShare?: (share: number) => void; /** The same photo once its signature was looked for, when that is still under way. */ settled?: Promise<Photo> | null };
 
@@ -77,6 +77,7 @@ async function build(photo: Photo, kind: ExportKind, { preview = false, backgrou
   const signature = settled ? settled.then(safeSave).then((latest) => shiny && latest ? latest.signature : null) : Promise.resolve(input.signature);
   const { look, blob, ...saved } = await (beside ? engine.savePrint(input, signature, share) : engine.save(input, share));
   if (!blob) throw new Error("No file was made.");
+  if (!preview) markCleaning(photo, !!saved.rough);
   /** Somebody who waits for the file gets it first. */
   const refined = due && !saved.rough && !saved.reduced && Promise.resolve(look).then((cleaner) => editing() ? undefined : refine(photo, cleaner)).then(() => false, (error) => {
     if (error instanceof Error && error.message === CANCELLED) return true;
@@ -178,6 +179,34 @@ let preparing: { id: string; /** Known as soon as the signature is. */ key: Prom
 
 /** Versions that could not be made or stored. Trying again would repeat the work for nothing. */
 const unmade = new Set<string>();
+/** Prints whose cleaning failed, twice in a row each. The person hears of it, and it is tried again when they ask, come back or are online again. */
+const uncleaned = new Set<string>();
+const cleaningOf = ({ id, renderedKey }: Photo) => `${id}|${renderedKey}`;
+const cleaningHeard = new Set<() => void>();
+
+export const onCleaning = (listener: () => void) => { cleaningHeard.add(listener); };
+
+function markCleaning(photo: Photo, failed: boolean) {
+  if (uncleaned.has(cleaningOf(photo)) === failed) return;
+  if (failed) uncleaned.add(cleaningOf(photo));
+  else uncleaned.delete(cleaningOf(photo));
+  cleaningHeard.forEach((listener) => listener());
+}
+
+/** Whether the picture on screen still has its grain: it is being taken out, or that failed. */
+export const cleaningState = (photo: Photo) => photoState(photo) !== "ready" || censorNeedsReview(photo) || !roughLook(photo) ? null : uncleaned.has(cleaningOf(photo)) ? "failed" : "due";
+
+export function cleanAgain() {
+  if (!uncleaned.size) return;
+  uncleaned.clear();
+  unmade.clear();
+  cleaningHeard.forEach((listener) => listener());
+  void queue.run();
+}
+
+addEventListener("online", cleanAgain);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) cleanAgain(); });
+
 let viewed = "";
 
 /** The photo on screen gets its cleaner picture before all others. */
@@ -202,11 +231,13 @@ async function prepareOne() {
       const now = store.get(photo.id);
       if (reduced || rough) unmade.add(`${photo.id}|${await key}`);
       if (reduced || rough || !unrefined && now && now.renderedKey === photo.renderedKey && roughLook(now) && !editing()) unmade.add(version);
+      if (now && unmade.has(version) && now.renderedKey === photo.renderedKey && roughLook(now)) markCleaning(now, true);
       if (!reduced && !rough && wanted && now) await files.put({ id: photo.id, key: await key, blob });
     } catch (error) {
       if (error instanceof PhotoChanged) return true;
       if (error instanceof Error && error.message === CANCELLED) return false;
       unmade.add(version);
+      markCleaning(photo, true);
       console.warn("Could not prepare a file", error);
     } finally {
       preparing = null;
@@ -296,6 +327,7 @@ function claim(photo: Photo, watch?: (share: number) => void) {
 
 const SLOW_MS = 400;
 const REDUCED = "Saved at screen size only. This photo is too large for this device.";
+const ROUGH = "Saved with grain: cleaning failed. Save it again later.";
 
 export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share: number) => void) {
   const slow = watch ? 0 : setTimeout(() => notify("Saving…"), SLOW_MS), opened = sheet;
@@ -307,8 +339,8 @@ export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share
     const handed = await handOver([made]);
     if (handed === "closed") return;
     if (handed === "tap") return notify("The file is ready. Tap Save again.");
-    if (made.looks) await markSaved(latest.id, made.looks).catch((error) => console.warn("Could not mark the photo as saved", error));
-    notify(made.reduced ? REDUCED : "Saved.");
+    if (made.looks && !made.rough) await markSaved(latest.id, made.looks).catch((error) => console.warn("Could not mark the photo as saved", error));
+    notify(made.reduced ? REDUCED : made.rough ? ROUGH : "Saved.");
   } catch (error) {
     clearTimeout(slow);
     notify(`Export failed: ${errorText(error)}`);

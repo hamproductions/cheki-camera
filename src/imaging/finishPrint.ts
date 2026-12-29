@@ -1,12 +1,11 @@
-import { resizeCard } from "./chekiVision";
+import { enlargePrint } from "./enlarge";
 import { InnerPhoto, Rect, scaleInner } from "./innerPhoto";
 import { sameFrame } from "./origin";
 import { GainGrid } from "./printEnhance";
 import { enhancePrint } from "./printFilters";
 import { RGBAImage } from "./raster";
-import { cropToInner, MAX_OUTPUT_SIDE } from "./scan";
+import { cropToInner } from "./scan";
 import { skinMask } from "./skinMask";
-import { upscaleImage } from "./upscale";
 import { timed, timedSync } from "../engine/progress";
 import { rethrowModelError, skipStep } from "../engine/errors";
 
@@ -15,13 +14,10 @@ export const OUTPUT_QUALITY = 95;
 export type FinishOptions = { photoOnly?: boolean; enhance?: boolean; beauty?: boolean; upscale?: boolean; findFaces?: (print: RGBAImage) => Promise<Rect[]>; gain?: GainGrid | null };
 
 async function upscaled(print: RGBAImage, inner: InnerPhoto | null) {
-  const large = await upscaleImage(print);
+  const large = await enlargePrint(print);
   if (large === print) return { print, inner };
-  sameFrame(print, large);
-  const fit = Math.min(1, MAX_OUTPUT_SIDE / Math.max(large.width, large.height));
-  const out = fit < 1 ? resizeCard(large, Math.round(large.width * fit), Math.round(large.height * fit), false) : large;
-  const k = out.width / print.width;
-  return { print: out, inner: inner && scaleInner(inner, k, k) };
+  const k = large.width / print.width;
+  return { print: sameFrame(print, large), inner: inner && scaleInner(inner, k, k) };
 }
 
 export async function finishPrint(source: RGBAImage, sourceInner: InnerPhoto | null, opts: FinishOptions = {}): Promise<RGBAImage> {

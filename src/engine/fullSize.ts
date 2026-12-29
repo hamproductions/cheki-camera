@@ -2,13 +2,16 @@ import { applyHomography, homography, Point, Quad } from "../imaging/geometry";
 import { GEOMETRY_GRID } from "../imaging/origin";
 import { wideGain } from "../imaging/printEnhance";
 import { crispPrint } from "../imaging/crispPrint";
+import { enlargePrint } from "../imaging/enlarge";
 import { enhancePrint } from "../imaging/printFilters";
 import { downscale, RGBAImage, warpPatch } from "../imaging/raster";
 import { skinMask } from "../imaging/skinMask";
+import { UPSCALE_MAX_SIDE } from "../imaging/upscale";
 import type { FullSizeInput, MergeInput, Negative, Size } from "../types";
 import FaceDetector from "./faces";
 import { colourChunks, createPngWriter } from "./png";
 import { CANCELLED, checkpoint } from "./background";
+import { modelError } from "./errors";
 import { cutFlat, mergeBurst } from "./burst";
 import { encodeJpegDataUrl, readArea, releaseImages } from "./codec";
 
@@ -62,8 +65,8 @@ async function skinOf(print: RGBAImage) {
   return faces.length ? skinMask(image, faces.map(({ frame }) => ({ x: frame.left, y: frame.top, w: frame.width, h: frame.height }))) : null;
 }
 
-/** The crop cut from the original once more, at the resolution the camera delivered and in a single resample. */
-async function cutFullSize({ original, burst, negative, geometry, size, colorSpace }: FullSizeInput): Promise<RGBAImage | null> {
+/** The crop cut from the original once more, at the resolution the camera delivered and in a single resample. `small` when the stored crop is larger, because it was enlarged. */
+async function cutFullSize({ original, burst, negative, geometry, size, colorSpace }: FullSizeInput, enlarge: boolean): Promise<{ print: RGBAImage; small: boolean } | null> {
   const merged = negative && covers(negative, await sizeOf(negative.blob), geometry) ? negative : null;
   const bitmap = await createImageBitmap(merged?.blob ?? original, { imageOrientation: "from-image" });
   const photo = merged?.photo ?? { width: bitmap.width, height: bitmap.height }, origin = { x: merged?.x ?? 0, y: merged?.y ?? 0 };
@@ -72,8 +75,10 @@ async function cutFullSize({ original, burst, negative, geometry, size, colorSpa
     const across = Math.max(distance(corners[0], corners[1]), distance(corners[3], corners[2]));
     const down = Math.max(distance(corners[0], corners[3]), distance(corners[1], corners[2]));
     const natural = Math.max(across / size.width, down / size.height);
-    if (natural < 0.95) return null;
-    const width = Math.round(size.width * natural), height = Math.round(size.height * natural);
+    const small = natural < 0.95;
+    if (small && !enlarge) return null;
+    const cutAt = small ? Math.min(natural, UPSCALE_MAX_SIDE / Math.max(size.width, size.height)) : natural;
+    const width = Math.round(size.width * cutAt), height = Math.round(size.height * cutAt);
 
     const nodes = Array.from({ length: GEOMETRY_GRID ** 2 }, (_, i) => node(i % GEOMETRY_GRID, Math.floor(i / GEOMETRY_GRID)));
     const [left, areaWidth] = bound(nodes, "x", bitmap.width, MARGIN), [top, areaHeight] = bound(nodes, "y", bitmap.height, MARGIN);
@@ -89,7 +94,7 @@ async function cutFullSize({ original, burst, negative, geometry, size, colorSpa
       const started = performance.now(), used = await mergeBurst(print, corners, photo, burst, colorSpace);
       console.info(`[burst] averaged ${used + 1} of ${burst.length + 1} frames in ${Math.round(performance.now() - started)} ms`);
     }
-    return print;
+    return { print, small };
   } finally {
     bitmap.close();
   }
@@ -97,27 +102,32 @@ async function cutFullSize({ original, burst, negative, geometry, size, colorSpa
 
 /** `rough` when only the simple filter could run, so the result should be made again another time. */
 export type FullSize = { image: RGBAImage; rough: boolean };
+/** `enlarge`: a print the app enlarged is made afresh too, instead of taken as it is stored. `careful`: see `SaveInput`. */
+type HowFull = { enlarge?: boolean; careful?: boolean };
 
-/** The finished crop at full size, never encoded on the way. `onRows` hears of rows that are done before the rest; another picture may still replace them. Null when the stored crop is larger, as it is after upscaling. */
-export async function renderFullSize(input: FullSizeInput, onRows?: (image: RGBAImage, ready: number) => void): Promise<FullSize | null> {
+/** The finished crop at full size, never encoded on the way. `onRows` hears of rows that are done before the rest; another picture may still replace them. Null when the stored crop is larger and good as it is. */
+export async function renderFullSize(input: FullSizeInput, { enlarge = false, careful = false }: HowFull = {}, onRows?: (image: RGBAImage, ready: number) => void): Promise<FullSize | null> {
   const started = performance.now();
   try {
-    const print = await cutFullSize(input), cut = performance.now();
+    const found = await cutFullSize(input, enlarge), cut = performance.now();
     await checkpoint();
-    if (!print || !input.enhance) return print && { image: print, rough: false };
+    if (!found || !input.enhance) return found && { image: found.print, rough: false };
+    const { print, small } = found;
     const field = input.gain && { ...input.gain, data: new Float32Array(await input.gain.data.arrayBuffer()) };
     const gain = field && input.colorSpace === "display-p3" ? wideGain(field) : field;
     const skin = input.beauty ? await skinOf(print) : null;
     await checkpoint();
-    const crisp = await crispPrint(print, gain, skin, (ready) => onRows?.(print, ready)).catch((error) => {
+    const clean = async () => small ? enhancePrint(await enlargePrint(print, careful), gain, skin, true) : crispPrint(print, gain, skin, (ready) => onRows?.(print, ready), careful);
+    const crisp = await clean().catch((error) => {
       if (error instanceof Error && error.message === CANCELLED) throw error;
+      if (!careful) throw modelError("run", "clean-print.onnx", error);
       console.warn("Could not clean the print, using the simple filter", error);
       return null;
     });
     console.info(`[save] ${print.width}×${print.height}: cut ${Math.round(cut - started)} ms, clean ${Math.round(performance.now() - cut)} ms`);
     if (crisp) return { image: crisp, rough: false };
-    const again = await cutFullSize(input);
-    return again && { image: await enhancePrint(again, gain, skin, false, true), rough: true };
+    const again = small ? null : await cutFullSize(input, false);
+    return again && { image: await enhancePrint(again.print, gain, skin, false, true), rough: true };
   } finally {
     releaseImages();
   }

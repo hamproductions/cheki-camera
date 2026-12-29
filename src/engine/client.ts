@@ -1,7 +1,7 @@
 import type { EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, ProcessInput, ProcessResult, SavedFile, SaveInput, SignatureLayer, StageProgress, Look, WrittenPng } from "../types";
 import type { Quad } from "../imaging/geometry";
 import type { Rect } from "../imaging/innerPhoto";
-import { ModelError } from "./errors";
+import { EngineStopped, isBreakdown, ModelError } from "./errors";
 import { pageReady } from "../isolation";
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; onProgress?: (progress: StageProgress) => void };
@@ -37,7 +37,7 @@ function createLane(options?: WorkerOptions, onLost?: () => void, restMs?: numbe
     };
     created.onerror = (event) => {
       console.error("Engine crashed", event.message);
-      pending.forEach((request) => request.reject(new Error("The image engine stopped. Retry to restart it.")));
+      pending.forEach((request) => request.reject(new EngineStopped()));
       pending.clear();
       created.terminate();
       worker = null;
@@ -98,42 +98,57 @@ function warmLive(mode?: Format) {
 
 let jobs = 0;
 
+/** Cleaning that broke down is done once more in a new worker, with less memory and without the graphics chip. Only that try may fall back to the simple filter. */
+const twice = <T>(make: (careful: boolean) => Promise<T>) => make(false).catch((error) => {
+  if (!isBreakdown(error)) throw error;
+  console.warn("Cleaning broke down, trying once more", error);
+  return make(true);
+});
+
+type Printed = WrittenPng & { look: Promise<Look | null> };
+
+async function saveAlone(input: SaveInput, onProgress?: Pending["onProgress"]): Promise<Printed> {
+  const { blob, look, ...how } = await still.call<SavedFile>({ type: "save", input }, [], onProgress);
+  return { ...how, blob: blob!, look: Promise.resolve(look ?? null) };
+}
+
+/**
+ * The lossless file, composed and packed while its picture is still being cleaned. `signature` may take its time, but
+ * both workers hear of the file at once: they have to take several files in the same order, or each waits for the
+ * other. If the second worker fails, the first one writes the file alone.
+ */
+async function saveBeside(input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"]): Promise<Printed> {
+  const { port1, port2 } = new MessageChannel(), { surface, taken, inches } = input;
+  const job = ++jobs;
+  const picture = still.call<SavedFile>({ type: "save", input, port: port1, job }, [port1], onProgress), look = picture.then((made) => made.look ?? null);
+  const failed = new Promise<never>((_, reject) => picture.catch((error) => {
+    writer.post({ type: "unwrite", id: 0, job });
+    reject(error);
+  }));
+  const written = writer.call<WrittenPng>({ type: "write", input: { surface, taken, inches, signature: null }, port: port2, job }, [port2]);
+  signature.then((ink) => writer.post({ type: "ink", id: 0, job, signature: ink }), () => writer.post({ type: "unwrite", id: 0, job }));
+  look.catch(() => undefined);
+  try {
+    return { ...await Promise.race([written, failed]), look };
+  } catch (error) {
+    written.catch(() => undefined);
+    still.post({ type: "unwrite", id: 0, job });
+    await picture;
+    console.warn("Could not write beside the cleaning, writing afterwards", error);
+    return { ...await saveAlone({ ...input, signature: await signature, look: null }, onProgress), look };
+  }
+}
+
 export const engine = {
   process: (input: ProcessInput, onProgress: (progress: StageProgress) => void) => still.call<ProcessResult>({ type: "process", input }, [], onProgress),
   live: (frame: ImageBitmap, mode?: Format, calm = false) => live.call<LiveResult>({ type: "live", frame, mode, calm }, [frame]).finally(outlined),
   quick: (frame: ImageBitmap, quad: Quad) => frames.call<Blob>({ type: "quick", frame, quad }, [frame]),
   /** A preview only draws on the stored crop, so it never waits for a print that is being cleaned. */
-  save: (input: SaveInput, onProgress?: Pending["onProgress"]) => (input.preview ? frames : still).call<SavedFile>({ type: "save", input }, [], onProgress),
+  save: (input: SaveInput, onProgress?: Pending["onProgress"]) => input.preview ? frames.call<SavedFile>({ type: "save", input }, [], onProgress) : twice((careful) => still.call<SavedFile>({ type: "save", input: { ...input, careful } }, [], onProgress)),
   png: (frame: ImageBitmap) => frames.call<Blob>({ type: "png", frame }, [frame]),
   merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
   releaseSave: () => still.call<null>({ type: "release" }),
-  /**
-   * The lossless file, composed and packed while its picture is still being cleaned. `signature` may take its time, but
-   * both workers hear of the file at once: they have to take several files in the same order, or each waits for the
-   * other. If the second worker fails, the first one writes the file alone.
-   */
-  savePrint: async (input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"]): Promise<WrittenPng & { look: Promise<Look | null> }> => {
-    const { port1, port2 } = new MessageChannel(), { surface, taken, inches } = input;
-    const job = ++jobs;
-    const picture = still.call<SavedFile>({ type: "save", input, port: port1, job }, [port1], onProgress), look = picture.then((made) => made.look ?? null);
-    const failed = new Promise<never>((_, reject) => picture.catch((error) => {
-      writer.post({ type: "unwrite", id: 0, job });
-      reject(error);
-    }));
-    const written = writer.call<WrittenPng>({ type: "write", input: { surface, taken, inches, signature: null }, port: port2, job }, [port2]);
-    signature.then((ink) => writer.post({ type: "ink", id: 0, job, signature: ink }), () => writer.post({ type: "unwrite", id: 0, job }));
-    look.catch(() => undefined);
-    try {
-      return { ...await Promise.race([written, failed]), look };
-    } catch (error) {
-      written.catch(() => undefined);
-      still.post({ type: "unwrite", id: 0, job });
-      await picture;
-      console.warn("Could not write beside the cleaning, writing afterwards", error);
-      const { blob, reduced, rough } = await still.call<SavedFile>({ type: "save", input: { ...input, signature: await signature, look: null } }, [], onProgress);
-      return { blob: blob!, reduced, rough, look };
-    }
-  },
+  savePrint: (input: SaveInput, signature: Promise<Blob | null>, onProgress?: Pending["onProgress"]) => twice(async (careful) => careful ? saveAlone({ ...input, careful, signature: await signature }, onProgress) : saveBeside(input, signature, onProgress)),
   signature: (image: Blob, window?: Rect | null) => writer.call<SignatureLayer | null>({ type: "signature", image, window }),
   warm: (onProgress?: Pending["onProgress"], mode?: Format) => firstOutline.then(() => still.call<null>({ type: "warm", mode }, [], onProgress)),
   /** Gets the second worker ready while the first print is still being processed. */

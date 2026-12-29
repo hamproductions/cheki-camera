@@ -58,17 +58,17 @@ function crispStrip(cv: Cv, rgb: Float32Array, { width, height }: RGBAImage, str
  * Cleaned, sharpened and white balanced, written over the pixels of `print`. Only a band of it is held as floats: a row
  * of tiles is cleaned, and what no later tile still has to read is finished, which `onRows` hears. After an error the print is unusable.
  */
-export async function crispPrint(print: RGBAImage, gain: GainGrid | null, skin: SkinMask | null = null, onRows: (ready: number) => void = () => {}): Promise<RGBAImage> {
+export async function crispPrint(print: RGBAImage, gain: GainGrid | null, skin: SkinMask | null = null, onRows: (ready: number) => void = () => {}, careful = false): Promise<RGBAImage> {
   const cv = await loadOpenCv() as Cv, { width, height } = print, line = width * 3;
   const scale = Math.min(CRISP.scale.max, Math.max(CRISP.scale.min, Math.max(width, height) / CRISP.side));
-  const { size: high, starts: tops } = tilesOver(height);
+  const { size: high, starts: tops } = tilesOver(height, careful);
   const band = new Float32Array((high + REACH * 2 + MARGIN) * line);
   let first = 0, done = 0;
   for (const [index, top] of tops.entries()) {
     const keep = Math.max(0, done - REACH);
     band.copyWithin(0, (keep - first) * line);
     first = keep;
-    await cleanRow(print, top, high, band, first, (share) => report("denoise", (index + share) / tops.length));
+    await cleanRow(print, top, high, band, first, (share) => report("denoise", (index + share) / tops.length), careful);
     const last = top + high >= height, cleaned = last ? height : top + high - MARGIN, to = last ? height : cleaned - REACH;
     crispStrip(cv, band.subarray(0, (cleaned - first) * line), print, { from: done, to, top: first, bottom: cleaned }, scale, gain, print.data);
     done = to;
