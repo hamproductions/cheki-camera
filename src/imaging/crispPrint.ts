@@ -61,7 +61,7 @@ function crispStrip(cv: Cv, rgb: Float32Array, { width, height }: RGBAImage, str
 export async function crispPrint(print: RGBAImage, gain: GainGrid | null, skin: SkinMask | null = null, onRows: (ready: number) => void = () => {}, careful = false): Promise<RGBAImage> {
   const cv = await loadOpenCv() as Cv, { width, height } = print, line = width * 3;
   const scale = Math.min(CRISP.scale.max, Math.max(CRISP.scale.min, Math.max(width, height) / CRISP.side));
-  const { size: high, starts: tops } = tilesOver(height, careful), cleaner = cleanerFor(print);
+  const { size: high, starts: tops } = tilesOver(height, careful), cleaner = cleanerFor(print, careful);
   const band = new Float32Array((high + REACH * 2 + MARGIN) * line);
   let first = 0, done = 0;
   for (const [index, top] of tops.entries()) {

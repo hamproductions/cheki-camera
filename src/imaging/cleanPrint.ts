@@ -31,7 +31,8 @@ export type Cleaner = "clean" | "cleanDim";
  */
 const DIM_NOISE = 2.8;
 
-export const cleanerFor = ({ data, width, height }: RGBAImage): Cleaner => noiseLevel(data, width, height) > DIM_NOISE ? "cleanDim" : "clean";
+/** The second, careful try takes the usual one: the other may be what is missing or broke down. */
+export const cleanerFor = ({ data, width, height }: RGBAImage, careful: boolean): Cleaner => !careful && noiseLevel(data, width, height) > DIM_NOISE ? "cleanDim" : "clean";
 
 /** Where a pixel of the tile sits in the packed tensor, red first; green and blue follow `colour` later. */
 function packing(width: number, height: number) {
@@ -87,7 +88,7 @@ export async function cleanRow(cleaner: Cleaner, print: RGBAImage, top: number, 
 
 /** A copy without its noise and otherwise as it was, for a small print that is enlarged next: enlarging draws grain as if it were detail. */
 export async function cleanPrint(print: RGBAImage, careful = false, onShare: (share: number) => void = () => {}): Promise<RGBAImage> {
-  const { width, height } = print, { size: high, starts: tops } = tilesOver(height, careful), cleaner = cleanerFor(print);
+  const { width, height } = print, { size: high, starts: tops } = tilesOver(height, careful), cleaner = cleanerFor(print, careful);
   const rows = new Float32Array(width * height * 3), data = new Uint8ClampedArray(width * height * 4).fill(255);
   for (const [index, top] of tops.entries()) await cleanRow(cleaner, print, top, high, rows, 0, (share) => onShare((index + share) / tops.length), careful);
   for (let from = 0, to = 0; from < rows.length; from += 3, to += 4) for (let c = 0; c < 3; c++) data[to + c] = rows[from + c] * 255;
