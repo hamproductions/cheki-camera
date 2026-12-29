@@ -86,9 +86,16 @@ await page.locator("#censor-view .appbar-start button").first().tap(); await sle
 await go("#done");
 await go("[data-tab=camera]");
 
+/** The same sum every time, the best of three: how much slower the page really runs, whatever else this computer does. */
+const fixedSum = async () => {
+  const tries = [];
+  for (let i = 0; i < 3; i++) tries.push(await page.evaluate(() => { const t = performance.now(); let x = 0; for (let i = 0; i < 2e7; i++) x = (x * 31 + i) % 1000003; return performance.now() - t + x * 0; }));
+  return Math.min(...tries);
+};
+const unslowed = await fixedSum();
 const brake = slow > 1 ? spawn(process.execPath, [join(here, "slow.mjs"), String(slow), ...own], { stdio: "inherit" }) : null;
 await sleep(1200);
-const calibration = await page.evaluate(() => { const t = performance.now(); let x = 0; for (let i = 0; i < 3e7; i++) x = (x * 31 + i) % 1000003; return performance.now() - t + x * 0; });
+const calibration = await fixedSum();
 await sleep(1000);
 await page.evaluate(() => { const { blocks, seen, frames } = window.__taps; blocks.length = frames.length = 0; seen.splice(0, seen.length - 1); });
 const profiler = engine === "chromium" && rest.includes("--profile") ? await context.newCDPSession(page) : null;
@@ -214,9 +221,9 @@ if (profiler) writeFileSync(join(out, `${engine}-${count}-${slow}.cpuprofile`), 
 const nearest = (time) => taps.filter(({ at }) => at <= time + 50).at(-1)?.name ?? "choosing";
 const long = blocks.map(([at, ms]) => [Math.max(at, chosen), ms - Math.max(0, chosen - at)]).filter(([, ms]) => ms > 50).map(([at, ms]) => ({ ms: Math.round(ms), during: nearest(at), second: Math.round((at - begun) / 100) / 10 })).sort((a, b) => b.ms - a.ms);
 const slowTaps = taps.filter(({ first }) => first === null || first > ANSWER_MS), never = taps.filter(({ full }) => full === null);
-const report = { waits, seen: (await states()).map(([time, state]) => [Math.round(time - begun), state]), url, engine, photos: count, slow, calibration: Math.round(calibration), seconds: Math.round((ended - begun) / 1000), allThere, readyNow, taps, blocks: long.slice(0, 40), blocked: Math.round(long.reduce((sum, { ms }) => sum + ms, 0)), frames: frames.sort((a, b) => b[1] - a[1]).slice(0, 25), errors, megabytes: weights };
+const report = { waits, seen: (await states()).map(([time, state]) => [Math.round(time - begun), state]), url, engine, photos: count, slow, slower: Math.round(calibration / unslowed * 10) / 10, seconds: Math.round((ended - begun) / 1000), allThere, readyNow, taps, blocks: long.slice(0, 40), blocked: Math.round(long.reduce((sum, { ms }) => sum + ms, 0)), frames: frames.sort((a, b) => b[1] - a[1]).slice(0, 25), errors, megabytes: weights };
 writeFileSync(join(out, `${engine}-${count}-${slow}.json`), JSON.stringify(report, null, 1));
-console.log(`${engine}, ${count} photos, ${slow} times slower, ${report.seconds} s of tapping, ${readyNow} photos ready at the end; a fixed sum took ${report.calibration} ms`);
+console.log(`${engine}, ${count} photos, ${slow} times slower, ${report.seconds} s of tapping, ${readyNow} photos ready at the end; a fixed sum took ${report.slower} times as long (${Math.round(calibration)} ms)`);
 console.log(`taps without an answer within ${ANSWER_MS} ms: ${slowTaps.length} of ${taps.length}; never done: ${never.length}; all tiles there after ${(allThere / 1000).toFixed(1)} s`);
 console.log(`blocks over ${BLOCK_MS} ms: ${long.filter(({ ms }) => ms > BLOCK_MS).length}, longest ${long[0]?.ms ?? 0} ms, together ${(report.blocked / 1000).toFixed(1)} s`);
 for (const { ms, during, second } of long.slice(0, 10)) console.log(`  ${String(ms).padStart(6)} ms  after "${during}" (second ${second})`);
