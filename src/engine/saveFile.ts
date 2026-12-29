@@ -37,6 +37,7 @@ async function finished({ full, output, look, careful }: SaveInput, onRows?: OnR
     if (error instanceof Error && error.message === CANCELLED || error instanceof ModelError) throw error;
     console.warn("Could not render the full size, saving the stored crop", error);
     reduced = true;
+    rough = !!look;
     return null;
   });
   return made ? { ...made, colorSpace: full!.colorSpace, full: true } : { ...await stored(output), reduced, rough };

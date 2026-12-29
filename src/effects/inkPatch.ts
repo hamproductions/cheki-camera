@@ -21,9 +21,11 @@ export function removePatch(image: ImageData, at: Spot, reach: number, gap: numb
   const { data, width, height } = image, start = nearestMark(image, at, reach);
   if (start < 0) return false;
   const seen = new Uint8Array(width * height), open = [start];
+  const marked = (index: number) => seen[index] || data[index * 4 + 3] >= VISIBLE;
+  const inside = (index: number, x: number, y: number) => x > 0 && y > 0 && x < width - 1 && y < height - 1 && marked(index - 1) && marked(index + 1) && marked(index - width) && marked(index + width);
   seen[start] = 1;
   for (let index = open.pop(); index !== undefined; index = open.pop()) {
-    const x = index % width, y = (index - x) / width, wide = data[index * 4 + 3] < VISIBLE ? 1 : gap;
+    const x = index % width, y = (index - x) / width, wide = data[index * 4 + 3] < VISIBLE || inside(index, x, y) ? 1 : gap;
     data[index * 4 + 3] = 0;
     for (let ny = Math.max(0, y - wide); ny <= Math.min(height - 1, y + wide); ny++) {
       for (let nx = Math.max(0, x - wide); nx <= Math.min(width - 1, x + wide); nx++) {

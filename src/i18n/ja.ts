@@ -62,6 +62,7 @@ export const MESSAGES: Record<string, string> = {
   "Saved at screen size only. This photo is too large for this device.": "画面サイズで保存しました。この端末では写真が大きすぎます。",
   "This RAW file only holds a small picture. For full quality, import the camera's JPEG.": "この RAW には小さい画像しか入っていません。高画質にはカメラの JPEG を読み込んでください。",
   "Saved.": "保存しました。",
+  "Saved at screen size only and with grain. This photo is too large for this device.": "画面サイズで、ノイズが残ったまま保存しました。この端末では写真が大きすぎます。",
   "Saved with grain: cleaning failed. Save it again later.": "ノイズを取れないまま保存しました。後でもう一度保存してください。",
   "Removing grain…": "ノイズを除去中…",
   "The grain couldn't be removed.": "ノイズを取れませんでした。",

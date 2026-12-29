@@ -1,5 +1,5 @@
 import { engine } from "./engine/client";
-import { isSaved, looksKey, markSaved, PhotoChanged, printFile, SavedPrint } from "./exporting";
+import { isSaved, looksKey, markSaved, PhotoChanged, printFile, SavedPrint, withGrain } from "./exporting";
 import { handOver, sharesToPhotos } from "./handOver";
 import { holdSpare, queue } from "./queue";
 import { store } from "./store";
@@ -113,8 +113,8 @@ async function current(own: Job, items: Item[]) {
 
 async function finish(own: Job, items: Item[], way: "shared" | "downloaded") {
   for (const { id } of items) own.handled.add(id);
-  for (const { id, looks, rough } of items) if (!rough) await markSaved(id, looks).catch((error) => console.warn("Could not mark the photo as saved", error));
-  change(own, { [way]: own.state[way] + items.length, saved: own.state.saved + items.length, reduced: own.state.reduced + items.filter((item) => item.reduced).length, rough: own.state.rough + items.filter((item) => item.rough).length });
+  for (const item of items) if (!withGrain(item)) await markSaved(item.id, item.looks).catch((error) => console.warn("Could not mark the photo as saved", error));
+  change(own, { [way]: own.state[way] + items.length, saved: own.state.saved + items.length, reduced: own.state.reduced + items.filter((item) => item.reduced).length, rough: own.state.rough + items.filter(withGrain).length });
 }
 
 /** Opens the share sheet for the files that are ready. Without a fresh tap it stays closed and the button asks for one. */

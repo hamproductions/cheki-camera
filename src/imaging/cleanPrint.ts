@@ -11,7 +11,7 @@ const CELL = 2, CHANNELS = 3 * CELL * CELL;
 /** It halves the packed picture three times. */
 const MULTIPLE = CELL * 8;
 
-const CHECK_EVERY = 7, MOST_MOVED = 0.08, MOST_LIVELY = 1.2, SLACK = 0.004;
+const CHECK_EVERY = 7, MOST_MOVED = 0.08, MOST_LIVELY = 1.2, SLACK = 0.004, MOST_SHIFT = 0.025;
 
 export type Tiles = { size: number; starts: number[] };
 
@@ -42,13 +42,14 @@ function readTile({ width, height, data }: RGBAImage, left: number, top: number,
 
 /** A cleaned tile looks like the noisy one, only calmer. Graphics chips have been known to answer with nonsense and no error. */
 function believable(input: Float32Array, output: ArrayLike<number>) {
-  let moved = 0, before = 0, after = 0, count = 0;
+  let moved = 0, shift = 0, before = 0, after = 0, count = 0;
   for (let i = 0; i + 1 < input.length; i += CHECK_EVERY, count++) {
     moved += Math.abs(output[i] - input[i]);
+    shift += output[i] - input[i];
     before += Math.abs(input[i + 1] - input[i]);
     after += Math.abs(output[i + 1] - output[i]);
   }
-  return moved / count < MOST_MOVED && after / count < before / count * MOST_LIVELY + SLACK;
+  return moved / count < MOST_MOVED && Math.abs(shift) / count < MOST_SHIFT && after / count < before / count * MOST_LIVELY + SLACK;
 }
 
 /**

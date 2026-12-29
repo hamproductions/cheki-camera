@@ -49,6 +49,9 @@ function filmInches({ settings, analyses, size }: Photo) {
 /** `unrefined`: the file is done, but the cleaner picture for the screen was given up. */
 export type SavedPrint = { blob: Blob; name: string; reduced?: boolean; rough?: boolean; unrefined?: boolean };
 
+/** Saved, but worth saving again: only the cleaning failed. A photo too large for this device gets no better. */
+export const withGrain = ({ rough, reduced }: SavedPrint) => !!rough && !reduced;
+
 /** The photo is not the one any more that the file was started for. */
 export class PhotoChanged extends Error {}
 
@@ -79,9 +82,13 @@ async function build(photo: Photo, kind: ExportKind, { preview = false, backgrou
   if (!blob) throw new Error("No file was made.");
   if (!preview) markCleaning(photo, !!saved.rough);
   /** Somebody who waits for the file gets it first. */
-  const refined = due && !saved.rough && !saved.reduced && Promise.resolve(look).then((cleaner) => editing() ? undefined : refine(photo, cleaner)).then(() => false, (error) => {
+  const refined = due && !saved.rough && !saved.reduced && Promise.resolve(look).then((cleaner) => {
+    if (!cleaner) throw new Error("No cleaner picture was made.");
+    return editing() ? undefined : refine(photo, cleaner);
+  }).then(() => false, (error) => {
     if (error instanceof Error && error.message === CANCELLED) return true;
     console.warn("Could not store the cleaner picture", error);
+    markCleaning(photo, true);
     return false;
   });
   const unrefined = background && !!await refined;
@@ -331,6 +338,7 @@ function claim(photo: Photo, watch?: (share: number) => void) {
 
 const SLOW_MS = 400;
 const REDUCED = "Saved at screen size only. This photo is too large for this device.";
+const REDUCED_ROUGH = "Saved at screen size only and with grain. This photo is too large for this device.";
 const ROUGH = "Saved with grain: cleaning failed. Save it again later.";
 
 export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share: number) => void) {
@@ -343,8 +351,8 @@ export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share
     const handed = await handOver([made]);
     if (handed === "closed") return;
     if (handed === "tap") return notify("The file is ready. Tap Save again.");
-    if (made.looks && !made.rough) await markSaved(latest.id, made.looks).catch((error) => console.warn("Could not mark the photo as saved", error));
-    notify(made.reduced ? REDUCED : made.rough ? ROUGH : "Saved.");
+    if (made.looks && !withGrain(made)) await markSaved(latest.id, made.looks).catch((error) => console.warn("Could not mark the photo as saved", error));
+    notify(made.reduced ? made.rough ? REDUCED_ROUGH : REDUCED : made.rough ? ROUGH : "Saved.");
   } catch (error) {
     clearTimeout(slow);
     notify(`Export failed: ${errorText(error)}`);

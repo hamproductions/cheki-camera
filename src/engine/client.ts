@@ -135,7 +135,7 @@ async function saveBeside(input: SaveInput, signature: Promise<Blob | null>, onP
     still.post({ type: "unwrite", id: 0, job });
     await picture;
     console.warn("Could not write beside the cleaning, writing afterwards", error);
-    return { ...await saveAlone({ ...input, signature: await signature, look: null }, onProgress), look };
+    return { ...await saveAlone({ ...input, signature: await signature }, onProgress), look };
   }
 }
 

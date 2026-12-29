@@ -1,5 +1,7 @@
 import { createCanvas, loadImage } from "./canvas";
 import { removePatch } from "./inkPatch";
+import { INK_HEIGHT } from "../imaging/chekiModel";
+import { COVER } from "../imaging/inkCover";
 
 export type SignatureTool = "paint" | "erase";
 export type SignatureEditorOptions = {
@@ -15,8 +17,8 @@ const UNDO_LIMIT = 10;
 const BRUSH = { paint: 0.014, erase: 0.05 };
 /** On screen: how far a finger may move and still tap, and how far beside a mark it may land. */
 const TAP = { move: 8, reach: 16 };
-/** Specks this close to each other, as a share of the longer side, are one patch. */
-const PATCH_GAP = 0.003;
+/** Pieces the search counted as one mark go with one tap. */
+const PATCH_GAP = COVER.gap / INK_HEIGHT;
 
 /** Stops the highlight from tracing censored shapes. The strokes underneath are kept, only not drawn. */
 function hideUnder(layer: HTMLCanvasElement, shield: HTMLImageElement) {
@@ -105,12 +107,13 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
     revertible = true;
     stroke(at);
   };
-  /** A tap takes a whole patch away. Where there is none it leaves a dot, like the brush always did. */
+  /** A tap takes a whole patch away, unless a second one makes it a zoom. Where there is none it leaves a dot, like the brush always did. */
   const tap = (at: { x: number; y: number }) => {
     const pixels = context.getImageData(0, 0, width, height), scale = width / canvas.getBoundingClientRect().width;
-    if (removePatch(pixels, at, TAP.reach * scale, Math.round(Math.max(width, height) * PATCH_GAP))) {
+    if (removePatch(pixels, at, TAP.reach * scale, Math.ceil(Math.max(width, height) * PATCH_GAP))) {
       pressed = null;
       remember();
+      revertible = true;
       context.putImageData(pixels, 0, 0);
       changed();
       return onRemoved?.();

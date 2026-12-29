@@ -7,14 +7,17 @@ import { RGBAImage } from "./raster";
 import { cropToInner } from "./scan";
 import { skinMask } from "./skinMask";
 import { timed, timedSync } from "../engine/progress";
-import { rethrowModelError, skipStep } from "../engine/errors";
+import { ModelError, rethrowModelError, skipStep } from "../engine/errors";
 
 export const OUTPUT_QUALITY = 95;
 
 export type FinishOptions = { photoOnly?: boolean; enhance?: boolean; beauty?: boolean; upscale?: boolean; findFaces?: (print: RGBAImage) => Promise<Rect[]>; gain?: GainGrid | null };
 
 async function upscaled(print: RGBAImage, inner: InnerPhoto | null) {
-  const large = await enlargePrint(print);
+  const large = await enlargePrint(print).catch((error) => {
+    if (!(error instanceof ModelError)) throw error;
+    return enlargePrint(print, true);
+  });
   if (large === print) return { print, inner };
   const k = large.width / print.width;
   return { print: sameFrame(print, large), inner: inner && scaleInner(inner, k, k) };
