@@ -288,13 +288,13 @@ export function createEditor(onClose: (id: string) => void) {
     const target = opened;
     const previous = target?.history.pop();
     if (!target || !previous) return;
-    if (!await save(target.id, () => previous)) target.history.push(previous);
+    if (!await save(target.id, store.goingBack(previous))) target.history.push(previous);
     render();
     keepFocus();
   });
   const revert = async () => {
     const target = opened;
-    if (!target || !await save(target.id, () => target.initial)) return;
+    if (!target || !await save(target.id, store.goingBack(target.initial))) return;
     target.history = [];
     render();
     keepFocus();

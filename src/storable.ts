@@ -31,7 +31,7 @@ function unpack(value: unknown): unknown {
 /** A stored record with its files as files again. */
 export const restored = <T>(record: T) => unpack(record) as T;
 
-const isFull = (error: unknown) => error instanceof DOMException && error.name === "QuotaExceededError";
+export const isFull = (error: unknown) => error instanceof DOMException && error.name === "QuotaExceededError";
 
 /** The browser takes neither files nor their bytes. */
 export class StorageRefused extends Error {}

@@ -15,6 +15,8 @@ type Rect = Size & { x: number; y: number };
 export type Shot = { still: StillCamera | null; video: HTMLVideoElement; view: Rect; target?: Quad | null; live: boolean; quads?: Quad[]; format?: Format; flash: boolean };
 
 const BACKUP_SIDE = 2048;
+/** A shot that waited longer than this for the one before is made from the frame of the tap, since the camera sees something else by now. */
+const LATE_MS = 100;
 const PREVIEW_SIDE = 240;
 /** Frames taken along with the photo. They are averaged into it when it is saved, which removes noise. */
 const EXTRA_FRAMES = 2;
@@ -130,7 +132,7 @@ async function keepExtras(ids: string[], found: Extra[], map: (point: { x: numbe
     const from = map(area), to = map({ x: area.x + area.width, y: area.y + area.height });
     burst.push({ blob: await engine.png(bitmap), area: [(from.x - kept.x) / kept.width, (from.y - kept.y) / kept.height, (to.x - from.x) / kept.width, (to.y - from.y) / kept.height] });
   }
-  for (const id of ids) await store.update(id, { burst });
+  for (const id of ids) await store.keep(id, { burst });
 }
 
 async function encode(source: ImageBitmap, { x, y, width, height }: Rect) {
@@ -144,10 +146,10 @@ async function encode(source: ImageBitmap, { x, y, width, height }: Rect) {
   return blob;
 }
 
-async function save({ still, view, quads, format, flash }: Shot, preview: Size, frame: Promise<ImageBitmap>, quick: Promise<Blob | null>, more: Promise<Extra[]>, onSize: (size: Size) => void) {
+async function save({ still, view, quads, format, flash }: Shot, preview: Size, frame: Promise<ImageBitmap>, quick: Promise<Blob | null>, more: Promise<Extra[]>, late: boolean, onSize: (size: Size) => void) {
   const started = performance.now();
   const processing = queue.busy();
-  const photo = still && await still.take(flash).catch((error) => {
+  const photo = still && !late && await still.take(flash).catch((error) => {
     console.warn("takePhoto failed, saving the video frame", error);
     return null;
   });
@@ -173,6 +175,7 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
   }) as Quad);
   console.info(`[shot] ${photo ? "takePhoto" : "video frame"} ${area.width}×${area.height}, sensor image ${source.width}×${source.height}, preview ${preview.width}×${preview.height}, capture ${Math.round(took)} ms${processing ? " while processing" : ""}, total ${Math.round(performance.now() - started)} ms${mapped ? `, quads ${JSON.stringify(mapped.map((quad) => quad.map((point) => [Math.round(point.x), Math.round(point.y)])))}` : ""}`);
   if (photo) onSize(source);
+  else if (late) notify(`The camera was still busy. Saved the preview frame instead: ${area.width}×${area.height}.`);
   else if (still) notify(`Full photo failed. Saved the preview frame instead: ${area.width}×${area.height}.`);
   const ids: string[] = [];
   keepUnsaved(await addPhotos([blob], format, mapped, ids, quick));
@@ -193,7 +196,8 @@ export function createShots(onSize: (size: Size) => void) {
     take: (shot: Shot) => {
       useCamera();
       const preview = { width: shot.video.videoWidth, height: shot.video.videoHeight };
-      const frame = grab(shot.video, shot.still ? BACKUP_SIDE : Infinity);
+      const tapped = performance.now(), waits = capturing.count > 0;
+      const frame = grab(shot.video, shot.still && !waits ? BACKUP_SIDE : Infinity);
       const more = frame.then(() => extras(shot.video, around(shot.video, shot.view, shot.target)), () => []).catch(() => []);
       setCapturing({ ...capturing, count: capturing.count + 1 });
       frame.then((bitmap) => { if (capturing.count) setCapturing({ ...capturing, preview: previewOf(bitmap, preview, shot.view) }); }).catch(() => {});
@@ -202,7 +206,7 @@ export function createShots(onSize: (size: Size) => void) {
         return null;
       });
       quick.then((crop) => crop && blobDataUrl(crop)).then((url) => { if (url && capturing.count) setCapturing({ ...capturing, preview: url }); });
-      last = last.then(() => save(shot, preview, frame, quick, more, onSize)).catch((error) => {
+      last = last.then(() => save(shot, preview, frame, quick, more, !!shot.still && waits && performance.now() - tapped > LATE_MS, onSize)).catch((error) => {
         void more.then((found) => found.forEach(({ bitmap }) => bitmap.close()));
         notify(`Couldn't capture that frame: ${errorText(error)}`);
       }).finally(() => {

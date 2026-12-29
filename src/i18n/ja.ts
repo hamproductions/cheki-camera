@@ -354,6 +354,7 @@ export const TEMPLATES: [string, string][] = [
   ["Couldn't store {n} of {n}. Try again.", "$2枚中$1枚を保管できませんでした。もう一度お試しください。"],
   ["Couldn't add {n} of {n}. Use JPEG or PNG.", "$2枚中$1枚を追加できませんでした。JPEG か PNG を使ってください。"],
   ["Couldn't capture that frame: {x}", "撮影できませんでした：$1"],
+  ["The camera was still busy. Saved the preview frame instead: {n}×{n}.", "カメラがまだ撮影中だったため、代わりにプレビュー画像を保存しました：$1×$2"],
   ["Full photo failed. Saved the preview frame instead: {n}×{n}.", "高画質の撮影に失敗しました。代わりにプレビュー画像を保存しました：$1×$2"],
   ["Couldn't load the licenses: {x}", "ライセンスを読み込めませんでした：$1"],
   ["Up to {n}×{n}", "最大 $1×$2"],

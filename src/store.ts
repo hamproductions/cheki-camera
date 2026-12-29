@@ -1,5 +1,5 @@
 import { files } from "./fileCache";
-import { isPrivate, restored, storing } from "./storable";
+import { isFull, isPrivate, restored, storing } from "./storable";
 import { DEFAULT_SETTINGS, Photo } from "./types";
 
 type Change = Partial<Photo> | ((photo: Photo) => Partial<Photo>);
@@ -67,8 +67,7 @@ async function withRoom<T>(task: () => Promise<T>) {
   try {
     return await task();
   } catch (error) {
-    const full = error instanceof DOMException && error.name === "QuotaExceededError";
-    if (!full || !await files.clear().catch(() => false)) throw error;
+    if (!isFull(error) || !await files.clear().catch(() => false)) throw error;
     return task();
   }
 }
@@ -89,30 +88,41 @@ async function readAll() {
   });
 }
 
-/** Reads and writes one record in a single step. False when the photo is gone. */
-async function amend(id: string, change: Change) {
-  /** Turning files into bytes takes longer than a transaction lives, so another tab could write in between. Safari gives every private tab a store of its own. */
+/**
+ * Writes what `build` makes of the stored photo, in a single step, so that another window can't write in between. Nothing
+ * is written when the photo is gone. Turning files into bytes takes longer than a transaction lives, but the private
+ * windows that need it share nothing with others, so there the photo as this window knows it is the stored one.
+ */
+async function rewrite(known: Photo, build: (stored: Photo) => Photo[]) {
   if (isPrivate()) {
-    const stored = await transact<Photo | undefined>("readonly", (store) => store.get(id));
-    if (stored) await write([changed(restored(stored), change)]);
-    return !!stored;
+    const built = build(known).map(revised);
+    await write(built);
+    return built;
   }
   const put = async () => {
     const transaction = await begin("readwrite"), records = transaction.objectStore(STORE);
-    let found = false;
+    let built: Photo[] = [], failure: unknown;
     await new Promise<void>((resolve, reject) => {
-      const request = records.get(id);
+      const request = records.get(known.id);
       request.onsuccess = () => {
-        const stored = request.result as Photo | undefined;
-        found = !!stored;
-        if (stored) records.put(changed(stored, change));
+        try {
+          if (request.result) built = build(request.result).map(revised);
+          built.forEach((photo) => records.put(photo));
+        } catch (error) {
+          failure = error;
+          transaction.abort();
+        }
       };
       transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error ?? new Error("Storage write failed"));
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error("Storage write failed"));
     });
-    return found;
+    return built;
   };
-  return withRoom(put);
+  return withRoom(put).catch((error) => {
+    if (isFull(error)) throw error;
+    console.warn("Could not store, trying again", error);
+    return withRoom(put);
+  });
 }
 
 function serialize(task: () => Promise<void> | void) {
@@ -126,8 +136,65 @@ function publish(next: Photo[]) {
   listeners.forEach((listener) => listener());
 }
 
-const changed = (photo: Photo, change: Change) => ({ ...photo, ...(typeof change === "function" ? change(photo) : change) });
+function changed(photo: Photo, change: Change): Photo {
+  const next = { ...photo, ...(typeof change === "function" ? change(photo) : change) };
+  if (next.censor?.mask !== photo.censor?.mask && !next.censor?.carried) hiddenElsewhere.delete(photo.id);
+  return next;
+}
+const revised = (photo: Photo): Photo => ({ ...photo, revision: crypto.randomUUID() });
 const replaced = (updated: Photo) => photos.map((photo) => photo.id === updated.id ? updated : photo);
+/** A stored photo with everything this version of the app expects. */
+const opened = (photo: Photo): Photo => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings, upright: photo.settings.upright ?? !photo.settings.turns }, error: "" });
+const byTime = (a: Photo, b: Photo) => a.createdAt - b.createdAt;
+
+/** Photos whose hidden faces came from another window and were not chosen again here since. A new crop only moves them. */
+const hiddenElsewhere = new Set<string>();
+
+/** The photo this window knows, or the stored one when another window changed it since. */
+function newest(known: Photo, stored: Photo): Photo {
+  if (known.revision === stored.revision) return known;
+  if (stored.censor) hiddenElsewhere.add(known.id);
+  return { ...opened(stored), error: known.error };
+}
+
+/** What an editor that is still open changed. */
+const edits = (before: Photo, now: Photo) => Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== before[key as keyof Photo])) as Partial<Photo>;
+
+/**
+ * The newest version of a photo together with the changes of an editor that is still open. When both windows worked on
+ * it, faces hidden in the other one stay hidden as they are, and a new crop asks to check them.
+ */
+function shown(id: string, stored: Photo): Photo {
+  const draft = drafts.get(id), current = store.get(id) ?? stored;
+  if (!draft) return newest(current, stored);
+  const latest = newest(draft, stored), edited = edits(draft, current), merged = { ...latest, ...edited };
+  return latest !== draft && latest.censor && "output" in edited ? { ...merged, censor: latest.censor, censorReview: true } : merged;
+}
+
+function forget(id: string) {
+  void files.drop(id);
+  drafts.delete(id);
+  publish(photos.filter((photo) => photo.id !== id));
+}
+
+const GONE = "This photo is no longer available.";
+
+/** Tells the other windows which photos were stored or deleted here. */
+const windows = "BroadcastChannel" in globalThis ? new BroadcastChannel("cheki-camera.photos") : null;
+const announce = (...ids: string[]) => windows?.postMessage(ids);
+
+/** Takes over what another window stored or deleted. A photo with an open editor waits until that is closed. */
+async function catchUp(id: string) {
+  if (drafts.has(id)) return;
+  const known = store.get(id), stored = await transact<Photo | undefined>("readonly", (records) => records.get(id));
+  if (!stored) return known && forget(id);
+  if (!known) return publish([...photos, opened(restored(stored))].sort(byTime));
+  if (known.revision !== stored.revision) publish(replaced(newest(known, restored(stored))));
+}
+
+windows?.addEventListener("message", ({ data }: MessageEvent<string[]>) => {
+  for (const id of data) void serialize(() => catchUp(id)).catch((error) => console.warn("Could not take over a change of another window", error));
+});
 
 export const store = {
   subscribe: (listener: () => void) => { listeners.add(listener); },
@@ -139,37 +206,58 @@ export const store = {
   saved: (id: string) => drafts.get(id) ?? store.get(id),
   load: () => serialize(async () => {
     const saved = await readAll();
-    publish(saved.map((photo) => ({ ...photo, settings: { ...DEFAULT_SETTINGS, ...photo.settings, upright: photo.settings.upright ?? !photo.settings.turns }, error: "" })).sort((a, b) => a.createdAt - b.createdAt));
+    publish(saved.map(opened).sort(byTime));
     await files.load(new Set(saved.filter((photo) => !photo.saved).map(({ id }) => id))).catch((error) => console.warn("Could not open the prepared files", error));
   }),
   add: (photo: Photo) => serialize(async () => {
-    await write([photo]);
-    publish([...photos, photo]);
+    const added = revised(photo);
+    await write([added]);
+    publish([...photos, added]);
+    announce(photo.id);
   }),
   expand: (id: string, build: (photo: Photo) => Photo[]) => serialize(async () => {
-    const current = store.get(id);
-    if (!current) throw new Error("This photo is no longer available.");
-    const expanded = build(current);
-    if (!expanded.length || expanded[0].id !== id) throw new Error("The original photo must be retained.");
-    const ids = new Set(expanded.map((photo) => photo.id));
-    if (ids.size !== expanded.length || photos.some((photo) => photo.id !== id && ids.has(photo.id))) throw new Error("Duplicate photo identifier.");
-    await write(expanded);
+    const known = store.get(id);
+    if (!known) throw new Error(GONE);
+    const expanded = await rewrite(known, (stored) => {
+      const built = build(shown(id, stored));
+      if (!built.length || built[0].id !== id) throw new Error("The original photo must be retained.");
+      const ids = new Set(built.map((photo) => photo.id));
+      if (ids.size !== built.length || photos.some((photo) => photo.id !== id && ids.has(photo.id))) throw new Error("Duplicate photo identifier.");
+      return built;
+    });
+    if (!expanded.length) {
+      forget(id);
+      throw new Error(GONE);
+    }
     if (drafts.has(id)) drafts.set(id, expanded[0]);
     publish(photos.flatMap((photo) => photo.id === id ? expanded : [photo]));
+    announce(...expanded.map((photo) => photo.id));
   }),
   update: (id: string, change: Change) => serialize(async () => {
     const current = store.get(id);
     if (!current) return;
-    const updated = changed(current, change);
-    if (!drafts.has(id)) await write([updated]);
+    if (drafts.has(id)) return publish(replaced(changed(current, change)));
+    const [updated] = await rewrite(current, (stored) => [changed(shown(id, stored), change)]);
+    if (!updated) return forget(id);
     publish(replaced(updated));
+    announce(id);
   }),
-  /** Changes a photo for good, even while an editor is open that may still be cancelled. It starts from the stored record, so what another window changed meanwhile stays. */
+  /** What an undo puts back. It never takes off what another window hid: that stays, and has to be checked. */
+  goingBack: (to: Pick<Photo, "settings" | "formatChosen" | "signature" | "censor" | "censorReview">) => ({ id, censor }: Photo): Partial<Photo> =>
+    censor && censor.mask !== to.censor?.mask && hiddenElsewhere.has(id) ? { ...to, censor, censorReview: true } : to,
+  /** Changes a photo for good, even while an editor is open that may still be cancelled. */
   keep: (id: string, change: Change) => serialize(async () => {
-    if (!await amend(id, change)) return;
-    const draft = drafts.get(id), current = store.get(id);
-    if (draft) drafts.set(id, changed(draft, change));
-    if (current) publish(replaced(changed(current, change)));
+    const draft = drafts.get(id), known = draft ?? store.get(id);
+    if (!known) return;
+    let edited = known;
+    const [kept] = await rewrite(known, (stored) => {
+      edited = shown(id, stored);
+      return [changed(newest(known, stored), change)];
+    });
+    if (!kept) return forget(id);
+    if (draft) drafts.set(id, kept);
+    publish(replaced(draft ? changed(edited, change) : kept));
+    announce(id);
   }),
   draft: (id: string) => serialize(() => {
     const current = store.get(id);
@@ -177,21 +265,27 @@ export const store = {
   }),
   /** When the changes can't be stored, the photo goes back to its stored version, so that what is shown and what gets saved stay the same. */
   commit: (id: string) => serialize(async () => {
-    const stored = drafts.get(id), current = store.get(id);
-    if (!stored || !current) return;
+    const before = drafts.get(id);
+    if (!before || !store.get(id)) return;
     try {
-      await write([current]);
-    } catch (error) {
-      publish(replaced(stored));
-      throw error;
-    } finally {
+      const [stored] = await rewrite(before, (stored) => [shown(id, stored)]);
       drafts.delete(id);
+      if (!stored) return forget(id);
+      publish(replaced(stored));
+      announce(id);
+    } catch (error) {
+      drafts.delete(id);
+      publish(replaced(before));
+      await catchUp(id).catch(() => undefined);
+      throw error;
     }
   }),
-  discard: (id: string) => serialize(() => {
+  discard: (id: string) => serialize(async () => {
     const committed = drafts.get(id);
     drafts.delete(id);
-    if (committed) publish(replaced(committed));
+    if (!committed) return;
+    publish(replaced(committed));
+    await catchUp(id);
   }),
   fail: (id: string, error: string, applies: (photo: Photo) => boolean = () => true) => serialize(() => {
     const current = store.get(id);
@@ -199,8 +293,7 @@ export const store = {
   }),
   remove: (id: string) => serialize(async () => {
     await transact("readwrite", (s) => s.delete(id));
-    void files.drop(id);
-    drafts.delete(id);
-    publish(photos.filter((photo) => photo.id !== id));
+    forget(id);
+    announce(id);
   })
 };

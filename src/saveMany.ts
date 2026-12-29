@@ -36,7 +36,7 @@ export type Saving = {
 
 type Item = { id: string; looks: string } & SavedPrint;
 /** Photos still to be saved. `again` also saves those that were saved before. */
-type Run = { ids: string[]; again: boolean };
+type Run = { id: string; ids: string[]; again: boolean };
 type Job = Run & { left: string[]; group: Item[]; handled: Set<string>; repeated: Set<string>; state: Saving; stopped: boolean };
 
 let job: Job | null = null;
@@ -45,20 +45,18 @@ const emit = () => listeners.forEach((listener) => listener());
 
 const unfinished = ({ group, left }: Job) => [...group.map(({ id }) => id), ...left];
 
+/** Runs of older versions have no `id`. */
 function readRuns(): Run[] {
   try {
-    return JSON.parse(localStorage.getItem(STORED) ?? "[]");
+    return JSON.parse(localStorage.getItem(STORED) ?? "[]").map((run: Run) => ({ ...run, id: run.id ?? run.ids[0] }));
   } catch {
     return [];
   }
 }
 
-/** Runs the browser cut off earlier and nobody has continued yet. */
-let others = readRuns();
-
-/** Writes down what is still to be saved, so that a run can go on after the browser cut it off. */
-function remember() {
-  const runs = [...job ? [{ ids: unfinished(job), again: job.again }] : [], ...others].filter(({ ids }) => ids.length);
+/** Writes down what of a run is still to be saved, so that it can go on after the browser cut it off. The runs of other windows stay as they are. */
+function remember({ id, again }: Run, ids: string[]) {
+  const runs = [...ids.length ? [{ id, ids, again }] : [], ...readRuns().filter((run) => run.id !== id)];
   try {
     if (runs.length) localStorage.setItem(STORED, JSON.stringify(runs));
     else localStorage.removeItem(STORED);
@@ -67,10 +65,51 @@ function remember() {
   }
 }
 
+const lockOf = ({ id }: Run) => `${STORED}.${id}`;
+const held = new Map<string, () => void>();
+
+/** Shows other windows that this one works on a run, until it ends or the window is closed. False when another window has it. */
+function claim(run: Run) {
+  if (!navigator.locks) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    navigator.locks.request(lockOf(run), { ifAvailable: true }, (lock) => {
+      resolve(!!lock);
+      return lock && new Promise<void>((release) => held.set(run.id, release));
+    }).catch((error) => {
+      console.warn("Could not mark what is being saved", error);
+      resolve(true);
+    });
+  });
+}
+
+function release({ id }: Run) {
+  held.get(id)?.();
+  held.delete(id);
+}
+
+/** Runs the browser cut off earlier and nobody has continued yet. */
+let others: Run[] = [];
+
+async function findOthers() {
+  const runs = readRuns();
+  const locks = runs.length ? await navigator.locks?.query().catch(() => null) : null;
+  const busy = new Set(locks?.held?.map(({ name }) => name));
+  others = runs.filter((run) => run.id !== job?.id && !busy.has(lockOf(run)));
+  emit();
+}
+
+void findOthers();
+/** Without locks nothing tells a run that goes on from one that was cut off, so then only the start of the app looks for them. */
+if (navigator.locks) {
+  window.addEventListener("storage", ({ key }) => { if (key === STORED) void findOthers(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void findOthers(); });
+}
+
 function change(own: Job, next: Partial<Saving>) {
   own.state = { ...own.state, ...next };
   if (own !== job) return;
-  remember();
+  remember(own, unfinished(own));
+  if (own.state.phase === "done") release(own);
   emit();
 }
 
@@ -183,11 +222,17 @@ async function run(own: Job) {
   }
 }
 
-function begin({ ids, again }: Run) {
-  const own: Job = job = { ids, again, left: ids.slice(), group: [], handled: new Set(), repeated: new Set(again ? ids : []), stopped: false, state: { phase: "preparing", total: ids.length, saved: 0, before: 0, check: 0, failed: 0, reduced: 0, rough: 0, coarse: 0, prepared: 0, group: 0, sharing: sharesToPhotos(), shared: 0, downloaded: 0 } };
-  remember();
+function begin({ id, ids, again }: Run) {
+  const own: Job = job = { id, ids, again, left: ids.slice(), group: [], handled: new Set(), repeated: new Set(again ? ids : []), stopped: false, state: { phase: "preparing", total: ids.length, saved: 0, before: 0, check: 0, failed: 0, reduced: 0, rough: 0, coarse: 0, prepared: 0, group: 0, sharing: sharesToPhotos(), shared: 0, downloaded: 0 } };
+  remember(own, ids);
   emit();
   void run(own);
+}
+
+function beginNew(ids: string[], again: boolean) {
+  const run = { id: crypto.randomUUID(), ids, again };
+  void claim(run);
+  begin(run);
 }
 
 export const saving = {
@@ -195,7 +240,7 @@ export const saving = {
   state: () => job?.state ?? null,
   /** Saves these photos. A run that is still going takes them in, so that nothing it had left is lost. */
   start: (ids: string[]) => {
-    if (!job || job.state.phase === "done") return begin({ ids, again: false });
+    if (!job || job.state.phase === "done") return beginNew(ids, false);
     const waiting = new Set(unfinished(job)), added = ids.filter((id) => !waiting.has(id));
     job.ids = [...new Set([...job.ids, ...added])];
     job.left.push(...added);
@@ -203,13 +248,16 @@ export const saving = {
   },
   /** Goes on after a tap: with the files that are ready, then with the rest. */
   proceed: () => { if (job?.state.phase === "tap") void run(job); },
-  again: () => { if (job) begin({ ids: job.ids, again: true }); },
+  again: () => { if (job) beginNew(job.ids, true); },
   forget: () => {
+    const dropped = job ?? others.shift();
     if (job) job.stopped = true;
-    else others = others.slice(1);
     job = null;
     holdSpare(false);
-    remember();
+    if (dropped) {
+      remember(dropped, []);
+      release(dropped);
+    }
     emit();
   },
   /** How many photos of a run that was cut off are still to be saved. */
@@ -217,10 +265,14 @@ export const saving = {
     others = others.map((run) => ({ ...run, ids: run.ids.filter((id) => store.get(id)) })).filter(({ ids }) => ids.length);
     return others[0]?.ids.length ?? 0;
   },
-  resume: () => {
-    const [first, ...rest] = others;
-    if (!first) return;
-    others = rest;
-    begin(first);
+  /** Another window may have gone on with it in the meantime, so what is left is read once more. */
+  resume: async () => {
+    const [first] = others;
+    if (first && await claim(first)) {
+      const left = readRuns().find(({ id }) => id === first.id);
+      if (left) begin(left);
+      else release(first);
+    }
+    await findOthers();
   }
 };

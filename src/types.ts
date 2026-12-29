@@ -77,6 +77,8 @@ export type Photo = {
   negative?: Negative | null;
   /** Names the version that was last saved (`looksKey`). */
   saved?: string;
+  /** Changes with every write, which shows whether another window stored the photo since. */
+  revision?: string;
   signature: { key: string; blob: Blob } | null;
   inkChecked?: string;
   renderedKey: string;
@@ -130,7 +132,7 @@ export type PngInput = Pick<SaveInput, "surface" | "signature" | "taken" | "inch
 /** The file from the worker that writes, and the cleaner look from the one that cleans, which may follow later. */
 export type WrittenPng = Omit<SavedFile, "blob" | "look"> & { blob: Blob };
 /** Whether marks made on one still fit the other. The cleaner version of a crop has other pixels in the same places. */
-export const sameCrop = (a: Photo, b: Photo) => a.renderedKey === b.renderedKey && (a.output === b.output || !!a.geometry && a.geometry === b.geometry);
+export const sameCrop = (a: Photo, b: Photo) => a.renderedKey === b.renderedKey && (a.output === b.output || !!a.geometry && String(a.geometry) === String(b.geometry));
 
 /** `reduced` means the full size could not be rendered on this device and the stored crop was used. */
 export type SavedFile = { blob: Blob | null; reduced: boolean; rough?: boolean; look?: Look | null };

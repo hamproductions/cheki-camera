@@ -65,10 +65,10 @@ export function setUpSaveMany() {
   element.addEventListener("cancel", (event) => { event.preventDefault(); nav.back(); });
   $("many-go").addEventListener("click", () => { if (saving.state()?.phase === "tap") saving.proceed(); else nav.back(); });
   $("many-again").addEventListener("click", saving.again);
-  $("saving-continue").addEventListener("click", () => {
-    if (!saving.state()) saving.resume();
-    else saving.proceed();
-    show();
+  $("saving-continue").addEventListener("click", async () => {
+    if (saving.state()) saving.proceed();
+    else await saving.resume();
+    if (saving.state()) show();
   });
   $("saving-dismiss").addEventListener("click", saving.forget);
   saving.subscribe(render);

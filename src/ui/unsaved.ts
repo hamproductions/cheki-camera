@@ -1,5 +1,6 @@
 import { addPhotos, FailedShot } from "../queue";
-import { $, download } from "./dom";
+import { handOver } from "../handOver";
+import { $ } from "./dom";
 
 let shots: FailedShot[] = [];
 
@@ -23,7 +24,8 @@ export function setUpUnsaved() {
     for (const { original, format, quad } of retrying) keepUnsaved(await addPhotos([original], format, [quad]));
   });
   $("unsaved-download").addEventListener("click", () => {
-    new Set(shots.map((shot) => shot.original)).forEach((blob) => download(blob, `cheki-unsaved-${Date.now()}.jpg`));
+    const now = Date.now(), originals = [...new Set(shots.map((shot) => shot.original))];
+    void handOver(originals.map((blob, i) => ({ blob, name: `cheki-unsaved-${now}-${i + 1}.jpg` })), false);
   });
   window.addEventListener("beforeunload", (event) => { if (shots.length) event.preventDefault(); });
 }
