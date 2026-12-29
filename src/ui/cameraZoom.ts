@@ -1,5 +1,6 @@
 import { applyAdvanced, capabilities } from "../camera/controls";
 import { $ } from "./dom";
+import { ownSwipes } from "./ownSwipes";
 import { onPinch } from "./pinch";
 
 const MAX_DIGITAL = 5;
@@ -106,6 +107,7 @@ export function createCameraZoom() {
   let tap: { x: number; y: number; at: number } | null = null;
   let multi = false;
 
+  ownSwipes(viewfinder);
   onPinch(viewfinder, (ratio) => set(wanted * ratio));
   for (const chip of quick) chip.addEventListener("click", () => set(Number(chip.dataset.zoom)));
   viewfinder.addEventListener("pointerdown", (event) => {

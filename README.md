@@ -202,6 +202,7 @@ The rule: a tap shows its effect within 100 ms and the page is never blocked for
 - `src/looks.ts` has a worker draw the tiles and the picture for the screen. The page never opens a photo at full size.
 - `src/queue.ts` makes the open photo first, then its neighbours, then those being saved, then the oldest. A print in work is stopped between two steps when another one is wanted first, when its settings changed, or while somebody is shooting (`src/cameraUse.ts`). The corners it found are kept.
 - `src/spare.ts` cleans, enlarges and looks for the signature ahead of time for the open photo only. All others get that when they are opened or saved.
+- `src/ui/ownSwipes.ts` takes swipes over photos and the viewfinder for the app. Without it Chrome on Android plays a quick swipe out for about a second and swallows every tap in that time (seen on a Pixel 3a XL: 6 of 6 taps lost, with it 0 of 6).
 - Safari runs the models on one thread (`ONE_THREAD` in `src/engine/runtime.ts`), because its WebAssembly compiler closed 6 of 40 pages with three.
 
 Two tests check the rule in the running app, with made-up photos. They tap at their own time, without asking the page whether it is ready, and slow the whole process of the page down, workers included:

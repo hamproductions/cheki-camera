@@ -27,7 +27,7 @@ const others = new Set(allPages());
 const browser = await browserType.launch({ args: engine === "chromium" ? ["--no-sandbox", "--mute-audio", "--use-mock-keychain", "--password-store=basic"] : [], ...(process.env.CHROME && engine === "chromium" && { executablePath: process.env.CHROME }) });
 const drawn = await pictures(browser, option("pictures", join(tmpdir(), "cheki-taps-photos")), Math.max(2, count)), files = drawn.slice(0, count);
 const context = await browser.newContext({ ...devices[engine === "webkit" ? "iPhone 15" : "Pixel 7"], locale: "en-US", acceptDownloads: true });
-const page = await context.newPage(), errors = [];
+const page = await context.newPage(), errors = [], touches = engine === "chromium" ? await context.newCDPSession(page) : null;
 page.setDefaultTimeout(180_000);
 page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
 page.on("crash", () => errors.push("PAGE CRASHED"));
@@ -84,6 +84,20 @@ await page.waitForSelector("#censor-view canvas"); await sleep(400);
 places["censor cancel"] = await page.locator("#censor-view .appbar-start button").first().boundingBox().then((box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 }));
 await page.locator("#censor-view .appbar-start button").first().tap(); await sleep(500);
 await go("#done");
+/** Before anything is slowed down, since the fault this looks for passes within a second. */
+const afterSwipe = [];
+if (touches) for (const gap of [150, 400, 700]) {
+  await go("#photos-grid .photo");
+  await swipe(-1);
+  await sleep(gap);
+  await page.touchscreen.tap(places["#mode-crop"].x, places["#mode-crop"].y);
+  await sleep(900);
+  const opened = await page.evaluate(() => !document.querySelector("#crop-view").hidden);
+  afterSwipe.push(opened);
+  if (opened) await go("#crop-cancel");
+  await go("#done");
+}
+if (afterSwipe.length) console.log(`taps right after a swipe that counted: ${afterSwipe.filter(Boolean).length} of ${afterSwipe.length}`);
 await go("[data-tab=camera]");
 
 /** The same sum every time, the best of three: how much slower the page really runs, whatever else this computer does. */
@@ -107,8 +121,10 @@ const states = () => page.evaluate(() => window.__taps.seen);
 /** Taps and looks, afterwards, when the page first showed something new and when it showed what was asked for. */
 async function tap(name, place, want = () => true, { act, wait = 350 } = {}) {
   if (!act && !place) throw new Error(`Nothing learned for "${name}"`);
-  const at = Date.now();
-  await (act ? act() : page.touchscreen.tap(place.x, place.y));
+  let at = Date.now();
+  const released = await (act ? act() : page.touchscreen.tap(place.x, place.y));
+  /** A swipe is answered when the finger leaves, not when it lands. */
+  if (typeof released === "number") at = released;
   let first = null, full = null;
   while (Date.now() - at < GIVE_UP_MS) {
     const seen = await states(), before = seen.filter(([time]) => time <= at).at(-1)?.[1] ?? seen[0][1], after = seen.filter(([time]) => time > at);
@@ -135,8 +151,21 @@ async function appears(name, there) {
   await sleep(300);
 }
 
-/** A quick swipe over the photo, made up inside the page: after a swipe sent from outside Chrome loses the next tap, on any page. */
-const swipe = (direction) => page.evaluate(({ steps, y }) => {
+/**
+ * A quick swipe over the photo. In Chrome it comes from outside like a finger's, because on Android Chrome swallows the
+ * next taps when the page doesn't take the swipe for itself. Playwright can't do that in Safari's engine.
+ */
+async function swipe(direction) {
+  if (!touches) return madeUpSwipe(direction);
+  const { x, y } = places["#hero"], send = (type, by) => touches.send("Input.dispatchTouchEvent", { type, touchPoints: by === undefined ? [] : [{ x: x + direction * by, y }] }), sent = [send("touchStart", -60)];
+  for (const by of [-20, 30, 70]) { await sleep(16); sent.push(send("touchMove", by)); }
+  await sleep(16);
+  const released = Date.now();
+  sent.push(send("touchEnd"));
+  await Promise.all(sent);
+  return released;
+}
+const madeUpSwipe = (direction) => page.evaluate(({ steps, y }) => {
   const send = (type, clientX) => document.elementFromPoint(clientX, y)?.dispatchEvent(new PointerEvent(type, { clientX, clientY: y, pointerId: 77, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true, button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1 }));
   send("pointerdown", steps[0]);
   for (const step of steps.slice(1)) send("pointermove", step);
@@ -172,7 +201,7 @@ const allThere = Date.now() - begun;
 await tap("open a waiting photo", await waiting(), (state) => state.screen === "review-view" && !!state.hero);
 const other = (state, was) => state.counter !== was.counter && !!state.hero;
 for (let i = 0; i < Math.min(3, last); i++) await tap("swipe to the previous photo", null, other, { act: () => swipe(1), wait: 120 });
-for (let i = 0; i < Math.min(3, last); i++) await tap("swipe to the next photo", null, other, { act: () => swipe(-1), wait: i < 2 ? 120 : 800 });
+for (let i = 0; i < Math.min(3, last); i++) await tap("swipe to the next photo", null, other, { act: () => swipe(-1), wait: i < 2 ? 120 : 250 });
 if (count > 12) for (const side of [-1, 1]) await tap("tap a neighbour in the strip", { x: places["#strip"].x + side * STRIP_STEP, y: places["#strip"].y }, other);
 await tap("crop", places["#mode-crop"], (state) => state.screen === "crop-view" && !!state.source);
 await tap("rotate", places["#rotate"], changed("turns"));
@@ -221,7 +250,7 @@ if (profiler) writeFileSync(join(out, `${engine}-${count}-${slow}.cpuprofile`), 
 const nearest = (time) => taps.filter(({ at }) => at <= time + 50).at(-1)?.name ?? "choosing";
 const long = blocks.map(([at, ms]) => [Math.max(at, chosen), ms - Math.max(0, chosen - at)]).filter(([, ms]) => ms > 50).map(([at, ms]) => ({ ms: Math.round(ms), during: nearest(at), second: Math.round((at - begun) / 100) / 10 })).sort((a, b) => b.ms - a.ms);
 const slowTaps = taps.filter(({ first }) => first === null || first > ANSWER_MS), never = taps.filter(({ full }) => full === null);
-const report = { waits, seen: (await states()).map(([time, state]) => [Math.round(time - begun), state]), url, engine, photos: count, slow, slower: Math.round(calibration / unslowed * 10) / 10, seconds: Math.round((ended - begun) / 1000), allThere, readyNow, taps, blocks: long.slice(0, 40), blocked: Math.round(long.reduce((sum, { ms }) => sum + ms, 0)), frames: frames.sort((a, b) => b[1] - a[1]).slice(0, 25), errors, megabytes: weights };
+const report = { afterSwipe, waits, seen: (await states()).map(([time, state]) => [Math.round(time - begun), state]), url, engine, photos: count, slow, slower: Math.round(calibration / unslowed * 10) / 10, seconds: Math.round((ended - begun) / 1000), allThere, readyNow, taps, blocks: long.slice(0, 40), blocked: Math.round(long.reduce((sum, { ms }) => sum + ms, 0)), frames: frames.sort((a, b) => b[1] - a[1]).slice(0, 25), errors, megabytes: weights };
 writeFileSync(join(out, `${engine}-${count}-${slow}.json`), JSON.stringify(report, null, 1));
 console.log(`${engine}, ${count} photos, ${slow} times slower, ${report.seconds} s of tapping, ${readyNow} photos ready at the end; a fixed sum took ${report.slower} times as long (${Math.round(calibration)} ms)`);
 console.log(`taps without an answer within ${ANSWER_MS} ms: ${slowTaps.length} of ${taps.length}; never done: ${never.length}; all tiles there after ${(allThere / 1000).toFixed(1)} s`);
@@ -231,4 +260,4 @@ for (const [at, ms, name, stack] of (await page.evaluate(() => window.__calls ??
 console.log(`memory of the page: ${weights[0]} MB before, at most ${Math.max(...weights)} MB`);
 if (errors.length) console.log("errors", errors);
 await browser.close();
-process.exit(slowTaps.length || (long[0]?.ms ?? 0) > BLOCK_MS || errors.length ? 1 : 0);
+process.exit(afterSwipe.includes(false) || slowTaps.length || (long[0]?.ms ?? 0) > BLOCK_MS || errors.length ? 1 : 0);

@@ -1,3 +1,5 @@
+import { ownSwipes } from "./ownSwipes";
+
 const STEP = 1.5;
 const PAN = 64;
 const MAX_SCALE = 8;
@@ -16,6 +18,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 export function attachZoom(surface: HTMLElement, { editing = false } = {}) {
   const content = surface.firstElementChild as HTMLElement;
   surface.classList.add("zoom");
+  ownSwipes(surface);
   content.classList.add("zoom-content");
   surface.tabIndex = 0;
   surface.setAttribute("role", "group");
