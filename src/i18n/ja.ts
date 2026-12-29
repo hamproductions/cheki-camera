@@ -306,7 +306,15 @@ export const MESSAGES: Record<string, string> = {
   "This device is out of space. Free up some space.": "端末に保存できませんでした。空き容量を増やしてください。",
   "This photo is no longer available.": "写真が見つかりません。削除された可能性があります。",
   "The prints couldn't be cropped. Reload the app.": "プリントを切り出せませんでした。アプリを再読み込みしてください。",
-  "Couldn't create the small preview.": "サムネイルを作れませんでした。"
+  "Couldn't create the small preview.": "サムネイルを作れませんでした。",
+  "The camera took too long.": "カメラの応答に時間がかかりすぎました。",
+  "The photo couldn't be read.": "写真を読み込めませんでした。",
+  "Could not read the photos": "写真を読み込めませんでした。",
+  "This RAW file has no picture inside that a browser can open.": "この RAW ファイルには、ブラウザで開ける画像が入っていません。",
+  "Couldn't crop with these corners.": "この四隅では切り抜けません。",
+  "The picture is incomplete.": "画像の一部が欠けています。",
+  "No cleaner picture was made.": "ノイズを除去した画像を作れませんでした。",
+  "No file was made.": "ファイルを作れませんでした。"
 };
 
 export const PHASES: Record<string, string> = {
