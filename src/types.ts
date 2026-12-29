@@ -1,4 +1,4 @@
-import type { CensorEdit } from "./censor/types";
+import type { CensorEdit, CensorStyle } from "./censor/types";
 import type { FrameCall } from "./imaging/frameDecision";
 import type { ModelFault, OptionalStep } from "./engine/errors";
 import type { ChekiTypeSetting } from "./imaging/cropState";
@@ -11,6 +11,7 @@ import type { Taken } from "./photoFile";
 
 export type Format = "cheki" | "bromide" | "free";
 export type Size = { width: number; height: number };
+export type Area = Size & { x: number; y: number };
 
 export type Settings = {
   format: Format;
@@ -43,6 +44,9 @@ export type Analysis = {
   /** Missing in photos analysed before 0.9, for the same reason. */
   leaning?: boolean;
 };
+
+/** Stands for a tile that is still to be drawn. */
+export const BLANK = new Blob([]);
 
 export type Photo = {
   id: string;
@@ -91,10 +95,10 @@ export type Photo = {
 
 export type Stage = "load" | "decode" | "detect" | "crop" | "upscale" | "denoise" | "balance" | "sharpen" | "beauty" | "encode" | "save";
 export type Download = { file: string; loaded: number; total: number | null };
-export type StageProgress = { stage: Stage; fraction: number; download?: Download };
+export type StageProgress = { stage: Stage; fraction: number; download?: Download; /** The corners, as soon as they are known. */ analyses?: Record<string, Analysis> };
 export type Timings = Partial<Record<Stage, number>>;
 
-export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis>; background?: boolean };
+export type ProcessInput = { id: string; original: Blob; settings: Settings; formatChosen: boolean; analyses: Record<string, Analysis>; background?: boolean; /** Small prints are enlarged right away instead of when there is time. */ enlarge?: boolean };
 export type ProcessResult = { format: Format; analyses: Record<string, Analysis>; plain: Blob | null; output: Blob | null; thumb: Blob | null; photoWindow: Rect | null; frame: FrameCall | null; gain: StoredGain | null; size: Size | null; geometry: number[] | null; cropReview: boolean; skipped: OptionalStep[]; timings: Timings; upscaleDue?: boolean; /** The print was cleaned and enlarged, so its stored crop is final. */ enlarged?: boolean };
 /** A white balance field as floats in a blob, so that opening the gallery doesn't load it for every photo. */
 export type StoredGain = { cols: number; rows: number; data: Blob };
@@ -142,7 +146,17 @@ export type LiveResult = { quad: Quad | null; prints?: Quad[]; format?: Format; 
 
 export type SignatureLayer = { blob: Blob; width: number; height: number; coverage: number };
 
+/** The pixels allowed on screen or in an export, as the worker made them. */
+export type BaseParts = { image: Blob; signature: Blob | null; shield: Blob | null };
+export type CarryInput = Pick<Photo, "censor" | "geometry" | "renderedKey">;
+
 export type EngineRequest =
+  | { id: number; type: "look"; original: Blob; sides: number[] }
+  | { id: number; type: "develop"; file: File }
+  | { id: number; type: "picture"; source: Blob; side: number }
+  | { id: number; type: "effect"; photo: ImageBitmap; style: CensorStyle; strength: number }
+  | { id: number; type: "base"; source: Blob; edit: CensorEdit | null; ink: Blob | null }
+  | { id: number; type: "carry"; photo: CarryInput; result: Pick<ProcessResult, "geometry" | "output">; key: string }
   | { id: number; type: "signature"; image: Blob; window?: Rect | null; asked?: boolean }
   | { id: number; type: "process"; input: ProcessInput }
   /** With a `port` the finished rows go there while the rest is being made, and no file comes back. */
@@ -153,11 +167,14 @@ export type EngineRequest =
   | { id: number; type: "unwrite"; job: number }
   | { id: number; type: "release" }
   | { id: number; type: "merge"; input: MergeInput }
+  | { id: number; type: "cut"; source: Blob | ImageBitmap; area: Area }
   | { id: number; type: "png"; frame: ImageBitmap }
   | { id: number; type: "live"; frame: ImageBitmap; mode?: Format; calm?: boolean }
   | { id: number; type: "quick"; frame: ImageBitmap; quad: Quad }
   | { id: number; type: "warm"; mode?: Format | "ink" }
-  | { id: number; type: "cancel" };
+  | { id: number; type: "cancel" }
+  /** Gives up the job of that number, and only that one. */
+  | { id: number; type: "stop" };
 
 export type EngineResponse =
   | { id: number; progress: StageProgress }
@@ -171,7 +188,16 @@ export const analysisKey = ({ format, chekiType }: Settings) => format === "chek
 /** Bump when rendered pixels change: saved photos re-render in the background. Censor review follows the crop, not this. */
 const PIPELINE_VERSION = 11;
 
-export const renderKey = ({ foil: _, ...settings }: Settings) => JSON.stringify({ ...settings, innerGeometry: "pose", printGeometry: 2, pipeline: PIPELINE_VERSION });
+const renderKeys = new WeakMap<Settings, string>();
+
+/** Settings are never changed in place, so every version is written out only once. */
+export function renderKey(settings: Settings) {
+  const known = renderKeys.get(settings);
+  if (known) return known;
+  const { foil: _, ...rest } = settings, key = JSON.stringify({ ...rest, innerGeometry: "pose", printGeometry: 2, pipeline: PIPELINE_VERSION });
+  renderKeys.set(settings, key);
+  return key;
+}
 
 export const signatureKey = ({ format, chekiType, quad, turns, photoOnly, upright = false }: Settings) => JSON.stringify([format, chekiType, quad, turns, photoOnly, upright]);
 
@@ -189,7 +215,7 @@ export function signatureOf({ signature, renderedKey }: Photo) {
   return key && signature && savedSignatureKey(signature.key) === key ? signature.blob : null;
 }
 
-export function censorOf({ censor, renderedKey }: Photo) {
+export function censorOf({ censor, renderedKey }: Pick<Photo, "censor" | "renderedKey">) {
   const key = savedSignatureKey(renderedKey);
   return key && censor && savedSignatureKey(censor.key) === key ? censor : null;
 }

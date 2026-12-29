@@ -1,4 +1,5 @@
 import { endPreview, exportPhoto, exportPreview, shine } from "../exporting";
+import { looks } from "../looks";
 import { mayShowOriginal } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, censorOf, Photo, photoState, signatureOf } from "../types";
@@ -48,8 +49,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     const ready = photoState(photo) === "ready";
     const needsReview = censorNeedsReview(photo);
     const censor = censorOf(photo);
-    $<HTMLButtonElement>("export-all").disabled = !store.all().some((other) => photoState(other) === "ready");
-    const rest = JSON.stringify([photo.id, photo.renderedKey, censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview, shine.get(), !!signatureOf(photo)]), key = `${photo.output && urlFor(photo.output)}|${rest}`;
+    const rest = JSON.stringify([photo.id, photo.renderedKey, censor && [urlFor(censor.mask), censor.style, censor.strength, censor.emoji], ready, needsReview, shine.get(), !!signatureOf(photo)]), picture = ready || !mayShowOriginal(photo) ? null : photo.quick ?? looks.of(photo), key = `${photo.output && urlFor(photo.output)}|${picture && urlFor(picture)}|${rest}`;
     if (key === shown) return;
     if (saving !== photo.id) $("export-png").textContent = "Save photo";
     /** When only the pixels got cleaner, the old preview stays until the new one is there. */
@@ -66,15 +66,14 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
     const stuck = state === "corners" || state === "error";
     $("save-censor-state").textContent = state === "corners" ? "No print found. Set the corners first."
       : state === "error" ? explain(photo.error)
-        : !ready ? "Finish processing first." : needsReview ? "Review censor for this crop before saving." : censor ? "Censor on: faces and marked areas are hidden" : "Censor off";
+        : !ready ? "Not finished yet. It is saved as soon as it is." : needsReview ? "Review censor for this crop before saving." : censor ? "Censor on: faces and marked areas are hidden" : "Censor off";
     for (const id of ["export-png", "save-censor", "save-formats"]) $(id).hidden = stuck;
     $("save-corners").hidden = $("save-free").hidden = state !== "corners";
-    $("save-original").hidden = !stuck;
-    if (stuck && mayShowOriginal(photo)) {
-      preview.src = urlFor(photo.original);
+    $("save-original").hidden = ready;
+    if (picture) {
+      preview.src = urlFor(picture);
       preview.hidden = false;
     }
-    $<HTMLButtonElement>("save-censor").disabled = !ready;
     $("save-censor").textContent = censor ? "Edit censor" : "Censor before saving";
     const show = (blob: Blob) => {
       if (own !== generation) return;
@@ -87,7 +86,7 @@ export function createSaveSheet(current: () => Photo | null, actions: Actions) {
       if (own === generation) $("save-censor-state").textContent = "Preview failed. Reopen Censor before saving.";
     });
     $("save-shine").setAttribute("aria-checked", String(shine.get()));
-    for (const kind of ["jpeg", "png"]) $<HTMLButtonElement>(`export-${kind}`).disabled = !ready || needsReview;
+    for (const kind of ["jpeg", "png"]) $<HTMLButtonElement>(`export-${kind}`).disabled = needsReview;
   };
 
   const page: Page = { sheet: sheet("save-sheet"), enter: () => { shown = around = ""; zoom.reset(); render(); }, resume: render, exit: () => { generation++; releasePreview(); endPreview(); } };

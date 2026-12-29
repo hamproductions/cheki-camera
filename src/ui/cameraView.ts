@@ -141,7 +141,7 @@ export function createCameraView() {
         const scale = Math.min(1, LIVE_SIDE / Math.max(video.videoWidth, video.videoHeight));
         const frame = await createImageBitmap(video, { resizeWidth: Math.round(video.videoWidth * scale), resizeHeight: Math.round(video.videoHeight * scale) });
         if (own !== liveRun) return frame.close();
-        const request = engine.live(frame, format, queue.busy());
+        const request = engine.live(frame, format, queue.working());
         flight = request;
         const { quad, prints = [], format: detected, imageSize, ms } = await request;
         if (own !== liveRun) return;

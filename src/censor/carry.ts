@@ -1,18 +1,16 @@
 import { canvasBlob, createCanvas } from "../effects/canvas";
 import { GEOMETRY_GRID } from "../imaging/origin";
-import { censorOf, Photo, ProcessResult } from "../types";
+import { CarryInput, censorOf, Photo, ProcessResult } from "../types";
+import { sameGeometry } from "./geometry";
 import { carryMarks } from "./marks";
 
 const SCENE_SIDE = 1536;
 const MASK_SIDE = 1280;
 const MARGIN = 0.005;
-const SAME_PLACE = 0.002;
 const NEW_AREA = 0.05;
 const SET = 8;
 
 type Alpha = { data: Uint8Array; width: number; height: number };
-
-export const sameGeometry = (a: number[], b: number[]) => a.length === b.length && a.every((value, i) => Math.abs(value - b[i]) < SAME_PLACE);
 
 async function alphaOf(blob: Blob): Promise<Alpha> {
   const bitmap = await createImageBitmap(blob);
@@ -132,7 +130,7 @@ function project(scene: Alpha, geometry: number[], width: number, height: number
  * changed, when the new crop reveals more of the scene, or when the censor can't be mapped. A new pipeline
  * version re-rendering the same crop settings carries the censor without asking.
  */
-export async function carryCensor(photo: Photo, result: ProcessResult, key: string): Promise<Partial<Photo>> {
+export async function carryCensor(photo: CarryInput, result: Pick<ProcessResult, "geometry" | "output">, key: string): Promise<Partial<Photo>> {
   const censor = photo.censor;
   if (!censor) return {};
   const geometry = result.geometry;

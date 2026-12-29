@@ -1,6 +1,7 @@
 import { safeBlobs } from "./safeBase";
 import { setUpOffline } from "./offline";
-import { addPhotos } from "./queue";
+import { addPhotos } from "./adding";
+import { looks } from "./looks";
 import { store } from "./store";
 import { bindCameraControls } from "./ui/cameraControls";
 import { createCameraView } from "./ui/cameraView";
@@ -50,14 +51,14 @@ $("settings-back").addEventListener("click", nav.back);
 for (const files of ["import", "empty-import"].map((id) => $<HTMLInputElement>(id))) files.addEventListener("change", async () => {
   const selected = Array.from(files.files ?? []);
   files.value = "";
-  const failed = await addPhotos(selected, camera.format());
+  const failed = await addPhotos(selected, { format: camera.format(), onIds: ([first]) => gallery.showNew(first) });
   if (failed.some((shot) => shot.full)) notify("Storage is full. Delete some photos or free space, then try again.");
   else if (failed.some((shot) => shot.unstored === "refused")) notify("This browser can't keep photos. Open the app in another one.");
   else if (failed.length && failed.every((shot) => shot.unstored)) notify(`Couldn't store ${failed.length} of ${selected.length}. Try again.`);
   else if (failed.length) notify(`Couldn't add ${failed.length} of ${selected.length}. Use JPEG or PNG.`);
 });
 
-store.subscribe(() => pruneUrls(new Set(store.all().flatMap((p) => [p.original, p.quick, p.thumb, p.output, p.plain, p.signature?.blob, p.censor?.mask].filter((blob): blob is Blob => !!blob)).concat(safeBlobs(store.all())))));
+store.subscribe(() => pruneUrls(new Set(store.all().flatMap((p) => [p.original, p.quick, p.thumb, p.output, p.plain, p.signature?.blob, p.censor?.mask].filter((blob): blob is Blob => !!blob)).concat(safeBlobs(store.all()), looks.blobs()))));
 
 loadPhotos();
 fitSegments();

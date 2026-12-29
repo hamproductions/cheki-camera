@@ -52,6 +52,8 @@ export function buildFoilStage(options: FoilOptions, aspect: number) {
   const imageUrl = urlFor(image);
   const inked = hasInkFoil(options);
   const lit = inked || !!window;
+  /** Close enough for the screen, so that nearly all prints share the same few textures. */
+  const shape = Math.round(aspect * 50) / 50;
   const stage = element("div", "foil-stage");
   stage.style.setProperty("--foil-ratio", String(aspect));
   const card = element("div", "foil-card");
@@ -74,7 +76,7 @@ export function buildFoilStage(options: FoilOptions, aspect: number) {
     const gloss = element("div", "foil-gloss");
     gloss.style.clipPath = `inset(${[window.y, 1 - window.x - window.w, 1 - window.y - window.h, window.x].map(percent).join(" ")})`;
     gloss.style.opacity = String(FRESNEL_REST);
-    gloss.append(...glossPaints(aspect).map(paintNode));
+    gloss.append(...glossPaints(shape).map(paintNode));
     card.append(gloss);
   }
   if (window && hasFrame(window)) {
@@ -92,7 +94,7 @@ export function buildFoilStage(options: FoilOptions, aspect: number) {
   if (inked) {
     const ink = element("div", "foil-ink");
     setMask(ink, urlFor(signature!));
-    ink.append(picture(imageUrl, "foil-base"), ...inkPaints(aspect).map(paintNode));
+    ink.append(picture(imageUrl, "foil-base"), ...inkPaints(shape).map(paintNode));
     card.append(ink);
   }
   return stage;

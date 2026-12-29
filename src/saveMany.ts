@@ -1,7 +1,8 @@
 import { engine } from "./engine/client";
-import { isSaved, looksKey, markSaved, PhotoChanged, printFile, SavedPrint, withGrain } from "./exporting";
+import { ensureLarge, isSaved, looksKey, markSaved, PhotoChanged, printFile, SavedPrint, withGrain } from "./exporting";
 import { handOver, sharesToPhotos } from "./handOver";
-import { holdSpare, queue } from "./queue";
+import { queue } from "./queue";
+import { holdSpare } from "./spare";
 import { store } from "./store";
 import { censorNeedsReview, Photo, photoState } from "./types";
 
@@ -109,6 +110,7 @@ function change(own: Job, next: Partial<Saving>) {
   own.state = { ...own.state, ...next };
   if (own !== job) return;
   remember(own, unfinished(own));
+  queue.first(own.state.phase === "done" ? [] : own.left);
   if (own.state.phase === "done") release(own);
   emit();
 }
@@ -118,8 +120,10 @@ const presentable = (photo: Photo) => photoState(photo) === "ready" && !censorNe
 
 /** The photo as it was last confirmed, once it has finished processing. Changes in an open editor don't count. */
 async function confirmed(id: string) {
-  await store.settled();
+  void queue.run();
   while (store.saved(id) && photoState(store.saved(id)!) === "pending" && queue.busy()) await pause(PENDING_MS);
+  await ensureLarge(id);
+  await store.settled(id);
   return store.saved(id);
 }
 
@@ -142,7 +146,7 @@ async function prepare(own: Job, id: string): Promise<Item | Reason | "before" |
 async function current(own: Job, items: Item[]) {
   const good: Item[] = [], outdated: string[] = [];
   let gone = 0;
-  await store.settled();
+  await Promise.all(items.map(({ id }) => store.settled(id)));
   for (const item of items) {
     const photo = store.saved(item.id);
     if (!photo) gone++;

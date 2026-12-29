@@ -1,6 +1,7 @@
-import type { EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, ProcessInput, ProcessResult, SavedFile, SaveInput, SignatureLayer, StageProgress, Look, WrittenPng } from "../types";
+import type { Area, BaseParts, CarryInput, EngineRequest, EngineResponse, Format, LiveResult, MergeInput, Negative, Photo, ProcessInput, ProcessResult, SavedFile, SaveInput, SignatureLayer, StageProgress, Look, WrittenPng } from "../types";
 import type { Quad } from "../imaging/geometry";
 import type { Rect } from "../imaging/innerPhoto";
+import type { CensorEdit, CensorStyle } from "../censor/types";
 import { EngineStopped, isBreakdown, ModelError } from "./errors";
 import { pageReady } from "../isolation";
 
@@ -46,7 +47,7 @@ function createLane(options?: WorkerOptions, onLost?: () => void, restMs?: numbe
     return created;
   };
 
-  const call = async <T>(body: Body, transfer: Transferable[] = [], onProgress?: Pending["onProgress"]) => {
+  const call = async <T>(body: Body, transfer: Transferable[] = [], onProgress?: Pending["onProgress"], signal?: AbortSignal) => {
     await pageReady;
     if (stale && !pending.size) {
       worker?.terminate();
@@ -58,6 +59,9 @@ function createLane(options?: WorkerOptions, onLost?: () => void, restMs?: numbe
     const id = ++next;
     const result = new Promise<T>((resolve, reject) => pending.set(id, { resolve: resolve as (value: unknown) => void, reject, onProgress }));
     worker.postMessage({ ...body, id }, transfer);
+    const stop = () => { if (pending.has(id)) worker?.postMessage({ type: "stop", id } satisfies EngineRequest); };
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
     return result;
   };
 
@@ -67,9 +71,11 @@ function createLane(options?: WorkerOptions, onLost?: () => void, restMs?: numbe
   return { call, post };
 }
 
+const WRITER_REST_MS = 15_000;
 const still = createLane();
 const frames = createLane();
-const WRITER_REST_MS = 15_000;
+/** Draws small pictures of large photos, one after the other, so that the page never opens one at full size. */
+const looks = createLane({ name: "role=look" }, undefined, WRITER_REST_MS);
 /** Works beside `still`: looks for signatures, and writes a file while its picture is still being cleaned. */
 const writer = createLane({ name: "role=write" }, undefined, WRITER_REST_MS);
 const warmed = new Map<string, Promise<null>>();
@@ -140,11 +146,23 @@ async function saveBeside(input: SaveInput, signature: Promise<Blob | null>, onP
 }
 
 export const engine = {
-  process: (input: ProcessInput, onProgress: (progress: StageProgress) => void) => still.call<ProcessResult>({ type: "process", input }, [], onProgress),
+  process: (input: ProcessInput, onProgress: (progress: StageProgress) => void, signal?: AbortSignal) => still.call<ProcessResult>({ type: "process", input }, [], onProgress, signal),
+  /** The photo as JPEGs whose long sides are at most `sides`. */
+  look: (original: Blob, sides: number[]) => looks.call<Blob[]>({ type: "look", original, sides }),
+  /** The picture inside a RAW file. `small` when the camera stored only a preview. */
+  develop: (file: File) => looks.call<{ blob: Blob; small: boolean }>({ type: "develop", file }),
+  /** A picture to edit on, no larger than `side`. */
+  picture: (source: Blob, side: number) => frames.call<ImageBitmap>({ type: "picture", source, side }),
+  effect: (photo: ImageBitmap, style: CensorStyle, strength: number) => frames.call<ImageBitmap>({ type: "effect", photo, style, strength }),
+  /** What may be shown of a crop: see `SafeBase`. */
+  base: (source: Blob, edit: CensorEdit | null, ink: Blob | null) => frames.call<BaseParts>({ type: "base", source, edit, ink }),
+  carry: (photo: CarryInput, result: Pick<ProcessResult, "geometry" | "output">, key: string) => frames.call<Partial<Photo>>({ type: "carry", photo, result, key }),
   live: (frame: ImageBitmap, mode?: Format, calm = false) => live.call<LiveResult>({ type: "live", frame, mode, calm }, [frame]).finally(outlined),
   quick: (frame: ImageBitmap, quad: Quad) => frames.call<Blob>({ type: "quick", frame, quad }, [frame]),
   /** A preview only draws on the stored crop, so it never waits for a print that is being cleaned. */
   save: (input: SaveInput, onProgress?: Pending["onProgress"]) => input.preview ? frames.call<SavedFile>({ type: "save", input }, [], onProgress) : twice((careful) => still.call<SavedFile>({ type: "save", input: { ...input, careful } }, [], onProgress)),
+  /** Part of a picture, without loss. */
+  cut: (source: Blob | ImageBitmap, area: Area) => frames.call<Blob>({ type: "cut", source, area }),
   png: (frame: ImageBitmap) => frames.call<Blob>({ type: "png", frame }, [frame]),
   merge: (input: MergeInput) => still.call<Negative | null>({ type: "merge", input }),
   releaseSave: () => still.call<null>({ type: "release" }),

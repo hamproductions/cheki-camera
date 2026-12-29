@@ -34,10 +34,12 @@ Object.assign(globalThis, {
   document: { hidden: false, addEventListener: () => {} }
 });
 mock.module("../src/engine/client", () => ({ engine: { releaseSave: async () => {} } }));
-mock.module("../src/queue", () => ({ queue: { busy: () => false }, holdSpare: () => {} }));
+mock.module("../src/queue", () => ({ queue: { busy: () => false, first: () => {}, run: async () => {} } }));
+mock.module("../src/spare", () => ({ holdSpare: () => {} }));
 mock.module("../src/handOver", () => ({ sharesToPhotos: () => false, handOver: async (files: { name: string }[]) => { handed.push(...files.map(({ name }) => name)); return "downloaded"; } }));
 mock.module("../src/exporting", () => ({
   PhotoChanged: class extends Error {},
+  ensureLarge: async () => {},
   isSaved: async () => false,
   looksKey: async () => "looks",
   markSaved: async () => {},

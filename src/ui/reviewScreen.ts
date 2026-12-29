@@ -1,10 +1,10 @@
-import { cleanAgain, cleaningState, prepareFirst } from "../exporting";
+import { cleanAgain, cleaningState } from "../exporting";
+import { looks } from "../looks";
 import { mayShowOriginal, safeImage } from "../safeBase";
 import { store } from "../store";
 import { censorNeedsReview, Photo, photoState } from "../types";
 import { attachCompare } from "./compare";
 import { needsCropCheck } from "./cropCheck";
-import { isBroken, probe } from "./decodable";
 import { $, urlFor } from "./dom";
 import { explain } from "./errors";
 import { onPinch } from "./pinch";
@@ -15,7 +15,6 @@ import { attachZoom } from "./zoom";
 
 const SWIPE = 60;
 const SWIPE_MS = 500;
-const SAVE_BLOCKED = "You can save when processing finishes.";
 const SKIPPED = { upscale: "Upscale skipped: model unavailable.", type: "Item type check skipped: model unavailable.", both: "Upscale and item type check skipped: model unavailable.", grain: "Not enlarged, and the grain couldn't be removed." };
 
 export function createReviewScreen(onStep: (offset: number) => void, onChange: () => void) {
@@ -32,6 +31,7 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
   }, { longPress: true, frame: () => $("result-preview").querySelector(".foil-card") });
   $("clean-again").addEventListener("click", cleanAgain);
   pending.addEventListener("error", () => { pending.hidden = true; });
+  looks.subscribe(onChange);
   let swipe: { x: number; y: number; at: number } | null = null;
 
   hero.addEventListener("pointerdown", (event) => {
@@ -50,17 +50,16 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
   const renderHero = (photo: Photo) => {
     const state = photoState(photo);
     shown = photo;
-    prepareFirst(photo.id);
-    if (!photo.output) probe(photo.original, onChange);
-    const broken = !photo.output && isBroken(photo.original);
+    const picture = photo.output ? null : photo.quick ?? looks.of(photo);
+    const broken = !photo.output && looks.isBroken(photo);
     preview.show(photo);
     const review = state === "ready" && censorNeedsReview(photo);
     $("hero-review").hidden = !review;
     if (review) $("result-preview").hidden = true;
     const original = !photo.output && !broken && mayShowOriginal(photo);
-    pending.hidden = !original;
-    if (original) {
-      const url = urlFor(photo.quick ?? photo.original);
+    pending.hidden = !original || !picture;
+    if (original && picture) {
+      const url = urlFor(picture);
       hero.toggleAttribute("data-quick", !!photo.quick);
       if (pending.getAttribute("src") !== url) pending.src = url;
     }
@@ -76,7 +75,7 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
     $("retry").hidden = state !== "error";
     $("use-whole").hidden = state !== "corners";
     if (broken) $("hero-progress").hidden = true;
-    else renderStage($("hero-progress"), photo, SAVE_BLOCKED);
+    else renderStage($("hero-progress"), photo);
 
     const skipped = state === "ready" || state === "corners" ? photo.skipped ?? [] : [];
     $("skipped").hidden = !skipped.length;
@@ -102,15 +101,10 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
       const broken = renderHero(photo);
       $<HTMLButtonElement>("mode-crop").disabled = broken;
       $<HTMLButtonElement>("mode-enhance").disabled = broken;
-      $<HTMLButtonElement>("mode-ink").disabled = broken || photoState(photo) !== "ready";
-      $<HTMLButtonElement>("mode-censor").disabled = broken || photoState(photo) !== "ready";
-      const processing = !broken && photoState(photo) === "pending";
-      const save = $<HTMLButtonElement>("mode-save");
-      save.disabled = broken || processing;
-      if (processing) save.setAttribute("aria-describedby", "hero-progress");
-      else save.removeAttribute("aria-describedby");
-      save.title = processing ? SAVE_BLOCKED : "";
-      $<HTMLButtonElement>("compare-viewer").disabled = !photo.output;
+      const state = photoState(photo), processing = !broken && state === "pending";
+      for (const id of ["mode-ink", "mode-censor"]) $<HTMLButtonElement>(id).disabled = broken || state === "corners" || state === "error";
+      $<HTMLButtonElement>("mode-save").disabled = broken;
+      $("compare-viewer").classList.toggle("invisible", !photo.output);
       $("review-view").toggleAttribute("data-failed", !!photo.error);
       $("review-view").querySelector(".stage")!.setAttribute("aria-busy", String(processing));
       compare.refresh();

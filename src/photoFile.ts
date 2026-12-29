@@ -136,9 +136,10 @@ function jpegAt(bytes: Uint8Array, start: number) {
 
 const SMALL_PIXELS = 6e6;
 
-/** A RAW file as the picture the camera developed and stored inside it. Any other file comes back unchanged. */
-export async function openRaw(file: Blob, onSmall: () => void = () => {}): Promise<Blob> {
-  if (!(file instanceof File) || !RAW.test(file.name)) return file;
+export const isRaw = (file: Blob): file is File => file instanceof File && RAW.test(file.name);
+
+/** A RAW file as the picture the camera developed and stored inside it. */
+export async function openRaw(file: File, onSmall: () => void = () => {}): Promise<Blob> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let best: ReturnType<typeof jpegAt> = null;
   for (let at = bytes.indexOf(0xff); at >= 0; at = bytes.indexOf(0xff, at + 1)) {

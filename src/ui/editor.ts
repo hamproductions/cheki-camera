@@ -1,5 +1,6 @@
 import { mountCensorEditor } from "../censor";
 import { onCleaning } from "../exporting";
+import { attention } from "../attention";
 import { extractPrints } from "../extractPrints";
 import { queue } from "../queue";
 import { safeImage } from "../safeBase";
@@ -8,7 +9,7 @@ import { censorNeedsReview, censorOf, Photo, photoState, sameCrop, Settings } fr
 import { attachCompare } from "./compare";
 import { markCropChecked } from "./cropCheck";
 import { createCropScreen } from "./cropScreen";
-import { $, errorText, notify, urlFor } from "./dom";
+import { $, errorText, notify } from "./dom";
 import { createEnhanceScreen } from "./enhanceScreen";
 import type { Quad } from "../imaging/geometry";
 import { nav, Page } from "./nav";
@@ -16,6 +17,7 @@ import { createReviewScreen } from "./reviewScreen";
 import { confirmDelete, createSaveSheet } from "./sheets";
 import { sheet } from "./sheet";
 import { createSignatureScreen } from "./signatureScreen";
+import { FINISHING, whenReady } from "./whenReady";
 import { createPhotoList } from "./strip";
 import { attachZoom } from "./zoom";
 
@@ -104,6 +106,7 @@ export function createEditor(onClose: (id: string) => void) {
     const photo = store.get(id);
     if (!photo) return false;
     opened = { id, initial: initialOf(photo), history: [] };
+    attention.view(id);
     review.reset();
     filmstrip.render();
     filmstrip.reveal(id);
@@ -118,6 +121,7 @@ export function createEditor(onClose: (id: string) => void) {
       review.hide();
       if (opened) onClose(opened.id);
       opened = null;
+      attention.view("");
     }
   };
 
@@ -184,23 +188,26 @@ export function createEditor(onClose: (id: string) => void) {
   };
 
   function openSignature() {
-    const photo = current();
-    if (photo?.output && photoState(photo) === "ready") nav.open(signaturePage, "signature-discard");
+    if (current()) nav.open(signaturePage, "signature-discard");
   }
 
   function openCensor(fromSave = false) {
-    const photo = current();
-    if (!photo?.output || photoState(photo) !== "ready") return;
+    const wanted = current();
+    if (!wanted) return;
     let mounted: Awaited<ReturnType<typeof mountCensorEditor>> | null = null;
     let compare: ReturnType<typeof attachCompare> | null = null;
     let closed = false;
-    const mount = async (output: Blob) => {
+    const mount = async () => {
       const host = $("censor-view");
       host.innerHTML = OPENING_CENSOR;
       host.querySelector("button")!.addEventListener("click", () => nav.back());
+      if (photoState(wanted) === "pending") host.querySelector("[role=status]")!.textContent = FINISHING;
+      const photo = await whenReady(wanted.id, () => closed);
+      if (closed) return;
+      if (!photo) return void nav.back();
       try {
         const editor = await mountCensorEditor(host, {
-          imageUrl: urlFor(output),
+          image: photo.output,
           initial: censorOf(photo),
           requireMask: censorNeedsReview(photo),
           onCancel: () => nav.back(),
@@ -233,7 +240,7 @@ export function createEditor(onClose: (id: string) => void) {
       screen: "censor-view",
       enter: () => {
         review.hide();
-        mount(photo.output!);
+        void mount();
       },
       exit: () => {
         closed = true;

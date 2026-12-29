@@ -1,6 +1,5 @@
 import { isPrivate } from "../storable";
 import { store } from "../store";
-import { photoState } from "../types";
 import { needsCropCheck } from "./cropCheck";
 import { $, errorText, notify } from "./dom";
 import { nav, Page } from "./nav";
@@ -55,7 +54,8 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
     $("gallery-empty").hidden = !!store.all().length;
     $("photos-grid").hidden = !store.all().length;
     $("private-banner").hidden = !isPrivate() || !!selected || !store.all().length;
-    $<HTMLButtonElement>("select-save").disabled = !chosen().some((photo) => photoState(photo) === "ready");
+    /** With nothing selected the button saves everything, which is what most people come here for. */
+    $("select-save").textContent = count ? "Save photos" : `Save all ${store.all().length}`;
     $<HTMLButtonElement>("select-delete").disabled = !count;
   };
 
@@ -77,7 +77,7 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
     render();
   });
   $("select-save").addEventListener("click", async () => {
-    const ids = chosen().map((photo) => photo.id);
+    const ids = (chosen().length ? chosen() : store.all()).map((photo) => photo.id);
     await nav.back();
     saveMany(ids);
   });
@@ -108,5 +108,13 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
   chrome();
   setUpGalleryColumns();
 
-  return { reveal: (id: string) => list.reveal(id, true) };
+  return {
+    reveal: (id: string) => list.reveal(id, true),
+    /** Goes to the photos that were just chosen, the first of them on top. */
+    showNew: (id: string) => {
+      newest = store.all().at(-1)?.id ?? "";
+      nav.show("gallery");
+      list.reveal(id, false, "start");
+    }
+  };
 }

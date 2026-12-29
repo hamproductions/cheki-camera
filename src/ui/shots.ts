@@ -1,16 +1,17 @@
 import { videoToStill } from "../camera/mapping";
 import type { StillCamera } from "../camera/stills";
 import type { Quad } from "../imaging/geometry";
-import { addPhotos, queue, useCamera } from "../queue";
+import { addPhotos } from "../adding";
+import { cameraUse } from "../cameraUse";
+import { queue } from "../queue";
 import { files } from "../fileCache";
 import { roomLeft, store } from "../store";
 import { engine } from "../engine/client";
-import { type BurstFrame, type Format, photoState, type Size } from "../types";
+import { type Area as Rect, type BurstFrame, type Format, photoState, type Size } from "../types";
 import { blobDataUrl } from "../effects/canvas";
 import { errorText, notify } from "./dom";
 import { keepUnsaved } from "./unsaved";
 
-type Rect = Size & { x: number; y: number };
 /** `target` is where the outline last saw the print, in video pixels. */
 export type Shot = { still: StillCamera | null; video: HTMLVideoElement; view: Rect; target?: Quad | null; live: boolean; quads?: Quad[]; format?: Format; flash: boolean };
 
@@ -115,11 +116,13 @@ async function extras(video: HTMLVideoElement, area: Rect) {
 const HELD_SHOTS = 2;
 const HELD_CHECK_MS = 500;
 let heldShots = 0;
+/** Shots for which the camera is still busy. */
+let taking = 0;
 
 async function printsFirst() {
   heldShots++;
   try {
-    while (queue.busy() && heldShots <= HELD_SHOTS) await new Promise((resolve) => setTimeout(resolve, HELD_CHECK_MS));
+    while (queue.waiting() && heldShots <= HELD_SHOTS) await new Promise((resolve) => setTimeout(resolve, HELD_CHECK_MS));
   } finally {
     heldShots--;
   }
@@ -135,25 +138,23 @@ async function keepExtras(ids: string[], found: Extra[], map: (point: { x: numbe
   for (const id of ids) await store.keep(id, { burst });
 }
 
-async function encode(source: ImageBitmap, { x, y, width, height }: Rect) {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext("2d")?.drawImage(source, x, y, width, height, 0, 0, width, height);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  canvas.width = canvas.height = 0;
-  if (!blob) throw new Error("The picture couldn't be encoded.");
-  return blob;
-}
+type Taken = { photo: Blob | null; took: number; late: boolean };
 
-async function save({ still, view, quads, format, flash }: Shot, preview: Size, frame: Promise<ImageBitmap>, quick: Promise<Blob | null>, more: Promise<Extra[]>, late: boolean, onSize: (size: Size) => void) {
+/** The only part of a shot that needs the camera. A failed one is made from the frame of the tap. */
+async function capture({ still, flash }: Shot, late: boolean): Promise<Taken> {
   const started = performance.now();
-  const processing = queue.busy();
   const photo = still && !late && await still.take(flash).catch((error) => {
     console.warn("takePhoto failed, saving the video frame", error);
     return null;
-  });
-  const took = performance.now() - started;
+  }) || null;
+  return { photo, took: performance.now() - started, late };
+}
+
+type Frames = { frame: Promise<ImageBitmap>; first: Promise<Blob>; quick: Promise<Blob | null>; more: Promise<Extra[]> };
+
+/** Cuts the shot to what the viewfinder showed and stores it, behind the next one. `onKept` hears when it is among the photos. */
+async function develop({ still, view, quads, format }: Shot, preview: Size, { photo, took, late }: Taken, { frame, first, quick, more }: Frames, onSize: (size: Size) => void, onKept: () => void) {
+  const started = performance.now();
   const backup = await frame;
   const source = photo ? await sizeOf(photo) : { width: backup.width, height: backup.height };
   const map = videoToStill(preview, source);
@@ -163,24 +164,20 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
   const y = Math.round(clamp(from.y, source.height));
   const area = { x, y, width: Math.round(clamp(to.x, source.width)) - x, height: Math.round(clamp(to.y, source.height)) - y };
   const whole = area.width === source.width && area.height === source.height;
-  let blob = photo;
-  if (!blob || !whole) {
-    const bitmap = blob ? await createImageBitmap(blob) : backup;
-    blob = await encode(bitmap, area);
-    if (bitmap !== backup) bitmap.close();
-  }
+  const blob = photo && whole ? photo : await engine.cut(photo ?? backup, area);
   const mapped = quads?.map((quad) => quad.map((point) => {
     const moved = map(point);
     return { x: clamp(moved.x - x, area.width), y: clamp(moved.y - y, area.height) };
   }) as Quad);
-  console.info(`[shot] ${photo ? "takePhoto" : "video frame"} ${area.width}×${area.height}, sensor image ${source.width}×${source.height}, preview ${preview.width}×${preview.height}, capture ${Math.round(took)} ms${processing ? " while processing" : ""}, total ${Math.round(performance.now() - started)} ms${mapped ? `, quads ${JSON.stringify(mapped.map((quad) => quad.map((point) => [Math.round(point.x), Math.round(point.y)])))}` : ""}`);
+  console.info(`[shot] ${photo ? "takePhoto" : "video frame"} ${area.width}×${area.height}, sensor image ${source.width}×${source.height}, preview ${preview.width}×${preview.height}, capture ${Math.round(took)} ms, developed in ${Math.round(performance.now() - started)} ms${mapped ? `, quads ${JSON.stringify(mapped.map((quad) => quad.map((point) => [Math.round(point.x), Math.round(point.y)])))}` : ""}`);
   if (photo) onSize(source);
   else if (late) notify(`The camera was still busy. Saved the preview frame instead: ${area.width}×${area.height}.`);
   else if (still) notify(`Full photo failed. Saved the preview frame instead: ${area.width}×${area.height}.`);
-  const ids: string[] = [];
-  keepUnsaved(await addPhotos([blob], format, mapped, ids, quick));
-  void quick.then((crop) => crop && Promise.all(ids.map((id) => store.update(id, (current) => current.quick || current.settings.quad || photoState(current) !== "pending" ? {} : { quick: crop, thumb: crop }))));
+  let ids: string[] = [];
+  const adding = addPhotos([blob], { format, quads: mapped, first: await first.catch(() => undefined), onIds: (added) => { ids = added; onKept(); } });
+  void quick.then((crop) => crop && Promise.all(ids.map((id) => store.update(id, (current) => current.quick || current.settings.quad || photoState(current) !== "pending" ? {} : { quick: crop, thumb: crop })))).catch((error) => console.warn("Could not store the first look", error));
   void quick.finally(() => backup.close());
+  keepUnsaved(await adding);
   const found = await more;
   const useful = ids.length > 0 && found.length > 0 && Math.max(preview.width, preview.height) >= EXTRA_SIZE * Math.max(source.width, source.height) && (await roomLeft() || await files.clear() && await roomLeft());
   if (useful) void keepExtras(ids, found, map, area).catch((error) => {
@@ -191,29 +188,40 @@ async function save({ still, view, quads, format, flash }: Shot, preview: Size, 
 }
 
 export function createShots(onSize: (size: Size) => void) {
-  let last: Promise<unknown> = Promise.resolve();
+  let camera: Promise<unknown> = Promise.resolve(), developed: Promise<unknown> = Promise.resolve();
   return {
     take: (shot: Shot) => {
-      useCamera();
+      cameraUse.touch();
       const preview = { width: shot.video.videoWidth, height: shot.video.videoHeight };
-      const tapped = performance.now(), waits = capturing.count > 0;
+      const tapped = performance.now(), waits = taking > 0;
       const frame = grab(shot.video, shot.still && !waits ? BACKUP_SIDE : Infinity);
       const more = frame.then(() => extras(shot.video, around(shot.video, shot.view, shot.target)), () => []).catch(() => []);
       setCapturing({ ...capturing, count: capturing.count + 1 });
-      frame.then((bitmap) => { if (capturing.count) setCapturing({ ...capturing, preview: previewOf(bitmap, preview, shot.view) }); }).catch(() => {});
+      const looked = frame.then((bitmap) => previewOf(bitmap, preview, shot.view));
+      looked.then((url) => { if (capturing.count) setCapturing({ ...capturing, preview: url }); }).catch(() => {});
+      const first = looked.then(async (url) => (await fetch(url)).blob());
+      first.catch(() => {});
       const quick = frame.then((bitmap) => quickCrop(bitmap, preview, shot)).catch((error) => {
         console.warn("No first look at this shot", error);
         return null;
       });
       quick.then((crop) => crop && blobDataUrl(crop)).then((url) => { if (url && capturing.count) setCapturing({ ...capturing, preview: url }); });
-      last = last.then(() => save(shot, preview, frame, quick, more, !!shot.still && waits && performance.now() - tapped > LATE_MS, onSize)).catch((error) => {
-        void more.then((found) => found.forEach(({ bitmap }) => bitmap.close()));
-        notify(`Couldn't capture that frame: ${errorText(error)}`);
-      }).finally(() => {
+      let kept = false;
+      const onKept = () => {
+        if (kept) return;
+        kept = true;
         const count = capturing.count - 1;
         setCapturing({ count, preview: count ? capturing.preview : null });
-      });
+      };
+      taking++;
+      const taken = camera.then(() => capture(shot, !!shot.still && waits && performance.now() - tapped > LATE_MS));
+      camera = taken.finally(() => { taking--; }).catch(() => undefined);
+      developed = Promise.all([taken, developed]).then(([picture]) => develop(shot, preview, picture, { frame, first, quick, more }, onSize, onKept)).catch((error) => {
+        void more.then((found) => found.forEach(({ bitmap }) => bitmap.close()));
+        notify(`Couldn't capture that frame: ${errorText(error)}`);
+      }).finally(onKept);
     },
-    drained: () => last
+    /** Ends when the camera is no longer needed. */
+    drained: () => camera
   };
 }

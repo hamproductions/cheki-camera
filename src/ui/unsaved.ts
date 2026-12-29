@@ -1,4 +1,4 @@
-import { addPhotos, FailedShot } from "../queue";
+import { addPhotos, FailedShot } from "../adding";
 import { handOver } from "../handOver";
 import { $ } from "./dom";
 
@@ -21,7 +21,7 @@ export function setUpUnsaved() {
     const retrying = shots;
     shots = [];
     render();
-    for (const { original, format, quad } of retrying) keepUnsaved(await addPhotos([original], format, [quad]));
+    for (const { original, format, quad } of retrying) keepUnsaved(await addPhotos([original], { format, quads: [quad] }));
   });
   $("unsaved-download").addEventListener("click", () => {
     const now = Date.now(), originals = [...new Set(shots.map((shot) => shot.original))];

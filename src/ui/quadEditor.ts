@@ -14,7 +14,7 @@ const LOUPE_CENTER = 53;
 const TOUCH_GAIN = 0.45;
 
 type Multi = { prints: Quad[]; selected: (print: Quad) => boolean; toggle: (print: Quad) => void };
-type View = { url: string; size: Size; quad: Quad; candidates: Quad[]; multi?: Multi };
+type View = { photo: string; url: string; size: Size; quad: Quad; candidates: Quad[]; multi?: Multi };
 
 const points = (quad: Quad) => quad.map((p) => `${p.x},${p.y}`).join(" ");
 const scaleOf = (matrix: DOMMatrix | null | undefined) => matrix ? Math.hypot(matrix.a, matrix.b) : 1;
@@ -207,9 +207,13 @@ export function createQuadEditor(onCommit: (quad: Quad) => void) {
 
   return {
     show: (next: View | null, url: string) => {
-      if (image.getAttribute("src") !== url) image.src = url;
+      if (!url) image.removeAttribute("src");
+      else if (image.getAttribute("src") !== url) image.src = url;
       overlay.toggleAttribute("hidden", !next);
-      if ((dragging !== null || keyboard) && view?.url === next?.url) return;
+      if ((dragging !== null || keyboard) && view && next && view.photo === next.photo) {
+        view.url = next.url;
+        return;
+      }
       keyboard = false;
       view = next;
       if (!next) {

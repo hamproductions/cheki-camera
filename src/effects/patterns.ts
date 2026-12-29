@@ -49,7 +49,20 @@ const WASH: GradientStops = [
   [1, "rgba(255,255,255,0)"]
 ];
 
+const drawn = new Map<string, HTMLCanvasElement>();
+/** Four for each of the last shapes. */
+const KEPT_TEXTURES = 16;
+
+/** Prints of the same shape share their textures, since drawing them takes longer than anything else about a preview. */
 function stripes(aspect: number, angle: number, repeats: number, period: GradientStops) {
+  const key = `${aspect}|${angle}|${repeats}`, known = drawn.get(key) ?? drawStripes(aspect, angle, repeats, period);
+  drawn.delete(key);
+  drawn.set(key, known);
+  for (const old of drawn.keys()) if (drawn.size > KEPT_TEXTURES) drawn.delete(old);
+  return known;
+}
+
+function drawStripes(aspect: number, angle: number, repeats: number, period: GradientStops) {
   const { canvas, context } = createCanvas(Math.min(TEXTURE_SIDE, TEXTURE_SIDE * aspect), Math.min(TEXTURE_SIDE, TEXTURE_SIDE / aspect));
   const { width, height } = canvas;
   const x = Math.cos(angle), y = Math.sin(angle);

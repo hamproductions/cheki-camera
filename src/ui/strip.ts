@@ -13,7 +13,9 @@ const DESCRIPTIONS = { pending: "waiting to process", corners: "needs corners", 
 const SAVED = `<span class="photo-saved" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>`;
 const CHECK = `<span class="photo-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>`;
 
+/** Until there is a picture the last one stays, and a new tile stays empty. */
 const setSource = (image: HTMLImageElement, blob: Blob) => {
+  if (!blob.size) return;
   const url = urlFor(blob);
   if (image.getAttribute("src") !== url) image.src = url;
 };
@@ -102,9 +104,9 @@ export function createPhotoList(list: HTMLElement, onSelect: (id: string) => voi
       const button = items.get(id)?.firstElementChild;
       if (button) mark(button as HTMLButtonElement, id);
     },
-    reveal: (id: string, focus = false) => requestAnimationFrame(() => {
+    reveal: (id: string, focus = false, block: ScrollLogicalPosition = "nearest") => requestAnimationFrame(() => {
       const item = items.get(id);
-      item?.scrollIntoView({ block: "nearest", inline: "center" });
+      item?.scrollIntoView({ block, inline: "center" });
       if (focus) item?.querySelector("button")?.focus({ preventScroll: true });
     })
   };

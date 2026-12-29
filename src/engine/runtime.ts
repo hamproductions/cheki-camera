@@ -15,7 +15,9 @@ export const LIVE_WORKER = PARAMS.get("role") === "live";
 /** Runs beside the worker that cleans prints, so it takes fewer cores. */
 const WRITE_WORKER = PARAMS.get("role") === "write";
 const MAX_THREADS = /Android|Mobi/.test(navigator.userAgent) ? 3 : 4;
-const THREADS = LIVE_WORKER || WRITE_WORKER
+/** Safari closes the page now and then when several threads run the same WebAssembly for the first time: its compiler stops with an error (seen in WebKit 27.2, 15 of 100 pages). One thread never did. */
+const ONE_THREAD = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
+const THREADS = ONE_THREAD ? 1 : LIVE_WORKER || WRITE_WORKER
   ? Math.min(2, Math.floor(navigator.hardwareConcurrency / 4) || 1)
   : Math.min(MAX_THREADS, Math.ceil(navigator.hardwareConcurrency / 2) || 1);
 const GPU_ALLOWED = PARAMS.get("live") !== "wasm";
@@ -36,7 +38,7 @@ const PREPARED: ChekiModelName[] = ["pose", "bromide", "ink", "type"];
 /** Runs faster on WebGPU from its original in `models/gpu`. The signature model must not: in 16 bits it marks a tenth of the ink differently. */
 const GPU_ORIGINAL: ChekiModelName[] = ["pose"];
 
-/** They change pixels, one tile after the other, and a background pass can stop between two. */
+/** They change pixels, one tile after the other. */
 const PICTURE_MODELS: ChekiModelName[] = ["upscale", "clean", "cleanDim"];
 /** They never decide the crop, so they may run on WebGPU. */
 const GPU_MODELS: ChekiModelName[] = [...PICTURE_MODELS, "ink"];
@@ -164,7 +166,7 @@ export async function prepareSession(model: ChekiModelName) {
 
 /** `careful` stays off the graphics chip, for the second try after something went wrong there. */
 export async function runChekiModel(model: ChekiModelName, input: ModelInput, dims: number[], careful = false): Promise<ModelOutput> {
-  if (PICTURE_MODELS.includes(model)) await checkpoint();
+  await checkpoint();
   if (!careful && GPU_MODELS.includes(model) || (live && model === "pose")) {
     const gpu = await loadGpuSession(model);
     const output = gpu && await onGpu(() => run(gpu.ort, gpu.session, input, dims)).catch((error) => dropGpu(model, error));

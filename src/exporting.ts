@@ -6,7 +6,9 @@ import { takenAt } from "./photoFile";
 import { safeSave } from "./safeBase";
 import { handOver } from "./handOver";
 import { crispKey, files, FILTER } from "./fileCache";
-import { cameraOpen, editing, ensureInk, inkDue, keepSpare, mayContinue, queue, whenSpare } from "./queue";
+import { makePrint, queue } from "./queue";
+import { ensureInk, inkDue } from "./signatures";
+import { editing, keepSpare, mayContinue, whenSpare } from "./spare";
 import { roomLeft, store } from "./store";
 import { analysisKey, censorNeedsReview, censorOf, Look, Photo, photoState, SaveInput, signatureOf } from "./types";
 import { errorText, notify } from "./ui/dom";
@@ -217,52 +219,53 @@ export function cleanAgain() {
 addEventListener("online", cleanAgain);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) cleanAgain(); });
 
-let viewed = "";
-
-/** The photo on screen gets its cleaner picture before all others. */
-export const prepareFirst = (id: string) => { viewed = id; };
-
 /**
- * Makes the lossless file of one finished print that has none yet, so that saving only has to hand it over, and the
- * cleaner picture on screen with it. True when there may be more to do. Prints an older version of the app cleaned get
- * their turn when they are opened, not all at once after an update.
+ * Makes the lossless file of the open print, so that saving only has to hand it over, and the cleaner picture on screen
+ * with it. True when there may be more to do.
  */
-async function prepareOne() {
-  const room = await roomLeft(FILES_SHARE);
-  for (const photo of [...store.all()].sort((a, b) => Number(b.id === viewed) - Number(a.id === viewed))) {
-    if (photoState(photo) !== "ready" || censorNeedsReview(photo) || photo.burst && cameraOpen()) continue;
-    const shiny = shine.get(), first = await fileKey(photo, shiny), version = `${photo.id}|${first}`;
-    if (unmade.has(version)) continue;
-    try {
-      const wanted = room && files.keyOf(photo.id) !== first && !await isSaved(photo);
-      if (!wanted && (!roughLook(photo) || photo.crisp && photo.id !== viewed)) continue;
-      const onShare = (share: number) => { if (preparing) { preparing.share = share; preparing.watch?.(share); } };
-      const settled = wanted && shiny && inkDue(photo) ? settle(photo) : null, key = settled ? settled.then((now) => fileKey(now, shiny)) : Promise.resolve(first);
-      key.catch(() => undefined);
-      const file = build(photo, "png", { background: true, lookOnly: !wanted, shiny, onShare, settled });
-      preparing = wanted ? { id: photo.id, key, file, share: 0 } : null;
-      const { blob, reduced, rough, unrefined } = await file;
-      const now = store.get(photo.id);
-      if (reduced || rough) unmade.add(`${photo.id}|${await key}`);
-      if (reduced || rough || !unrefined && now && now.renderedKey === photo.renderedKey && roughLook(now) && !editing()) unmade.add(version);
-      if (now && unmade.has(version) && now.renderedKey === photo.renderedKey && roughLook(now)) markCleaning(now, true);
-      if (!reduced && !rough && wanted && now) await files.put({ id: photo.id, key: await key, blob });
-    } catch (error) {
-      if (error instanceof PhotoChanged) return true;
-      if (error instanceof Error && error.message === CANCELLED) return false;
-      unmade.add(version);
-      markCleaning(photo, true);
-      console.warn("Could not prepare a file", error);
-    } finally {
-      preparing = null;
-      keepSpare(false);
-    }
-    return true;
+async function prepareFile(photo: Photo) {
+  if (censorNeedsReview(photo)) return false;
+  const room = await roomLeft(FILES_SHARE), shiny = shine.get(), first = await fileKey(photo, shiny), version = `${photo.id}|${first}`;
+  if (unmade.has(version)) return false;
+  try {
+    const wanted = room && files.keyOf(photo.id) !== first && !await isSaved(photo);
+    if (!wanted && !roughLook(photo)) return false;
+    const onShare = (share: number) => { if (preparing) { preparing.share = share; preparing.watch?.(share); } };
+    const settled = wanted && shiny && inkDue(photo) ? settle(photo) : null, key = settled ? settled.then((now) => fileKey(now, shiny)) : Promise.resolve(first);
+    key.catch(() => undefined);
+    const file = build(photo, "png", { background: true, lookOnly: !wanted, shiny, onShare, settled });
+    preparing = wanted ? { id: photo.id, key, file, share: 0 } : null;
+    const { blob, reduced, rough, unrefined } = await file;
+    const now = store.get(photo.id);
+    if (reduced || rough) unmade.add(`${photo.id}|${await key}`);
+    if (reduced || rough || !unrefined && now && now.renderedKey === photo.renderedKey && roughLook(now) && !editing()) unmade.add(version);
+    if (now && unmade.has(version) && now.renderedKey === photo.renderedKey && roughLook(now)) markCleaning(now, true);
+    if (!reduced && !rough && wanted && now) await files.put({ id: photo.id, key: await key, blob });
+  } catch (error) {
+    if (error instanceof PhotoChanged) return true;
+    if (error instanceof Error && error.message === CANCELLED) return false;
+    unmade.add(version);
+    markCleaning(photo, true);
+    console.warn("Could not prepare a file", error);
+  } finally {
+    preparing = null;
+    keepSpare(false);
   }
-  return false;
+  return true;
 }
 
-whenSpare(prepareOne);
+whenSpare(prepareFile);
+
+const enlarging = new Map<string, Promise<unknown>>();
+
+/** The size of the file follows the stored crop, so a small print is enlarged before it is saved, once for everyone who waits. */
+export async function ensureLarge(id: string) {
+  const photo = store.saved(id);
+  if (!photo?.upscaleDue || photoState(photo) !== "ready") return;
+  const running = enlarging.get(id) ?? makePrint(photo, undefined, { enlarge: true }).finally(() => enlarging.delete(id));
+  enlarging.set(id, running);
+  await running;
+}
 
 /** The photo as it is now, with its signature looked for if that is still due and shine is on, which is all it is for. */
 async function current(id: string) {
@@ -290,6 +293,7 @@ function losslessOf(photo: Photo) {
     own.file = printFile(photo, { cancellable: true, dropped: () => !!own.dropped, onShare });
     prepared = own;
     own.file.catch(() => { if (prepared === own) prepared = null; });
+    queue.yieldTo(own.file);
   }
   return prepared;
 }
@@ -299,8 +303,10 @@ export async function exportPreview(photo: Photo) {
   if (preparing?.id === photo.id) keepSpare(true);
   else if (!stillFits(photo)) engine.cancelBackground();
   const { blob } = await build(photo, "jpeg", { preview: true });
-  const latest = store.get(photo.id);
-  if (latest && own === sheet) losslessOf(latest);
+  void ensureLarge(photo.id).then(() => {
+    const latest = store.get(photo.id);
+    if (latest && own === sheet) losslessOf(latest);
+  });
   return blob;
 }
 
@@ -317,15 +323,19 @@ export function endPreview() {
 
 const PENDING_MS = 200;
 
-/** The file of the photo as it is by now, once it has finished processing. */
-async function printNow(id: string, options: BuildOptions) {
-  await store.settled();
+/** The photo as it is by now, once it has finished processing. */
+async function finished(id: string) {
   const pending = () => { const photo = store.saved(id); return photo && photoState(photo) === "pending"; };
   while (pending()) await new Promise((resolve) => setTimeout(resolve, PENDING_MS));
+  await ensureLarge(id);
   const photo = store.saved(id);
   if (!photo) throw new Error("This photo is no longer available.");
-  return printFile(photo, options);
+  if (photo.error) throw new Error(photo.error);
+  if (photoState(photo) === "corners") throw new Error("No print found. Set the corners first.");
+  return photo;
 }
+
+const printNow = async (id: string, options: BuildOptions) => printFile(await finished(id), options);
 
 /** From now on somebody waits for this file, so closing the sheet no longer stops it. A stop meant for idle work can still hit it, and then it is made once more. */
 function claim(photo: Photo, watch?: (share: number) => void) {
@@ -349,8 +359,11 @@ export async function exportPhoto(photo: Photo, kind: ExportKind, watch?: (share
   const slow = watch ? 0 : setTimeout(() => notify("Saving…"), SLOW_MS), opened = sheet;
   watch?.(0);
   try {
-    const latest = (kind === "jpeg" ? await current(photo.id) : store.get(photo.id)) ?? photo;
-    const made: SavedPrint & { looks?: string } = await (kind === "png" ? claim(latest, watch) : build(latest, kind));
+    const waits = kind !== "original" && (photoState(photo) === "pending" || photo.upscaleDue), done = waits ? await finished(photo.id) : photo;
+    const latest = (kind === "jpeg" ? await current(photo.id) : store.get(photo.id)) ?? done;
+    const making: Promise<SavedPrint & { looks?: string }> = kind === "png" ? claim(latest, watch) : build(latest, kind);
+    if (kind === "jpeg") queue.yieldTo(making);
+    const made = await making;
     clearTimeout(slow);
     const handed = await handOver([made]);
     if (handed === "closed") return;

@@ -1,9 +1,7 @@
-import { renderCensoredImage } from "./censor/render";
-import { canvasBlob, createCanvas } from "./effects/canvas";
+import { engine } from "./engine/client";
 import { colorSpaceOf } from "./photoFile";
 import { store } from "./store";
 import { CENSOR_REVIEW, censorNeedsReview, censorOf, Photo, SaveInput, signatureOf } from "./types";
-import { urlFor } from "./ui/dom";
 
 declare const SAFE: unique symbol;
 
@@ -18,52 +16,13 @@ type Edit = NonNullable<ReturnType<typeof censorOf>>;
 type Entry = { edit: Edit | null; ink: Blob | null; promise: Promise<SafeBase>; result?: SafeBase };
 
 const CACHE_LIMIT = 4;
-const SHIELD_MARGIN = 0.003;
 const cache = new Map<Blob, Entry>();
 
+const editOf = ({ mask, style, strength, emoji, marks }: Edit) => ({ mask, style, strength, emoji, marks });
 const sameEdit = (a: Edit | null, b: Edit | null) => a?.mask === b?.mask && a?.style === b?.style && a?.strength === b?.strength && a?.emoji === b?.emoji && a?.marks === b?.marks;
 
-/** The censored area, grown by a hair so that resampling cannot let an effect touch it. */
-async function shieldCanvas(mask: Blob, width: number, height: number) {
-  const bitmap = await createImageBitmap(mask);
-  const { canvas, context } = createCanvas(width, height);
-  const reach = Math.max(2, Math.round(Math.max(width, height) * SHIELD_MARGIN));
-  for (const dx of [-reach, 0, reach]) for (const dy of [-reach, 0, reach]) context.drawImage(bitmap, dx, dy, width, height);
-  bitmap.close();
-  const pixels = context.getImageData(0, 0, width, height);
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = 255;
-    pixels.data[i + 3] = pixels.data[i + 3] ? 255 : 0;
-  }
-  context.putImageData(pixels, 0, 0);
-  return canvas;
-}
-
-/** White where there is signature ink and nothing is censored; the saved layer's own colours are dropped. */
-async function inkMask(ink: Blob, shield: HTMLCanvasElement | null, width: number, height: number) {
-  const bitmap = await createImageBitmap(ink);
-  const { canvas, context } = createCanvas(width, height);
-  context.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  context.globalCompositeOperation = "source-in";
-  context.fillStyle = "#fff";
-  context.fillRect(0, 0, width, height);
-  if (shield) {
-    context.globalCompositeOperation = "destination-out";
-    context.drawImage(shield, 0, 0);
-  }
-  return canvasBlob(canvas);
-}
-
-async function compose(source: Blob, edit: Edit | null, ink: Blob | null) {
-  const image = edit ? await renderCensoredImage(urlFor(source), edit) : source;
-  if (!edit && !ink) return { image, signature: null, shield: null } as unknown as SafeBase;
-  const bitmap = await createImageBitmap(image);
-  const { width, height } = bitmap;
-  bitmap.close();
-  const shield = edit ? await shieldCanvas(edit.mask, width, height) : null;
-  return { image, signature: ink ? await inkMask(ink, shield, width, height) : null, shield: shield ? await canvasBlob(shield) : null } as unknown as SafeBase;
-}
+/** Without a censor and without ink the crop is shown as it is, so nothing has to be drawn. */
+const compose = async (source: Blob, edit: Edit | null, ink: Blob | null) => (edit || ink ? await engine.base(source, edit && editOf(edit), ink) : { image: source, signature: null, shield: null }) as unknown as SafeBase;
 
 export function safeBase(photo: Photo, from: Source = "output"): Promise<SafeBase | null> {
   if (censorNeedsReview(photo)) return Promise.reject(new Error(CENSOR_REVIEW));
@@ -100,7 +59,7 @@ export async function safeSave(photo: Photo): Promise<Pick<SaveInput, "key" | "f
   const colorSpace = await colorSpaceOf(original).catch(() => "srgb" as const);
   const full = geometry && size ? { original, burst, negative, geometry, size, gain, enhance, beauty, colorSpace } : null;
   const edit = censorOf(photo);
-  return { key: `${id}|${renderedKey}|${size?.width}x${size?.height}|${negative ? "merged" : burst.length}`, full, output, edit: edit && { mask: edit.mask, style: edit.style, strength: edit.strength, emoji: edit.emoji, marks: edit.marks }, signature: base.signature };
+  return { key: `${id}|${renderedKey}|${size?.width}x${size?.height}|${negative ? "merged" : burst.length}`, full, output, edit: edit && editOf(edit), signature: base.signature };
 }
 
 /** An unprocessed original can't be censored, so it stays hidden once a photo has or needs a censor. */
@@ -117,7 +76,7 @@ export function censoredThumb(photo: Photo): Promise<Blob> {
   const pending = thumbs.get(edit.mask);
   if (pending) return pending;
   const result = rendering.then(async () => {
-    const blob = await renderCensoredImage(urlFor(photo.thumb), edit);
+    const { image: blob } = await engine.base(photo.thumb, editOf(edit), null);
     await store.update(photo.id, ({ censor, renderedKey }) => censor?.mask === edit.mask && renderedKey === photo.renderedKey ? { censor: { ...censor, thumb: { key: renderedKey, blob } } } : {});
     return blob;
   });

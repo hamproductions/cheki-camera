@@ -47,14 +47,15 @@ test("cancelling after prints were extracted keeps the stored version", async ()
   expect(disk.get("extracted")!.extracted).toBe(true);
 });
 
-test("who waits for the store never gets the version from before Done", async () => {
+test("what an editor changed counts as soon as it is closed, before it is written", async () => {
   await store.add(photo("closing"));
   await store.draft("closing");
   await store.update("closing", cropped);
   const closing = store.commit("closing");
-  expect(store.saved("closing")!.settings.turns).toBe(0);
-  await store.settled();
-  expect(store.saved("closing")).toBe(store.get("closing")!);
   expect(store.saved("closing")!.settings.turns).toBe(1);
+  expect(disk.get("closing")!.settings.turns).toBe(0);
+  await store.settled("closing");
+  expect(store.saved("closing")).toBe(store.get("closing")!);
+  expect(disk.get("closing")!.settings.turns).toBe(1);
   await closing;
 });

@@ -16,7 +16,9 @@ export function loadImage(url: string) {
   });
 }
 
-export function canvasBlob(canvas: HTMLCanvasElement, type = "image/png", quality?: number) {
+/** Also takes the canvas of a worker, which has another name for the same thing. */
+export function canvasBlob(canvas: HTMLCanvasElement | OffscreenCanvas, type = "image/png", quality?: number) {
+  if ("convertToBlob" in canvas) return canvas.convertToBlob({ type, quality });
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not encode the image"))), type, quality);
   });

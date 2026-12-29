@@ -3,8 +3,9 @@ import { loadOpenCv } from "../imaging/openCvScan";
 import { warmUpscale } from "../imaging/upscale";
 import { warmType } from "../imaging/warm";
 import type { EngineRequest, EngineResponse, Format } from "../types";
-import { backgroundTicket, cancelBackground, CANCELLED, inBackground } from "./background";
+import { backgroundTicket, cancelBackground, CANCELLED, interruptible, stopJob } from "./background";
 import { toPng } from "./codec";
+import { carryOver, censorEffect, composeBase, cut, develop, look, picture } from "./desk";
 import { ModelError } from "./errors";
 import { mergeNegative } from "./fullSize";
 import { hasF16Gpu } from "./gpu";
@@ -16,7 +17,7 @@ import { releaseSave, saveFile, sendPicture } from "./saveFile";
 import { bringInk, stopWriting, writePng } from "./strips";
 import { findSignature } from "./signature";
 
-const send = (response: EngineResponse) => self.postMessage(response);
+const send = (response: EngineResponse) => self.postMessage(response, { transfer: "result" in response && response.result instanceof ImageBitmap ? [response.result] : [] });
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -56,22 +57,29 @@ async function warm(id: number, mode?: Format | "ink") {
   return null;
 }
 
-function handle(request: Exclude<EngineRequest, { type: "cancel" | "unwrite" | "write" | "ink" }>, ticket: number) {
+function handle(request: Exclude<EngineRequest, { type: "cancel" | "stop" | "unwrite" | "write" | "ink" }>, ticket: number) {
   if (request.type === "process") {
     const process = () => processPhoto(request.input, (progress) => send({ id: request.id, progress }));
     if (!request.input.background) prepareCleaning();
-    return request.input.background ? inBackground(ticket, process) : process();
+    return interruptible(request.id, request.input.background ? ticket : null, process);
   }
   if (request.type === "live") return detectLive(request.frame, request.mode, request.calm);
   if (request.type === "quick") return quickCrop(request.frame, request.quad);
   if (request.type === "save") startTrace((progress) => send({ id: request.id, progress }), SAVE_SPAN);
   if (request.type === "save") {
     const { input, port, job = 0 } = request, make = () => (port ? sendPicture(input, port, job) : saveFile(input)).finally(endTrace);
-    return input.background || input.cancellable ? inBackground(ticket, make) : make();
+    return input.background || input.cancellable ? interruptible(request.id, ticket, make) : make();
   }
   if (request.type === "release") return releaseSave();
   if (request.type === "merge") return mergeNegative(request.input);
+  if (request.type === "cut") return cut(request.source, request.area);
   if (request.type === "png") return toPng(request.frame);
+  if (request.type === "look") return look(request.original, request.sides);
+  if (request.type === "develop") return develop(request.file);
+  if (request.type === "picture") return picture(request.source, request.side);
+  if (request.type === "effect") return censorEffect(request.photo, request.style, request.strength);
+  if (request.type === "base") return composeBase(request.source, request.edit, request.ink);
+  if (request.type === "carry") return carryOver(request.photo, request.result, request.key);
   if (request.type === "signature") return findSignature(request.image, request.window, request.asked);
   return warm(request.id, request.mode);
 }
@@ -87,6 +95,7 @@ function write({ input, port, job }: Extract<EngineRequest, { type: "write" }>) 
 
 self.addEventListener("message", async ({ data }: MessageEvent<EngineRequest>) => {
   if (data.type === "cancel") return cancelBackground();
+  if (data.type === "stop") return stopJob(data.id);
   if (data.type === "unwrite") return stopWriting(data.job);
   if (data.type === "ink") return bringInk(data.job, data.signature);
   const ticket = backgroundTicket();

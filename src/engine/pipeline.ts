@@ -9,12 +9,14 @@ import { AutoCropper, PhotoDetection } from "../imaging/autoCropper";
 import { UPSCALE_MAX_SIDE } from "../imaging/upscale";
 import { detectLiveFrame } from "../live/detector";
 import { Analysis, analysisKey, Format, LiveResult, ProcessInput, ProcessResult, Settings, StageProgress } from "../types";
+import { checkpoint } from "./background";
 import { takeSkipped } from "./errors";
 import { hasF16Gpu } from "./gpu";
 import { decodeToRGBA, heldImage, holdBlob, readBitmap, releaseImages, toJpeg, toThumbnail } from "./codec";
 import { endTrace, startTrace, timed } from "./progress";
 
 const CHEKI_FRAME_CONFIDENCE = 0.85;
+const CROP_STARTS = 0.3;
 
 const storedGain = ({ cols, rows, data }: GainGrid) => ({ cols, rows, data: new Blob([data as Float32Array<ArrayBuffer>]) });
 
@@ -60,7 +62,7 @@ const hasChekiFrame = async (uri: string, settings: Settings, analysis: Analysis
   analysis.oriented && (analysis.confidence ?? 0) >= CHEKI_FRAME_CONFIDENCE
   && !!(await crop(uri, { ...settings, enhance: false, photoOnly: false, upright: false }, { ...analysis, inner: null }))?.photoWindow;
 
-export async function processPhoto({ id, original, settings, formatChosen, analyses, background }: ProcessInput, onProgress: (progress: StageProgress) => void): Promise<ProcessResult> {
+export async function processPhoto({ id, original, settings, formatChosen, analyses, background, enlarge = background }: ProcessInput, onProgress: (progress: StageProgress) => void): Promise<ProcessResult> {
   startTrace(onProgress);
   takeSkipped();
   try {
@@ -71,6 +73,7 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
       const key = analysisKey(next);
       if (!found[key] || (next.format !== "free" && (!found[key].selectionCandidates || found[key].confidence === undefined))) {
         const source = await decodeToRGBA(uri);
+        await checkpoint();
         found[key] = await timed("detect", () => analyze(source, next, detection));
       }
       return found[key];
@@ -83,9 +86,12 @@ export async function processPhoto({ id, original, settings, formatChosen, analy
       analysis = { ...await analysisFor(applied), itemType: "bromide" };
       found[analysisKey(applied)] = analysis;
     }
-    const defer = applied.upscale && !background && !await hasF16Gpu().catch(() => false);
+    onProgress({ stage: "crop", fraction: CROP_STARTS, analyses: found });
+    await checkpoint();
+    const defer = applied.upscale && !enlarge && !await hasF16Gpu().catch(() => false);
     const cropped = await crop(uri, defer ? { ...applied, upscale: false } : applied, analysis);
     if (!cropped) return { format: applied.format, analyses: found, plain: null, output: null, thumb: null, photoWindow: null, frame: null, gain: null, size: null, geometry: null, cropReview: false, skipped: takeSkipped(), timings: endTrace() };
+    await checkpoint();
     const encoded = await timed("encode", async () => {
       const rotated = (key: string) => rotateQuarterTurns(heldImage(key), applied.turns);
       const output = rotated(cropped.output);

@@ -1,14 +1,17 @@
-import { createCanvas, loadImage } from "./canvas";
+import { engine } from "../engine/client";
+import { urlFor } from "../ui/dom";
+import { blobDataUrl, canvasBlob, createCanvas } from "./canvas";
 import { removePatch } from "./inkPatch";
 import { INK_HEIGHT } from "../imaging/chekiModel";
 import { COVER } from "../imaging/inkCover";
 
 export type SignatureTool = "paint" | "erase";
 export type SignatureEditorOptions = {
-  imageUrl: string;
-  signatureUrl?: string | null;
-  shieldUrl?: string | null;
-  onChange?: (signatureUrl: string | null) => void;
+  image: Blob;
+  signature?: Blob | null;
+  shield?: Blob | null;
+  /** Hears after every change whether anything is marked. */
+  onChange?: (marked: boolean) => void;
   onRemoved?: () => void;
 };
 
@@ -21,37 +24,37 @@ const TAP = { move: 8, reach: 16 };
 const PATCH_GAP = COVER.gap / INK_HEIGHT;
 
 /** Stops the highlight from tracing censored shapes. The strokes underneath are kept, only not drawn. */
-function hideUnder(layer: HTMLCanvasElement, shield: HTMLImageElement) {
+async function hideUnder(layer: HTMLCanvasElement, shield: ImageBitmap) {
   const open = createCanvas(layer.width, layer.height);
   open.context.fillRect(0, 0, layer.width, layer.height);
   open.context.globalCompositeOperation = "destination-out";
   open.context.drawImage(shield, 0, 0, layer.width, layer.height);
-  const url = `url("${open.canvas.toDataURL()}")`;
+  const url = `url("${await blobDataUrl(await canvasBlob(open.canvas))}")`;
   for (const prefix of ["", "-webkit-"]) {
     layer.style.setProperty(`${prefix}mask-image`, url);
     layer.style.setProperty(`${prefix}mask-size`, "100% 100%");
   }
 }
 
-export async function mountSignatureEditor(container: HTMLElement, { imageUrl, signatureUrl, shieldUrl, onChange, onRemoved }: SignatureEditorOptions) {
-  const [photo, signature, shield] = await Promise.all([loadImage(imageUrl), signatureUrl ? loadImage(signatureUrl) : null, shieldUrl ? loadImage(shieldUrl) : null]);
-  const scale = Math.min(1, MAX_SIDE / Math.max(photo.naturalWidth, photo.naturalHeight));
-  const { canvas, context } = createCanvas(photo.naturalWidth * scale, photo.naturalHeight * scale);
+export async function mountSignatureEditor(container: HTMLElement, { image, signature, shield, onChange, onRemoved }: SignatureEditorOptions) {
+  const [photo, drawn, hidden] = await Promise.all([engine.picture(image, MAX_SIDE), signature ? createImageBitmap(signature) : null, shield ? createImageBitmap(shield) : null]);
+  const { canvas, context } = createCanvas(photo.width, photo.height);
   const { width, height } = canvas;
   const source = createCanvas(width, height);
-  source.context.drawImage(photo, 0, 0, width, height);
+  source.context.drawImage(photo, 0, 0);
+  photo.close();
   const ink = context.createPattern(source.canvas, "no-repeat");
   if (!ink) throw new Error("Canvas unavailable");
 
   const wrapper = document.createElement("div");
   wrapper.style.cssText = `position:relative;margin-inline:auto;width:min(100%,calc(var(--foil-max-height,70vh) * ${width / height}))`;
   const backdrop = document.createElement("img");
-  backdrop.src = imageUrl;
+  backdrop.src = urlFor(image);
   backdrop.alt = "Photo being edited";
   backdrop.style.cssText = "display:block;width:100%;filter:brightness(.4)";
   canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;filter:drop-shadow(0 0 1px #ff4fa3) drop-shadow(0 0 1px #ff4fa3)";
   canvas.setAttribute("aria-label", "Signature mask. Drag to paint or erase, tap a mark to remove it.");
-  if (shield) hideUnder(canvas, shield);
+  if (hidden) await hideUnder(canvas, hidden);
   wrapper.append(backdrop, canvas);
   container.replaceChildren(wrapper);
   const show = (mask: CanvasImageSource) => {
@@ -60,8 +63,7 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
     context.drawImage(source.canvas, 0, 0);
     context.globalCompositeOperation = "source-over";
   };
-  if (signature) show(signature);
-  const initial = context.getImageData(0, 0, width, height);
+  if (drawn) show(drawn);
 
   const history: ImageData[] = [];
   const abort = new AbortController();
@@ -73,12 +75,12 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
   let pointer: number | null = null;
   let revertible = false;
 
-  const getSignatureUrl = () => {
+  const isMarked = () => {
     const { data } = context.getImageData(0, 0, width, height);
-    for (let i = 3; i < data.length; i += 4) if (data[i] > 127) return canvas.toDataURL("image/png");
-    return null;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 127) return true;
+    return false;
   };
-  const changed = () => onChange?.(getSignatureUrl());
+  const changed = () => onChange?.(isMarked());
   const remember = () => {
     history.push(context.getImageData(0, 0, width, height));
     if (history.length > UNDO_LIMIT) history.shift();
@@ -160,8 +162,8 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
     setTool(next: SignatureTool) {
       tool = next;
     },
-    async load(url: string) {
-      const mask = await loadImage(url);
+    async load(found: Blob) {
+      const mask = await createImageBitmap(found);
       remember();
       context.clearRect(0, 0, width, height);
       show(mask);
@@ -173,17 +175,12 @@ export async function mountSignatureEditor(container: HTMLElement, { imageUrl, s
       context.putImageData(previous, 0, 0);
       changed();
     },
-    reset() {
-      remember();
-      context.putImageData(initial, 0, 0);
-      changed();
-    },
     clear() {
       remember();
       context.clearRect(0, 0, width, height);
       changed();
     },
-    getSignatureUrl,
+    signature: async () => isMarked() ? canvasBlob(canvas) : null,
     destroy() {
       abort.abort();
       wrapper.remove();

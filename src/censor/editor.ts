@@ -1,14 +1,15 @@
-import { canvasBlob, createCanvas, loadImage } from "../effects/canvas";
+import { canvasBlob, createCanvas } from "../effects/canvas";
+import { engine } from "../engine/client";
 import { firstEmoji } from "./emoji";
 import { detectFaces } from "./faces";
 import { emojiChoices, loadCensorPreferences, saveCensorPreferences, withRecent } from "./preferences";
 import { Circle, circles, circlesForFaces, createCircle, isCovered, isMaskEmpty, paintMask, Point, putCircle, Regions, removeCircle, restoreRegions, Stroke } from "./regions";
-import { clampStrength, drawMasked, effectLayer, withEmoji } from "./render";
+import { clampStrength, drawMasked, withEmoji } from "./render";
 import type { CensorEdit, CensorStyle, Mark } from "./types";
 import { createView } from "./view";
 
 export type CensorEditorOptions = {
-  imageUrl: string;
+  image: Blob;
   initial?: CensorEdit | null;
   requireMask?: boolean;
   onSave: (edit: CensorEdit | null) => void | Promise<void>;
@@ -41,13 +42,10 @@ const HINTS: Record<Tool, string> = {
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, requireMask = false, onSave, onCancel }: CensorEditorOptions) {
+export async function mountCensorEditor(host: HTMLElement, { image, initial, requireMask = false, onSave, onCancel }: CensorEditorOptions) {
   const baseMask = initial?.regions ? initial.baseMask : initial?.mask;
-  const [image, base] = await Promise.all([loadImage(imageUrl), baseMask ? createImageBitmap(baseMask) : null]);
-  const scale = Math.min(1, MAX_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
-  const photo = createCanvas(image.naturalWidth * scale, image.naturalHeight * scale);
-  const { width, height } = photo.canvas;
-  photo.context.drawImage(image, 0, 0, width, height);
+  const [photo, base] = await Promise.all([engine.picture(image, MAX_SIDE), baseMask ? createImageBitmap(baseMask) : null]);
+  const { width, height } = photo;
   const mask = createCanvas(width, height);
   const scratch = createCanvas(width, height);
   const long = Math.max(width, height);
@@ -73,9 +71,10 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
   let pinch: Pinch | null = null;
   let claimed = false;
   let revertible = false;
-  let effect = effectLayer(photo.canvas, width, height, style, strength);
+  /** Hidden places are never shown uncovered, so an earlier censor waits for its effect. */
+  let effect = initial ? await engine.effect(photo, style, strength) : null;
   let frame = 0;
-  let effectTimer = 0;
+  let effectTimer = 0, effects = 0;
   let clears = 0;
   let finding = false;
   let saving = false;
@@ -120,8 +119,8 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
   const draw = () => {
     frame = 0;
     paintMask(mask.context, base, regions);
-    context.drawImage(photo.canvas, 0, 0);
-    drawMasked(context, effect, mask.canvas, scratch);
+    context.drawImage(photo, 0, 0);
+    if (effect) drawMasked(context, effect, mask.canvas, scratch);
     withEmoji(context, { style, emoji, marks: marksOf() });
     if (tool !== "circle") return;
     const unit = cssPixel();
@@ -392,8 +391,15 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
 
   const refreshEffect = (delay: number) => {
     clearTimeout(effectTimer);
-    effectTimer = window.setTimeout(() => {
-      effect = effectLayer(photo.canvas, width, height, style, strength);
+    const own = ++effects;
+    effectTimer = window.setTimeout(async () => {
+      const made = await engine.effect(photo, style, strength).catch((error) => {
+        if (alive) say(`Couldn't draw the effect: ${errorText(error)}`);
+        return null;
+      });
+      if (!made || !alive || own !== effects) return made?.close();
+      effect?.close();
+      effect = made;
       redraw();
     }, delay);
   };
@@ -431,7 +437,7 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
     sync();
     say("Looking for faces…");
     try {
-      const faces = await detectFaces(await (await fetch(imageUrl)).blob(), (progress) => {
+      const faces = await detectFaces(image, (progress) => {
         if (alive && generation === clears) say(`Looking for faces… ${Math.round(progress * 100)}%`);
       });
       if (!alive) return;
@@ -496,6 +502,7 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
     sync();
   }, listen);
 
+  if (!effect) refreshEffect(0);
   renderEmojiChoices();
   const resize = new ResizeObserver(redraw);
   resize.observe(canvas);
@@ -511,7 +518,7 @@ export async function mountCensorEditor(host: HTMLElement, { imageUrl, initial, 
       resize.disconnect();
       cancelAnimationFrame(frame);
       clearTimeout(effectTimer);
-      base?.close();
+      for (const bitmap of [photo, base, effect]) bitmap?.close();
       view.root.remove();
     }
   };

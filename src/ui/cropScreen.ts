@@ -2,6 +2,7 @@ import { fullImageQuad } from "../imaging/chekiModel";
 import type { ChekiTypeSetting } from "../imaging/cropState";
 import { Quad } from "../imaging/geometry";
 import { quadOverlap } from "../imaging/quadOverlap";
+import { looks } from "../looks";
 import { analysisKey, Format, Photo, photoState, Settings, Size } from "../types";
 import { $, urlFor } from "./dom";
 import { explain } from "./errors";
@@ -83,7 +84,7 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
       const { settings } = photo;
       const state = photoState(photo);
       const found = geometry(photo);
-      const url = urlFor(photo.original);
+      const picture = looks.of(photo, "source"), url = picture ? urlFor(picture) : "";
       multiple = !photo.extracted && found && found.prints.length > 1 ? found.prints : [];
       if (multiple.length && found && owner !== `${photo.id}:${analysisKey(settings)}`) {
         owner = `${photo.id}:${analysisKey(settings)}`;
@@ -99,7 +100,7 @@ export function createCropScreen(current: () => Photo | null, change: Change, ex
           render(current() ?? photo);
         }
       } : undefined;
-      corners.show(found && { url, ...found, multi }, url);
+      corners.show(found && { photo: photo.id, url, ...found, multi }, url);
       for (const id of ["corners-stage", "loupe"]) $(id).dataset.turns = String(settings.turns);
 
       for (const format of FORMATS) $(`format-${format}`).setAttribute("aria-pressed", String(settings.format === format));

@@ -4,12 +4,13 @@ import { safeBase } from "../safeBase";
 import { store } from "../store";
 import { Photo, photoState, sameCrop, signatureOf } from "../types";
 import { attachCompare } from "./compare";
-import { $, errorText, notify, urlFor } from "./dom";
+import { $, errorText, notify } from "./dom";
 import { nav } from "./nav";
+import { FINISHING, whenReady } from "./whenReady";
 import { attachZoom } from "./zoom";
 
 type Editor = Awaited<ReturnType<typeof mountSignatureEditor>>;
-type Session = { photo: Photo; shown: Blob | null; id: string; key: string; imageUrl: string; editor: Editor | null };
+type Session = { photo: Photo; shown: Blob | null; id: string; key: string; editor: Editor | null };
 
 const HINT = "Highlighted strokes shine. Tap a mark that isn't ink to remove it.";
 const REMOVED = "Removed. Undo brings it back.";
@@ -23,7 +24,8 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
   const zoom = attachZoom($("signature-stage"), { editing: true });
   let session: Session | null = null;
   let finding = false;
-  let masks: (string | null)[] = [null];
+  /** Whether anything was marked, after each change that can be undone. */
+  let marked = [false];
   let undoing = false;
   let removed = false;
   const compare = attachCompare($<HTMLButtonElement>("compare-signature"), $("signature-stage"), () => session?.shown, { frame: () => host.firstElementChild });
@@ -33,14 +35,13 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
   const sync = () => {
     const busy = finding || !session?.editor;
     for (const name of CONTROLS) $<HTMLButtonElement>(`signature-${name}`).disabled = busy;
-    $<HTMLButtonElement>("signature-undo").disabled = busy || masks.length < 2;
-    $<HTMLButtonElement>("signature-clear").disabled = busy || masks.at(-1) === null;
+    $<HTMLButtonElement>("signature-undo").disabled = busy || marked.length < 2;
+    $<HTMLButtonElement>("signature-clear").disabled = busy || !marked.at(-1);
   };
 
-  const track = (mask: string | null) => {
-    if (mask === masks.at(-1)) return;
-    if (undoing) masks.pop();
-    else masks = [...masks, mask].slice(-HISTORY_LIMIT);
+  const track = (now: boolean) => {
+    if (undoing && marked.length > 1) marked.pop();
+    else if (!undoing) marked = [...marked, now].slice(-HISTORY_LIMIT);
     sync();
   };
 
@@ -67,29 +68,31 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
     host.replaceChildren();
   };
 
-  const open = async (photo: Photo) => {
-    if (!photo.output || photoState(photo) !== "ready") return;
-    const signature = signatureOf(photo);
-    const own: Session = { photo, shown: null, id: photo.id, key: photo.renderedKey, imageUrl: "", editor: null };
+  const open = async (wanted: Photo) => {
+    const own: Session = { photo: wanted, shown: null, id: wanted.id, key: "", editor: null };
     session = own;
     finding = false;
     zoom.reset();
-    masks = [null];
-    say("Opening…");
+    marked = [false];
+    say(photoState(wanted) === "pending" ? FINISHING : "Opening…");
     sync();
+    const photo = await whenReady(wanted.id, () => session !== own);
+    if (session !== own) return;
+    if (!photo) return void nav.back();
+    const signature = signatureOf(photo);
+    Object.assign(own, { photo, key: photo.renderedKey });
     try {
       const { image, shield } = (await safeBase(photo))!;
       own.shown = image;
-      own.imageUrl = urlFor(image);
-      const editor = await mountSignatureEditor(host, { imageUrl: own.imageUrl, signatureUrl: signature ? urlFor(signature) : null, shieldUrl: shield && urlFor(shield), onChange: (mask) => {
+      const editor = await mountSignatureEditor(host, { image, signature, shield, onChange: (now) => {
         if (session !== own) return;
-        track(mask);
+        track(now);
         if (removed) say(HINT);
         removed = false;
       }, onRemoved: () => { if (session !== own) return; removed = true; say(REMOVED); } });
       if (session !== own) return editor.destroy();
       own.editor = editor;
-      masks = [editor.getSignatureUrl()];
+      marked = [!!signature];
       setTool("paint");
       say(signature ? HINT : "Tap Find, or paint over the strokes.");
       sync();
@@ -100,14 +103,14 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
 
   $("signature-find").addEventListener("click", async () => {
     const own = session;
-    if (!own?.editor) return;
+    if (!own?.editor || !own.shown) return;
     finding = true;
     sync();
     say("Looking for the signature…");
     try {
-      const result = await detectSignature(own.imageUrl);
+      const result = await detectSignature(own.shown);
       if (session !== own) return;
-      if (result.status === "found") await own.editor!.load(result.signatureUrl);
+      if (result.status === "found") await own.editor!.load(result.signature);
       say(result.status === "found" ? CHECK_MARKS : result.message);
     } catch (error) {
       if (session === own) say(`Signature detection failed: ${errorText(error)}`);
@@ -120,8 +123,7 @@ export function createSignatureScreen(onCommit: (photo: Photo) => void) {
     const own = session;
     if (!own?.editor) return;
     try {
-      const url = own.editor.getSignatureUrl();
-      const signature = url ? { key: own.key, blob: await (await fetch(url)).blob() } : null;
+      const blob = await own.editor.signature(), signature = blob && { key: own.key, blob };
       let previous: Photo | undefined;
       await store.update(own.id, (photo) => {
         if (!sameCrop(photo, own.photo) || photoState(photo) !== "ready") throw new Error("Crop changed. Reopen Signature.");

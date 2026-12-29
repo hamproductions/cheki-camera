@@ -1,4 +1,4 @@
-import { canvasBlob, createCanvas, loadImage } from "../effects/canvas";
+import { canvasBlob, createCanvas } from "../effects/canvas";
 import { downscale, RGBAImage } from "../imaging/raster";
 import { drawMarks } from "./emoji";
 import { boxBlur, hexMosaic, pixelate } from "./pixels";
@@ -64,14 +64,15 @@ export async function censorLayer(image: RGBAImage, edit: CensorEdit, colorSpace
   return layer.canvas;
 }
 
-export async function renderCensoredImage(imageUrl: string, edit: CensorEdit): Promise<Blob> {
+export async function renderCensoredImage(source: Blob, edit: CensorEdit): Promise<Blob> {
   const { mask, style, strength } = edit;
-  const [image, bitmap] = await Promise.all([loadImage(imageUrl), createImageBitmap(mask)]);
-  const output = createCanvas(image.naturalWidth, image.naturalHeight);
+  const [image, bitmap] = await Promise.all([createImageBitmap(source), createImageBitmap(mask)]);
+  const output = createCanvas(image.width, image.height);
   const { width, height } = output.canvas;
   output.context.drawImage(image, 0, 0);
   drawMasked(output.context, effectLayer(image, width, height, style, strength), bitmap, createCanvas(width, height));
   withEmoji(output.context, edit);
+  image.close();
   bitmap.close();
   return canvasBlob(output.canvas);
 }

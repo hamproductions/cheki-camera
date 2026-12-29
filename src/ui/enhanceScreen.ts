@@ -1,8 +1,8 @@
+import { looks } from "../looks";
 import { mayShowOriginal, safeImage } from "../safeBase";
 import { Photo, photoState, Settings } from "../types";
 import type { createCropScreen } from "./cropScreen";
 import { attachCompare } from "./compare";
-import { isBroken } from "./decodable";
 import { $, urlFor } from "./dom";
 import { explain } from "./errors";
 import { ensurePlain } from "./plainCrop";
@@ -37,12 +37,12 @@ export function createEnhanceScreen(current: () => Photo | null, change: Change)
       const state = photoState(photo);
       preview.show(photo);
       for (const part of document.querySelectorAll("#enhance-view .stage, #enhance-switches")) part.setAttribute("aria-busy", String(state === "pending"));
-      pending.hidden = !!photo.output || state === "error" || isBroken(photo.original) || !mayShowOriginal(photo);
-      $<HTMLButtonElement>("compare-enhance").disabled = !photo.output;
+      const original = photo.output || !mayShowOriginal(photo) ? null : looks.of(photo);
+      pending.hidden = !original || state === "error" || looks.isBroken(photo);
+      $("compare-enhance").classList.toggle("invisible", !photo.output);
       compare.refresh();
       renderStage($("enhance-progress"), photo);
-      const original = photo.output || !mayShowOriginal(photo) ? null : urlFor(photo.original);
-      if (original && pending.getAttribute("src") !== original) pending.src = original;
+      if (original && pending.getAttribute("src") !== urlFor(original)) pending.src = urlFor(original);
       for (const name of ENHANCERS) {
         const button = $<HTMLButtonElement>(name);
         button.setAttribute("aria-checked", String(settings[name] && (name === "enhance" || settings.enhance)));
