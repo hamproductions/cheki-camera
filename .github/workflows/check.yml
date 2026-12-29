@@ -1,0 +1,48 @@
+name: Check a branch
+
+on:
+  push:
+    branches: [fix/save-what-is-shown]
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: '1'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [live, new]
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.version == 'live'
+        run: git fetch --depth 1 origin main && git checkout FETCH_HEAD -- src
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.4
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Unit tests
+        run: bun test tools
+        continue-on-error: ${{ matrix.version == 'live' }}
+      - name: Free portraits
+        run: |
+          mkdir -p /tmp/pictures && cd /tmp/pictures
+          curl -fsSL --retry 3 -A "Mozilla/5.0 (compatible; test)" -o a.jpg "https://upload.wikimedia.org/wikipedia/commons/1/1b/Al_Quie_1977_congressional_photo.jpg"
+          cp a.jpg b.jpg && cp a.jpg c.jpg
+      - run: pip install --break-system-packages playwright pillow
+      - name: Saved is shown
+        run: python .github/check/saved_is_shown.py "$PWD/dist" /tmp/pictures /tmp/out 3301
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: saved-is-shown-${{ matrix.version }}
+          path: /tmp/out
+          retention-days: 2
+      - if: matrix.version == 'new'
+        run: test "$(cat /tmp/out/result.txt)" = 0
