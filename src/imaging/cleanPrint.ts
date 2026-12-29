@@ -43,11 +43,11 @@ function packing(width: number, height: number) {
 const mirrored = (at: number, length: number) => at < length ? at : Math.max(0, 2 * length - 2 - at);
 
 function readTile({ width, height, data }: RGBAImage, left: number, top: number, wide: number, high: number, { colour, at }: ReturnType<typeof packing>) {
-  const tile = new Float32Array(colour * 3);
+  const tile = new Float32Array(colour * 3), columns = Int32Array.from({ length: wide }, (_, x) => mirrored(left + x, width));
   for (let y = 0; y < high; y++) {
     const row = mirrored(top + y, height) * width;
     for (let x = 0; x < wide; x++) {
-      const from = (row + mirrored(left + x, width)) * 4, to = at(x, y);
+      const from = (row + columns[x]) * 4, to = at(x, y);
       for (let c = 0; c < 3; c++) tile[to + c * colour] = data[from + c] / 255;
     }
   }
