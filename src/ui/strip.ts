@@ -139,19 +139,38 @@ export function watchLatest() {
   render();
 }
 
+/** Long enough for a whole import to arrive, so that one number is read out and not every number on the way. */
+const SAY_AFTER = 1000;
+
 export function watchProgress() {
+  let said = "", timer = 0, count = 0;
+  /** What a screen reader hears of it: the start and the end. The text on the page changes with every step and megabyte. */
+  const say = (text: string) => {
+    if (text === said) return;
+    said = text;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => { $("queue-status").textContent = text; }, SAY_AFTER);
+  };
   const render = () => {
     const progress = queue.progress();
     const download = progress?.download ? { done: progress.download.loaded, total: progress.download.total } : modelDownload.get();
     const failed = store.all().filter((photo) => photo.error).length;
     const queued = progress ? Math.max(progress.total, progress.done + store.all().filter((photo) => photoState(photo) === "pending").length) : 0;
     const batch = progress && queued > 1 ? `Processing ${progress.done + 1} of ${queued}` : "";
+    const failure = failed ? `${failed} couldn't be processed. Open a photo to try again.` : "";
     const text = download ? downloadText(download)
       : progress ? `Processing ${progress.done + 1} of ${queued}: ${progress.phase.toLowerCase()}`
-        : failed ? `${failed} couldn't be processed. Open a photo to try again.` : "";
+        : failure;
     const value = download ? download.total ? download.done / download.total : 0
       : progress ? (progress.done + progress.fraction) / queued : 0;
     const idle = !progress && !download;
+    if (progress) {
+      count = queued;
+      say(`Processing ${count} ${count === 1 ? "photo" : "photos"}`);
+    } else if (count && !queue.busy()) {
+      say(failure || `${count} ${count === 1 ? "photo" : "photos"} ready`);
+      count = 0;
+    }
     document.querySelectorAll<HTMLElement>("[data-queue]").forEach((element) => {
       const viewer = !!element.closest("#review-view");
       const shown = viewer ? batch || (idle ? text : "") : text;

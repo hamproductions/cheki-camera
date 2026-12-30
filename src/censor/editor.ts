@@ -357,7 +357,7 @@ export async function mountCensorEditor(host: HTMLElement, { image, initial, req
   canvas.addEventListener("keydown", (event) => {
     if (tool !== "circle") return;
     const arrow = ARROWS[event.key];
-    const circle = selection();
+    const circle = selection(), before = circles(regions).length;
     if (event.key === "Enter" || event.key === " ") add({ x: width / 2, y: height / 2 });
     else if (event.key === "Delete" || event.key === "Backspace") remove();
     else if (circle && (event.key in TURN_KEYS && turnable() || event.key in SIZE_KEYS)) {
@@ -371,6 +371,8 @@ export async function mountCensorEditor(host: HTMLElement, { image, initial, req
     } else return;
     event.preventDefault();
     sync();
+    const count = circles(regions).length;
+    if (count !== before) say(`Circle ${count > before ? "added" : "removed"}. Hidden areas: ${count}`);
   }, listen);
 
   view.radius.addEventListener("input", () => {

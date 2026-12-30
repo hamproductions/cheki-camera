@@ -109,7 +109,9 @@ export function createGallery(onOpen: (id: string) => void, onCheckCrop: (id: st
     /** Shows the photos that were just chosen, the first of them on top. */
     showNew: (id: string) => {
       newest = store.all().at(-1)?.id ?? "";
-      list.reveal(id, false, "start");
+      const active = document.activeElement;
+      /** The button that opened the file window went away with its page. */
+      list.reveal(id, !active || active === document.body || !active.checkVisibility(), "start");
     }
   };
 }

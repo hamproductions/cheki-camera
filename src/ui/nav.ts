@@ -37,9 +37,12 @@ export const nav = {
   subscribe: (listener: (tab: Tab) => void) => { listeners.add(listener); },
   show: (next: Tab) => {
     if (stack.length) return;
+    const pressed = document.activeElement;
     tab = next;
     render();
     listeners.forEach((listener) => listener(tab));
+    /** The camera page hides the button that led to it. The way back takes the focus. */
+    if (next === "camera" && pressed && pressed !== document.body) $($("review").hidden ? "review-empty" : "review").focus({ preventScroll: true });
   },
   open: (page: Page, focus?: string) => {
     if (stack.some((entry) => entry.page === page)) return;

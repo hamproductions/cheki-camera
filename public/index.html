@@ -60,6 +60,7 @@
 
 <main class="app">
 <h1 class="visually-hidden">Cheki Camera</h1>
+<p id="queue-status" class="visually-hidden" role="status"></p>
 
 <div class="screens">
 
@@ -80,7 +81,7 @@
     <button type="button" id="camera-settings" class="btn btn-icon" data-settings aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
   </header>
   <div class="camera-hud">
-    <div class="progress" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+    <div class="progress" data-queue hidden><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
     <div id="live-pick" class="pick-bar" hidden>
       <button type="button" id="live-use" class="btn btn-tonal">Use selected</button>
       <button type="button" id="live-all" class="btn btn-tonal">Crop all prints</button>
@@ -129,7 +130,7 @@
     <p>You're in private browsing. Closing it deletes these photos.</p>
     <button type="button" id="private-save" class="btn btn-tonal">Save all</button>
   </div>
-  <div class="overlay-anchor"><div class="progress stage-banner" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div></div>
+  <div class="overlay-anchor"><div class="progress stage-banner" data-queue hidden><p></p><progress max="1" value="0" aria-label="Processing"></progress></div></div>
   <div id="gallery-body" class="screen-body">
     <ul id="photos-grid" class="photo-grid" aria-label="Photos"></ul>
     <div id="gallery-empty" class="empty">
@@ -207,7 +208,7 @@
 <section id="review-view" class="screen viewer" aria-label="Photo" hidden>
   <header class="appbar">
     <div class="appbar-start"><button type="button" id="done" class="btn btn-icon" aria-label="Back to Gallery"><svg class="icon"><use href="#i-back"/></svg></button><button type="button" id="history-menu" class="btn btn-icon" aria-label="Undo or revert" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg></button></div>
-    <h2 id="counter" class="appbar-title"></h2>
+    <h2 id="counter" class="appbar-title" aria-live="polite"></h2>
     <div class="appbar-end"><button type="button" id="compare-viewer" class="btn btn-icon btn-toggle" aria-label="Show before photo" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg></button><button type="button" id="mode-save" class="btn btn-primary" aria-haspopup="dialog">Save</button></div>
   </header>
   <div class="stage">
@@ -229,7 +230,7 @@
       <p>The crop changed. Check the hidden areas before saving.</p>
       <button type="button" id="review-censor" class="btn btn-tonal">Check hidden areas</button>
     </div>
-    <div class="progress stage-banner" data-queue hidden><p role="status"></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+    <div class="progress stage-banner" data-queue hidden><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
     <div class="stage-overlay">
       <div id="skipped" class="status" hidden>
         <p id="skipped-message" role="status"></p>
@@ -247,7 +248,7 @@
       <div class="status viewer-history">
         <button type="button" id="undo" class="btn btn-text" aria-label="Undo last change" hidden>Undo</button>
       </div>
-      <div id="hero-progress" class="progress" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+      <div id="hero-progress" class="progress" hidden><p></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
       <div id="hero-card" class="notice">
         <p id="hero-message" role="status"></p>
         <div>
@@ -293,7 +294,7 @@
     <div id="loupe" aria-hidden="true" hidden></div>
     <div class="stage-overlay">
       <div class="status"><p id="crop-status" role="status"></p><button type="button" id="crop-retry" class="btn btn-text" hidden>Try again</button><button type="button" id="crop-whole" class="btn btn-text" hidden>Use whole photo</button></div>
-      <div id="crop-progress" class="progress" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+      <div id="crop-progress" class="progress" hidden><p></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
       <div id="extract-row" class="pair" hidden>
         <button type="button" id="use-selected" class="btn btn-tonal">Use selected</button>
         <button type="button" id="extract-all" class="btn btn-tonal">Crop all prints</button>
@@ -325,7 +326,7 @@
       </div>
     </div>
     <div class="stage-overlay">
-      <div id="enhance-progress" class="progress" hidden><p role="status"></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
+      <div id="enhance-progress" class="progress" hidden><p></p><p></p><progress max="1" value="0" aria-label="Processing"></progress></div>
       <div class="status"><p id="enhance-status" role="status"></p><button type="button" id="enhance-retry" class="btn btn-text" hidden>Try again</button></div>
     </div>
   </div>

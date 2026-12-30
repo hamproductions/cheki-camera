@@ -102,8 +102,9 @@ export function createReviewScreen(onStep: (offset: number) => void, onChange: (
       const index = photos.findIndex((p) => p.id === photo.id);
       $("counter").textContent = `${index + 1} / ${photos.length}`;
       $("filmstrip-row").hidden = photos.length < 2;
-      $<HTMLButtonElement>("previous").disabled = index <= 0;
-      $<HTMLButtonElement>("next").disabled = index + 1 >= photos.length;
+      /** Not `disabled`: the button at the end would lose the focus under the finger. */
+      $("previous").setAttribute("aria-disabled", String(index <= 0));
+      $("next").setAttribute("aria-disabled", String(index + 1 >= photos.length));
       const broken = renderHero(photo);
       $<HTMLButtonElement>("mode-crop").disabled = broken;
       $<HTMLButtonElement>("mode-enhance").disabled = broken;

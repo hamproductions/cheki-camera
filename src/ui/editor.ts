@@ -227,7 +227,9 @@ export function createEditor(onClose: (id: string) => void) {
     const mount = async () => {
       const host = $("censor-view");
       host.innerHTML = OPENING_CENSOR;
-      host.querySelector("button")!.addEventListener("click", () => nav.back());
+      const cancel = host.querySelector("button")!;
+      cancel.addEventListener("click", () => nav.back());
+      cancel.focus({ preventScroll: true });
       if (photoState(wanted) === "pending") host.querySelector("[role=status]")!.textContent = FINISHING;
       const photo = await whenReady(wanted.id, () => closed);
       if (closed) return;
@@ -254,6 +256,7 @@ export function createEditor(onClose: (id: string) => void) {
         });
         if (closed) return editor.destroy();
         mounted = editor;
+        if (document.activeElement === document.body) host.querySelector<HTMLElement>('[data-action="cancel"]')!.focus({ preventScroll: true });
         const surface = host.querySelector<HTMLElement>(".zoom")!;
         attachZoom(surface, { editing: true });
         compare = attachCompare(host.querySelector<HTMLButtonElement>("[data-compare]")!, surface, () => safeImage(photo));
